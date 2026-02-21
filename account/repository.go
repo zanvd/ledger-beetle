@@ -72,12 +72,12 @@ func newRepository(l ledger) *repository {
 }
 
 func (r repository) Create(accounts []account) error {
-	dbAccounts := make([]types.Account, 0, len(accounts))
-	for _, a := range accounts {
-		dbAccounts = append(dbAccounts, a.toLedger())
+	ledgerAccounts := make([]types.Account, 0, len(accounts))
+	for i := 0; i < len(accounts); i++ {
+		ledgerAccounts = append(ledgerAccounts, accounts[i].toLedger())
 	}
 
-	results, err := r.ledger.createAccounts(dbAccounts)
+	results, err := r.ledger.createAccounts(ledgerAccounts)
 	if err != nil {
 		return fmt.Errorf("error creating accounts: %w: %v", LedgerError, err)
 	}
@@ -96,19 +96,19 @@ func (r repository) Create(accounts []account) error {
 }
 
 func (r repository) List(ids []big.Int) ([]account, error) {
-	dbIDs := make([]types.Uint128, 0, len(ids))
-	for _, id := range ids {
-		dbIDs = append(dbIDs, types.BigIntToUint128(id))
+	ledgerIDs := make([]types.Uint128, 0, len(ids))
+	for i := 0; i < len(ids); i++ {
+		ledgerIDs = append(ledgerIDs, types.BigIntToUint128(ids[i]))
 	}
 
-	accounts, err := r.ledger.listAccounts(dbIDs)
+	accounts, err := r.ledger.listAccounts(ledgerIDs)
 	if err != nil {
 		return nil, fmt.Errorf("error listing accounts: %w: %v", LedgerError, err)
 	}
 
 	res := make([]account, 0, len(accounts))
-	for _, a := range accounts {
-		res = append(res, newAccountFromLedger(a))
+	for i := 0; i < len(accounts); i++ {
+		res = append(res, newAccountFromLedger(accounts[i]))
 	}
 
 	return res, nil

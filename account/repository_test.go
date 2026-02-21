@@ -82,11 +82,11 @@ func TestRepository_list(t *testing.T) {
 	t.Run("accounts are returned", func(t *testing.T) {
 		l := &MockLedger{
 			listRes: func() []types.Account {
-				dbAccounts := make([]types.Account, 0, len(accounts))
+				ledgerAccounts := make([]types.Account, 0, len(accounts))
 				for _, a := range accounts {
-					dbAccounts = append(dbAccounts, a.toLedger())
+					ledgerAccounts = append(ledgerAccounts, a.toLedger())
 				}
-				return dbAccounts
+				return ledgerAccounts
 			}(),
 		}
 		r := newRepository(l)
