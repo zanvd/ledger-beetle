@@ -92,6 +92,9 @@ func TestRepository_list(t *testing.T) {
 		r := NewRepository(l)
 
 		got, gotErr := r.List([]big.Int{*big.NewInt(int64(1)), *big.NewInt(int64(2)), *big.NewInt(int64(3))})
+		if gotErr != nil {
+			t.Errorf("got %q, want \"nil\"", gotErr)
+		}
 		if len(got) > len(accounts) {
 			t.Errorf("too many accounts returned, got %d, want %d", len(got), len(accounts))
 			for _, g := range got {
@@ -121,9 +124,6 @@ func TestRepository_list(t *testing.T) {
 					t.Errorf("account %v not in results", a.ID)
 				}
 			}
-		}
-		if gotErr != nil {
-			t.Errorf("got %q, want \"nil\"", gotErr)
 		}
 	})
 	t.Run("an error is handled", func(t *testing.T) {
