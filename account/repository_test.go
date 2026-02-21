@@ -28,7 +28,7 @@ func TestRepository_create(t *testing.T) {
 				},
 			},
 		}
-		r := NewRepository(l)
+		r := newRepository(l)
 
 		got := r.Create(accounts)
 		if got != nil {
@@ -39,7 +39,7 @@ func TestRepository_create(t *testing.T) {
 		l := &MockLedger{
 			err: errors.New("test error"),
 		}
-		r := NewRepository(l)
+		r := newRepository(l)
 
 		want := LedgerError
 		got := r.Create(accounts)
@@ -56,7 +56,7 @@ func TestRepository_create(t *testing.T) {
 				},
 			},
 		}
-		r := NewRepository(l)
+		r := newRepository(l)
 
 		want := ResultError
 		got := r.Create(accounts)
@@ -89,7 +89,7 @@ func TestRepository_list(t *testing.T) {
 				return dbAccounts
 			}(),
 		}
-		r := NewRepository(l)
+		r := newRepository(l)
 
 		got, gotErr := r.List([]big.Int{*big.NewInt(int64(1)), *big.NewInt(int64(2)), *big.NewInt(int64(3))})
 		if gotErr != nil {
@@ -130,7 +130,7 @@ func TestRepository_list(t *testing.T) {
 		l := &MockLedger{
 			err: errors.New("test error"),
 		}
-		r := NewRepository(l)
+		r := newRepository(l)
 
 		want := LedgerError
 		res, got := r.List([]big.Int{*big.NewInt(int64(1))})

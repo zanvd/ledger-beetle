@@ -63,15 +63,15 @@ func (a account) toLedger() types.Account {
 	}
 }
 
-type Repository struct {
+type repository struct {
 	ledger ledger
 }
 
-func NewRepository(l ledger) *Repository {
-	return &Repository{ledger: l}
+func newRepository(l ledger) *repository {
+	return &repository{ledger: l}
 }
 
-func (r Repository) Create(accounts []account) error {
+func (r repository) Create(accounts []account) error {
 	dbAccounts := make([]types.Account, 0, len(accounts))
 	for _, a := range accounts {
 		dbAccounts = append(dbAccounts, a.toLedger())
@@ -95,7 +95,7 @@ func (r Repository) Create(accounts []account) error {
 	return nil
 }
 
-func (r Repository) List(ids []big.Int) ([]account, error) {
+func (r repository) List(ids []big.Int) ([]account, error) {
 	dbIDs := make([]types.Uint128, 0, len(ids))
 	for _, id := range ids {
 		dbIDs = append(dbIDs, types.BigIntToUint128(id))

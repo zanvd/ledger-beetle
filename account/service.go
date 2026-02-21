@@ -6,10 +6,10 @@ import (
 )
 
 type Service struct {
-	repo repository
+	repo repo
 }
 
-func NewService(r repository) *Service {
+func NewService(r repo) *Service {
 	return &Service{repo: r}
 }
 
@@ -89,7 +89,7 @@ func (s Service) List(ids []big.Int) ([]Account, error) {
 	return as, nil
 }
 
-type repository interface {
+type repo interface {
 	create([]account) error
 	list([]big.Int) ([]account, error)
 }
