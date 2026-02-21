@@ -77,14 +77,18 @@ func (r Repository) Create(accounts []account) error {
 		dbAccounts = append(dbAccounts, a.toLedger())
 	}
 
-	accErrs, err := r.ledger.createAccounts(dbAccounts)
+	results, err := r.ledger.createAccounts(dbAccounts)
 	if err != nil {
 		return fmt.Errorf("error creating accounts: %w: %v", LedgerError, err)
 	}
-	for _, e := range accErrs {
-		log.Printf("error creating account %s: %s", accounts[e.Index].ID.String(), e.Result)
+	hasErr := false
+	for _, res := range results {
+		if res.Result != types.AccountOK {
+			hasErr = true
+			log.Printf("error creating account %s: %s", accounts[res.Index].ID.String(), res.Result)
+		}
 	}
-	if len(accErrs) > 0 {
+	if hasErr {
 		return fmt.Errorf("%w: creating accounts", ResultError)
 	}
 

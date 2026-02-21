@@ -12,7 +12,22 @@ func TestRepository_create(t *testing.T) {
 	accounts := []account{{ID: *big.NewInt(int64(1))}, {ID: *big.NewInt(int64(2))}, {ID: *big.NewInt(int64(3))}}
 
 	t.Run("no error is returned", func(t *testing.T) {
-		l := &MockLedger{}
+		l := &MockLedger{
+			createRes: []types.AccountEventResult{
+				{
+					Index:  0,
+					Result: types.AccountOK,
+				},
+				{
+					Index:  1,
+					Result: types.AccountOK,
+				},
+				{
+					Index:  2,
+					Result: types.AccountOK,
+				},
+			},
+		}
 		r := NewRepository(l)
 
 		got := r.Create(accounts)
