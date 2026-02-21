@@ -91,8 +91,8 @@ type MockRepo struct {
 	listRes []account
 }
 
-func (r *MockRepo) create(accounts []account) error {
+func (r *MockRepo) create(_ []account) error {
 	return r.err
 }
 
-func (r *MockRepo) list(ids []big.Int) ([]account, error) { return r.listRes, r.err }
+func (r *MockRepo) list(_ []big.Int) ([]account, error) { return r.listRes, r.err }

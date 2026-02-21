@@ -149,10 +149,10 @@ type MockLedger struct {
 	listRes   []types.Account
 }
 
-func (l MockLedger) createAccounts([]types.Account) ([]types.AccountEventResult, error) {
+func (l MockLedger) createAccounts(_ []types.Account) ([]types.AccountEventResult, error) {
 	return l.createRes, l.err
 }
 
-func (l MockLedger) listAccounts([]types.Uint128) ([]types.Account, error) {
+func (l MockLedger) listAccounts(_ []types.Uint128) ([]types.Account, error) {
 	return l.listRes, l.err
 }
