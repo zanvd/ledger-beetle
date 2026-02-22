@@ -28,13 +28,13 @@ func TestService_Create(t *testing.T) {
 func TestService_List(t *testing.T) {
 	accounts := []Account{
 		{
-			ID: *big.NewInt(int64(1)),
+			ID: big.NewInt(int64(1)),
 		},
 		{
-			ID: *big.NewInt(int64(2)),
+			ID: big.NewInt(int64(2)),
 		},
 		{
-			ID: *big.NewInt(int64(3)),
+			ID: big.NewInt(int64(3)),
 		},
 	}
 	t.Run("accounts are returned", func(t *testing.T) {
@@ -58,7 +58,7 @@ func TestService_List(t *testing.T) {
 			for _, g := range got {
 				found := false
 				for _, a := range accounts {
-					if g.ID.Cmp(&a.ID) == 0 {
+					if g.ID.Cmp(a.ID) == 0 {
 						found = true
 						break
 					}
@@ -73,7 +73,7 @@ func TestService_List(t *testing.T) {
 			for _, a := range accounts {
 				found := false
 				for _, g := range got {
-					if a.ID.Cmp(&g.ID) == 0 {
+					if a.ID.Cmp(g.ID) == 0 {
 						found = true
 						break
 					}

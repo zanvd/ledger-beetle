@@ -3,6 +3,7 @@ package transfer
 import (
 	"errors"
 	"fmt"
+	"ledger-beetle/util"
 	"log"
 	"math/big"
 
@@ -13,12 +14,12 @@ var LedgerError = errors.New("ledger error")
 var ResultError = errors.New("result error")
 
 type transfer struct {
-	ID              big.Int
-	DebitAccountID  big.Int
-	CreditAccountID big.Int
-	Amount          big.Int
-	PendingID       big.Int
-	UserData128     big.Int
+	ID              *big.Int
+	DebitAccountID  *big.Int
+	CreditAccountID *big.Int
+	Amount          *big.Int
+	PendingID       *big.Int
+	UserData128     *big.Int
 	UserData64      uint64
 	UserData32      uint32
 	Timeout         uint32
@@ -30,12 +31,12 @@ type transfer struct {
 
 func newTransferFromLedger(t types.Transfer) transfer {
 	return transfer{
-		ID:              t.ID.BigInt(),
-		DebitAccountID:  t.DebitAccountID.BigInt(),
-		CreditAccountID: t.CreditAccountID.BigInt(),
-		Amount:          t.Amount.BigInt(),
-		PendingID:       t.PendingID.BigInt(),
-		UserData128:     t.UserData128.BigInt(),
+		ID:              util.BigIntPointer(t.ID.BigInt()),
+		DebitAccountID:  util.BigIntPointer(t.DebitAccountID.BigInt()),
+		CreditAccountID: util.BigIntPointer(t.CreditAccountID.BigInt()),
+		Amount:          util.BigIntPointer(t.Amount.BigInt()),
+		PendingID:       util.BigIntPointer(t.PendingID.BigInt()),
+		UserData128:     util.BigIntPointer(t.UserData128.BigInt()),
 		UserData64:      t.UserData64,
 		UserData32:      t.UserData32,
 		Timeout:         t.Timeout,
@@ -48,12 +49,12 @@ func newTransferFromLedger(t types.Transfer) transfer {
 
 func (t transfer) toLedger() types.Transfer {
 	return types.Transfer{
-		ID:              types.BigIntToUint128(t.ID),
-		DebitAccountID:  types.BigIntToUint128(t.DebitAccountID),
-		CreditAccountID: types.BigIntToUint128(t.CreditAccountID),
-		Amount:          types.BigIntToUint128(t.Amount),
-		PendingID:       types.BigIntToUint128(t.PendingID),
-		UserData128:     types.BigIntToUint128(t.UserData128),
+		ID:              types.BigIntToUint128(util.BigIntOrZeroFromPointer(t.ID)),
+		DebitAccountID:  types.BigIntToUint128(util.BigIntOrZeroFromPointer(t.DebitAccountID)),
+		CreditAccountID: types.BigIntToUint128(util.BigIntOrZeroFromPointer(t.CreditAccountID)),
+		Amount:          types.BigIntToUint128(util.BigIntOrZeroFromPointer(t.Amount)),
+		PendingID:       types.BigIntToUint128(util.BigIntOrZeroFromPointer(t.PendingID)),
+		UserData128:     types.BigIntToUint128(util.BigIntOrZeroFromPointer(t.UserData128)),
 		UserData64:      t.UserData64,
 		UserData32:      t.UserData32,
 		Timeout:         t.Timeout,

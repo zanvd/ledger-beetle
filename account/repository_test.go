@@ -9,7 +9,7 @@ import (
 )
 
 func TestRepository_create(t *testing.T) {
-	accounts := []account{{ID: *big.NewInt(int64(1))}, {ID: *big.NewInt(int64(2))}, {ID: *big.NewInt(int64(3))}}
+	accounts := []account{{ID: big.NewInt(int64(1))}, {ID: big.NewInt(int64(2))}, {ID: big.NewInt(int64(3))}}
 
 	t.Run("no error is returned", func(t *testing.T) {
 		l := &MockLedger{
@@ -69,13 +69,13 @@ func TestRepository_create(t *testing.T) {
 func TestRepository_list(t *testing.T) {
 	accounts := []account{
 		{
-			ID: *big.NewInt(int64(1)),
+			ID: big.NewInt(int64(1)),
 		},
 		{
-			ID: *big.NewInt(int64(2)),
+			ID: big.NewInt(int64(2)),
 		},
 		{
-			ID: *big.NewInt(int64(3)),
+			ID: big.NewInt(int64(3)),
 		},
 	}
 
@@ -100,7 +100,7 @@ func TestRepository_list(t *testing.T) {
 			for _, g := range got {
 				found := false
 				for _, a := range accounts {
-					if g.ID.Cmp(&a.ID) == 0 {
+					if g.ID.Cmp(a.ID) == 0 {
 						found = true
 						break
 					}
@@ -115,7 +115,7 @@ func TestRepository_list(t *testing.T) {
 			for _, a := range accounts {
 				found := false
 				for _, g := range got {
-					if a.ID.Cmp(&g.ID) == 0 {
+					if a.ID.Cmp(g.ID) == 0 {
 						found = true
 						break
 					}

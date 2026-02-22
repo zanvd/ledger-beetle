@@ -14,12 +14,12 @@ func NewService(r repo) *Service {
 }
 
 type Account struct {
-	ID             big.Int
-	DebitsPending  big.Int
-	DebitsPosted   big.Int
-	CreditsPending big.Int
-	CreditsPosted  big.Int
-	UserData128    big.Int
+	ID             *big.Int
+	DebitsPending  *big.Int
+	DebitsPosted   *big.Int
+	CreditsPending *big.Int
+	CreditsPosted  *big.Int
+	UserData128    *big.Int
 	UserData64     uint64
 	UserData32     uint32
 	Reserved       uint32

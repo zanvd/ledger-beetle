@@ -14,12 +14,12 @@ func NewService(r repo) *Service {
 }
 
 type Transfer struct {
-	ID              big.Int
-	DebitAccountID  big.Int
-	CreditAccountID big.Int
-	Amount          big.Int
-	PendingID       big.Int
-	UserData128     big.Int
+	ID              *big.Int
+	DebitAccountID  *big.Int
+	CreditAccountID *big.Int
+	Amount          *big.Int
+	PendingID       *big.Int
+	UserData128     *big.Int
 	UserData64      uint64
 	UserData32      uint32
 	Timeout         uint32

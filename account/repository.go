@@ -7,18 +7,20 @@ import (
 	"math/big"
 
 	"github.com/tigerbeetle/tigerbeetle-go/pkg/types"
+
+	"ledger-beetle/util"
 )
 
 var LedgerError = errors.New("ledger error")
 var ResultError = errors.New("result error")
 
 type account struct {
-	ID             big.Int
-	DebitsPending  big.Int
-	DebitsPosted   big.Int
-	CreditsPending big.Int
-	CreditsPosted  big.Int
-	UserData128    big.Int
+	ID             *big.Int
+	DebitsPending  *big.Int
+	DebitsPosted   *big.Int
+	CreditsPending *big.Int
+	CreditsPosted  *big.Int
+	UserData128    *big.Int
 	UserData64     uint64
 	UserData32     uint32
 	Reserved       uint32
@@ -30,12 +32,12 @@ type account struct {
 
 func newAccountFromLedger(a types.Account) account {
 	return account{
-		ID:             a.ID.BigInt(),
-		DebitsPending:  a.DebitsPending.BigInt(),
-		DebitsPosted:   a.DebitsPosted.BigInt(),
-		CreditsPending: a.CreditsPending.BigInt(),
-		CreditsPosted:  a.CreditsPosted.BigInt(),
-		UserData128:    a.UserData128.BigInt(),
+		ID:             util.BigIntPointer(a.ID.BigInt()),
+		DebitsPending:  util.BigIntPointer(a.DebitsPending.BigInt()),
+		DebitsPosted:   util.BigIntPointer(a.DebitsPosted.BigInt()),
+		CreditsPending: util.BigIntPointer(a.CreditsPending.BigInt()),
+		CreditsPosted:  util.BigIntPointer(a.CreditsPosted.BigInt()),
+		UserData128:    util.BigIntPointer(a.UserData128.BigInt()),
 		UserData64:     a.UserData64,
 		UserData32:     a.UserData32,
 		Ledger:         a.Ledger,
@@ -47,12 +49,12 @@ func newAccountFromLedger(a types.Account) account {
 
 func (a account) toLedger() types.Account {
 	return types.Account{
-		ID:             types.BigIntToUint128(a.ID),
-		DebitsPending:  types.BigIntToUint128(a.DebitsPending),
-		DebitsPosted:   types.BigIntToUint128(a.DebitsPosted),
-		CreditsPending: types.BigIntToUint128(a.CreditsPending),
-		CreditsPosted:  types.BigIntToUint128(a.CreditsPosted),
-		UserData128:    types.BigIntToUint128(a.UserData128),
+		ID:             types.BigIntToUint128(util.BigIntOrZeroFromPointer(a.ID)),
+		DebitsPending:  types.BigIntToUint128(util.BigIntOrZeroFromPointer(a.DebitsPending)),
+		DebitsPosted:   types.BigIntToUint128(util.BigIntOrZeroFromPointer(a.DebitsPosted)),
+		CreditsPending: types.BigIntToUint128(util.BigIntOrZeroFromPointer(a.CreditsPending)),
+		CreditsPosted:  types.BigIntToUint128(util.BigIntOrZeroFromPointer(a.CreditsPosted)),
+		UserData128:    types.BigIntToUint128(util.BigIntOrZeroFromPointer(a.UserData128)),
 		UserData64:     a.UserData64,
 		UserData32:     a.UserData32,
 		Reserved:       a.Reserved,
