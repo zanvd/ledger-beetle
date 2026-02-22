@@ -9,7 +9,7 @@ import (
 )
 
 func TestRepository_create(t *testing.T) {
-	accounts := []account{{ID: big.NewInt(int64(1))}, {ID: big.NewInt(int64(2))}, {ID: big.NewInt(int64(3))}}
+	accounts := []account{{Ledger: 1, Code: 1}, {Ledger: 1, Code: 2}, {Ledger: 2, Code: 1}}
 
 	t.Run("no error is returned", func(t *testing.T) {
 		l := &MockLedger{

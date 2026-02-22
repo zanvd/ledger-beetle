@@ -76,7 +76,9 @@ func newRepository(l ledger) *repository {
 func (r repository) Create(accounts []account) error {
 	ledgerAccounts := make([]types.Account, 0, len(accounts))
 	for i := 0; i < len(accounts); i++ {
-		ledgerAccounts = append(ledgerAccounts, accounts[i].toLedger())
+		la := accounts[i].toLedger()
+		la.ID = types.ID()
+		ledgerAccounts = append(ledgerAccounts, la)
 	}
 
 	results, err := r.ledger.createAccounts(ledgerAccounts)
