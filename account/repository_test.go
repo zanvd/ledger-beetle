@@ -11,59 +11,62 @@ import (
 func TestRepository_create(t *testing.T) {
 	accounts := []account{{Ledger: 1, Code: 1}, {Ledger: 1, Code: 2}, {Ledger: 2, Code: 1}}
 
-	t.Run("no error is returned", func(t *testing.T) {
-		l := &MockLedger{
-			createRes: []types.AccountEventResult{
-				{
-					Index:  0,
-					Result: types.AccountOK,
-				},
-				{
-					Index:  1,
-					Result: types.AccountOK,
-				},
-				{
-					Index:  2,
-					Result: types.AccountOK,
-				},
+	tests := []struct {
+		name        string
+		mockFn      func() ([]types.AccountEventResult, error)
+		expectedErr error
+	}{
+		{
+			name: "a nil is returned",
+			mockFn: func() ([]types.AccountEventResult, error) {
+				return []types.AccountEventResult{
+					{
+						Index:  0,
+						Result: types.AccountOK,
+					},
+					{
+						Index:  1,
+						Result: types.AccountOK,
+					},
+					{
+						Index:  2,
+						Result: types.AccountOK,
+					},
+				}, nil
 			},
-		}
-		r := newRepository(l)
-
-		got := r.Create(accounts)
-		if got != nil {
-			t.Errorf("got %q, want \"nil\"", got)
-		}
-	})
-	t.Run("a ledger error is handled", func(t *testing.T) {
-		l := &MockLedger{
-			err: errors.New("test error"),
-		}
-		r := newRepository(l)
-
-		want := LedgerError
-		got := r.Create(accounts)
-		if !errors.Is(got, want) {
-			t.Errorf("got %q, want %q", got, want)
-		}
-	})
-	t.Run("a result error is handled", func(t *testing.T) {
-		l := &MockLedger{
-			createRes: []types.AccountEventResult{
-				{
-					Index:  1,
-					Result: types.AccountExists,
-				},
+			expectedErr: nil,
+		},
+		{
+			name: "a ledger error is handled",
+			mockFn: func() ([]types.AccountEventResult, error) {
+				return nil, errors.New("ledger error")
 			},
-		}
-		r := newRepository(l)
+			expectedErr: LedgerError,
+		},
+		{
+			name: "a result error is handled",
+			mockFn: func() ([]types.AccountEventResult, error) {
+				return []types.AccountEventResult{
+					{
+						Index:  1,
+						Result: types.AccountExists,
+					},
+				}, nil
+			},
+			expectedErr: ResultError,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			l := &mockLedger{createAccountsMock: tt.mockFn}
+			r := newRepository(l)
 
-		want := ResultError
-		got := r.Create(accounts)
-		if !errors.Is(got, want) {
-			t.Errorf("got %q, want %q", got, want)
-		}
-	})
+			got := r.Create(accounts)
+			if !errors.Is(got, tt.expectedErr) {
+				t.Errorf("expected error %v, got %v", tt.expectedErr, got)
+			}
+		})
+	}
 }
 
 func TestRepository_list(t *testing.T) {
@@ -79,80 +82,58 @@ func TestRepository_list(t *testing.T) {
 		},
 	}
 
-	t.Run("accounts are returned", func(t *testing.T) {
-		l := &MockLedger{
-			listRes: func() []types.Account {
+	tests := []struct {
+		name        string
+		mockFn      func() ([]types.Account, error)
+		expectedRes []account
+		expectedErr error
+	}{
+		{
+			name: "accounts are returned",
+			mockFn: func() ([]types.Account, error) {
 				ledgerAccounts := make([]types.Account, 0, len(accounts))
 				for _, a := range accounts {
 					ledgerAccounts = append(ledgerAccounts, a.toLedger())
 				}
-				return ledgerAccounts
-			}(),
-		}
-		r := newRepository(l)
+				return ledgerAccounts, nil
+			},
+			expectedRes: accounts,
+			expectedErr: nil,
+		},
+		{
+			name: "an error is handled",
+			mockFn: func() ([]types.Account, error) {
+				return nil, errors.New("ledger error")
+			},
+			expectedRes: nil,
+			expectedErr: LedgerError,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			l := &mockLedger{listAccountsMock: tt.mockFn}
+			r := newRepository(l)
 
-		got, gotErr := r.List([]big.Int{*big.NewInt(int64(1)), *big.NewInt(int64(2)), *big.NewInt(int64(3))})
-		if gotErr != nil {
-			t.Errorf("got %q, want \"nil\"", gotErr)
-		}
-		if len(got) > len(accounts) {
-			t.Errorf("too many accounts returned, got %d, want %d", len(got), len(accounts))
-			for _, g := range got {
-				found := false
-				for _, a := range accounts {
-					if g.ID.Cmp(a.ID) == 0 {
-						found = true
-						break
-					}
-				}
-				if !found {
-					t.Errorf("account %v not in mocked ledger", g.ID)
-				}
+			got, gotErr := r.List([]big.Int{*big.NewInt(int64(1)), *big.NewInt(int64(2)), *big.NewInt(int64(3))})
+			if !errors.Is(gotErr, tt.expectedErr) {
+				t.Errorf("expected error %v, got %v", tt.expectedErr, gotErr)
 			}
-		}
-		if len(got) < len(accounts) {
-			t.Errorf("too few accounts returned, got %d, want %d", len(got), len(accounts))
-			for _, a := range accounts {
-				found := false
-				for _, g := range got {
-					if a.ID.Cmp(g.ID) == 0 {
-						found = true
-						break
-					}
-				}
-				if !found {
-					t.Errorf("account %v not in results", a.ID)
-				}
+			if len(got) != len(tt.expectedRes) {
+				t.Errorf("number of accounts doesn't match, got %d, want %d", len(got), len(tt.expectedRes))
 			}
-		}
-	})
-	t.Run("an error is handled", func(t *testing.T) {
-		l := &MockLedger{
-			err: errors.New("test error"),
-		}
-		r := newRepository(l)
-
-		want := LedgerError
-		res, got := r.List([]big.Int{*big.NewInt(int64(1))})
-		if res != nil {
-			t.Errorf("got %v result, want nil", res)
-		}
-		if !errors.Is(got, want) {
-			t.Errorf("got %q, want %q", got, want)
-		}
-	})
+		})
+	}
 }
 
-type MockLedger struct {
-	err       error
-	createRes []types.AccountEventResult
-	listRes   []types.Account
+type mockLedger struct {
+	createAccountsMock func() ([]types.AccountEventResult, error)
+	listAccountsMock   func() ([]types.Account, error)
 }
 
-func (l MockLedger) createAccounts(_ []types.Account) ([]types.AccountEventResult, error) {
-	return l.createRes, l.err
+func (l mockLedger) createAccounts(_ []types.Account) ([]types.AccountEventResult, error) {
+	return l.createAccountsMock()
 }
 
-func (l MockLedger) listAccounts(_ []types.Uint128) ([]types.Account, error) {
-	return l.listRes, l.err
+func (l mockLedger) listAccounts(_ []types.Uint128) ([]types.Account, error) {
+	return l.listAccountsMock()
 }

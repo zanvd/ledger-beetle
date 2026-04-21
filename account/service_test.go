@@ -8,15 +8,19 @@ import (
 
 func TestService_Create(t *testing.T) {
 	t.Run("no error is returned", func(t *testing.T) {
-		s := NewService(&MockRepo{})
+		s := NewService(&mockRepo{createMock: func() error {
+			return nil
+		}})
 		got := s.Create([]Account{})
 		if got != nil {
 			t.Errorf("got %v, want nil", got)
 		}
 	})
 	t.Run("an error is returned", func(t *testing.T) {
-		s := NewService(&MockRepo{
-			err: errors.New("repo error"),
+		s := NewService(&mockRepo{
+			createMock: func() error {
+				return errors.New("repo error")
+			},
 		})
 		got := s.Create([]Account{})
 		if got == nil {
@@ -38,14 +42,14 @@ func TestService_List(t *testing.T) {
 		},
 	}
 	t.Run("accounts are returned", func(t *testing.T) {
-		r := &MockRepo{
-			listRes: func() []account {
+		r := &mockRepo{
+			listMock: func() ([]account, error) {
 				repoAccounts := make([]account, 0, len(accounts))
 				for _, a := range accounts {
 					repoAccounts = append(repoAccounts, a.toRepo())
 				}
-				return repoAccounts
-			}(),
+				return repoAccounts, nil
+			},
 		}
 		s := NewService(r)
 
@@ -53,46 +57,21 @@ func TestService_List(t *testing.T) {
 		if gotErr != nil {
 			t.Errorf("got %v, want nil", gotErr)
 		}
-		if len(got) > len(accounts) {
-			t.Errorf("too many accounts returned, got %d, want %d", len(got), len(accounts))
-			for _, g := range got {
-				found := false
-				for _, a := range accounts {
-					if g.ID.Cmp(a.ID) == 0 {
-						found = true
-						break
-					}
-				}
-				if !found {
-					t.Errorf("account %v not in mocked ledger", g.ID)
-				}
-			}
-		}
-		if len(got) < len(accounts) {
-			t.Errorf("too few accounts returned, got %d, want %d", len(got), len(accounts))
-			for _, a := range accounts {
-				found := false
-				for _, g := range got {
-					if a.ID.Cmp(g.ID) == 0 {
-						found = true
-						break
-					}
-				}
-				if !found {
-					t.Errorf("account %v not in results", a.ID)
-				}
-			}
+		if len(got) != len(accounts) {
+			t.Errorf("number of accounts doesn't match, got %d, want %d", len(got), len(accounts))
 		}
 	})
 }
 
-type MockRepo struct {
-	err     error
-	listRes []account
+type mockRepo struct {
+	createMock func() error
+	listMock   func() ([]account, error)
 }
 
-func (r *MockRepo) create(_ []account) error {
-	return r.err
+func (r *mockRepo) create(_ []account) error {
+	return r.createMock()
 }
 
-func (r *MockRepo) list(_ []big.Int) ([]account, error) { return r.listRes, r.err }
+func (r *mockRepo) list(_ []big.Int) ([]account, error) {
+	return r.listMock()
+}
