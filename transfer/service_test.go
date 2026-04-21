@@ -8,15 +8,21 @@ import (
 
 func TestService_Create(t *testing.T) {
 	t.Run("no error is returned", func(t *testing.T) {
-		s := NewService(&MockRepo{})
+		s := NewService(&mockRepo{
+			createMock: func() error {
+				return nil
+			},
+		})
 		got := s.Create([]Transfer{})
 		if got != nil {
 			t.Errorf("got %v, want nil", got)
 		}
 	})
 	t.Run("an error is returned", func(t *testing.T) {
-		s := NewService(&MockRepo{
-			err: errors.New("repo error"),
+		s := NewService(&mockRepo{
+			createMock: func() error {
+				return errors.New("repo error")
+			},
 		})
 		got := s.Create([]Transfer{})
 		if got == nil {
@@ -38,14 +44,14 @@ func TestService_List(t *testing.T) {
 		},
 	}
 	t.Run("transfers are returned", func(t *testing.T) {
-		r := &MockRepo{
-			listRes: func() []transfer {
+		r := &mockRepo{
+			listMock: func() ([]transfer, error) {
 				repoTransfers := make([]transfer, 0, len(transfers))
 				for _, tx := range transfers {
 					repoTransfers = append(repoTransfers, tx.toRepo())
 				}
-				return repoTransfers
-			}(),
+				return repoTransfers, nil
+			},
 		}
 		s := NewService(r)
 
@@ -53,46 +59,21 @@ func TestService_List(t *testing.T) {
 		if gotErr != nil {
 			t.Errorf("got %v, want nil", gotErr)
 		}
-		if len(got) > len(transfers) {
-			t.Errorf("too many transfers returned, got %d, want %d", len(got), len(transfers))
-			for _, g := range got {
-				found := false
-				for _, tx := range transfers {
-					if g.ID.Cmp(tx.ID) == 0 {
-						found = true
-						break
-					}
-				}
-				if !found {
-					t.Errorf("transfer %v not in mocked ledger", g.ID)
-				}
-			}
-		}
-		if len(got) < len(transfers) {
-			t.Errorf("too few transfers returned, got %d, want %d", len(got), len(transfers))
-			for _, tx := range transfers {
-				found := false
-				for _, g := range got {
-					if tx.ID.Cmp(g.ID) == 0 {
-						found = true
-						break
-					}
-				}
-				if !found {
-					t.Errorf("transfer %v not in results", tx.ID)
-				}
-			}
+		if len(got) != len(transfers) {
+			t.Errorf("number of transfers doesn't match, got %d, want %d", len(got), len(transfers))
 		}
 	})
 }
 
-type MockRepo struct {
-	err     error
-	listRes []transfer
+type mockRepo struct {
+	createMock func() error
+	listMock   func() ([]transfer, error)
 }
 
-func (r *MockRepo) create(_ []transfer) error {
-	return r.err
+func (r mockRepo) create(_ []transfer) error {
+	return r.createMock()
 }
 
-func (r *MockRepo) list(_ []big.Int) ([]transfer, error) { return r.listRes, r.err }
+func (r mockRepo) list(_ []big.Int) ([]transfer, error) {
+	return r.listMock()
+}

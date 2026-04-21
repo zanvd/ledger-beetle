@@ -11,59 +11,62 @@ import (
 func TestRepository_create(t *testing.T) {
 	transfers := []transfer{{ID: big.NewInt(int64(1))}, {ID: big.NewInt(int64(2))}, {ID: big.NewInt(int64(3))}}
 
-	t.Run("no error is returned", func(t *testing.T) {
-		l := &MockLedger{
-			createRes: []types.TransferEventResult{
-				{
-					Index:  0,
-					Result: types.TransferOK,
-				},
-				{
-					Index:  1,
-					Result: types.TransferOK,
-				},
-				{
-					Index:  2,
-					Result: types.TransferOK,
-				},
+	tests := []struct {
+		name        string
+		mockFn      func() ([]types.TransferEventResult, error)
+		expectedErr error
+	}{
+		{
+			name: "a nil is returned",
+			mockFn: func() ([]types.TransferEventResult, error) {
+				return []types.TransferEventResult{
+					{
+						Index:  0,
+						Result: types.TransferOK,
+					},
+					{
+						Index:  1,
+						Result: types.TransferOK,
+					},
+					{
+						Index:  2,
+						Result: types.TransferOK,
+					},
+				}, nil
 			},
-		}
-		r := newRepository(l)
-
-		got := r.Create(transfers)
-		if got != nil {
-			t.Errorf("got %q, want \"nil\"", got)
-		}
-	})
-	t.Run("a ledger error is handled", func(t *testing.T) {
-		l := &MockLedger{
-			err: errors.New("test error"),
-		}
-		r := newRepository(l)
-
-		want := LedgerError
-		got := r.Create(transfers)
-		if !errors.Is(got, want) {
-			t.Errorf("got %q, want %q", got, want)
-		}
-	})
-	t.Run("a result error is handled", func(t *testing.T) {
-		l := &MockLedger{
-			createRes: []types.TransferEventResult{
-				{
-					Index:  1,
-					Result: types.TransferExists,
-				},
+			expectedErr: nil,
+		},
+		{
+			name: "a ledger error is handled",
+			mockFn: func() ([]types.TransferEventResult, error) {
+				return nil, errors.New("ledger error")
 			},
-		}
-		r := newRepository(l)
+			expectedErr: LedgerError,
+		},
+		{
+			name: "a ledger error is handled",
+			mockFn: func() ([]types.TransferEventResult, error) {
+				return []types.TransferEventResult{
+					{
+						Index:  1,
+						Result: types.TransferExists,
+					},
+				}, nil
+			},
+			expectedErr: ResultError,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			l := &mockLedger{createTransfersMock: tt.mockFn}
+			r := newRepository(l)
 
-		want := ResultError
-		got := r.Create(transfers)
-		if !errors.Is(got, want) {
-			t.Errorf("got %q, want %q", got, want)
-		}
-	})
+			got := r.Create(transfers)
+			if !errors.Is(got, tt.expectedErr) {
+				t.Errorf("expected error %v, got %v", tt.expectedErr, got)
+			}
+		})
+	}
 }
 
 func TestRepository_list(t *testing.T) {
@@ -79,80 +82,58 @@ func TestRepository_list(t *testing.T) {
 		},
 	}
 
-	t.Run("transfers are returned", func(t *testing.T) {
-		l := &MockLedger{
-			listRes: func() []types.Transfer {
+	tests := []struct {
+		name        string
+		mockFn      func() ([]types.Transfer, error)
+		expectedRes []transfer
+		expectedErr error
+	}{
+		{
+			name: "transfers are returned",
+			mockFn: func() ([]types.Transfer, error) {
 				ledgerTransfers := make([]types.Transfer, 0, len(transfers))
 				for _, tx := range transfers {
 					ledgerTransfers = append(ledgerTransfers, tx.toLedger())
 				}
-				return ledgerTransfers
-			}(),
-		}
-		r := newRepository(l)
+				return ledgerTransfers, nil
+			},
+			expectedRes: transfers,
+			expectedErr: nil,
+		},
+		{
+			name: "an error is handled",
+			mockFn: func() ([]types.Transfer, error) {
+				return nil, errors.New("ledger error")
+			},
+			expectedRes: nil,
+			expectedErr: LedgerError,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			l := &mockLedger{listTransfersMock: tt.mockFn}
+			r := newRepository(l)
 
-		got, gotErr := r.List([]big.Int{*big.NewInt(int64(1)), *big.NewInt(int64(2)), *big.NewInt(int64(3))})
-		if gotErr != nil {
-			t.Errorf("got %q, want \"nil\"", gotErr)
-		}
-		if len(got) > len(transfers) {
-			t.Errorf("too many transfers returned, got %d, want %d", len(got), len(transfers))
-			for _, g := range got {
-				found := false
-				for _, tx := range transfers {
-					if g.ID.Cmp(tx.ID) == 0 {
-						found = true
-						break
-					}
-				}
-				if !found {
-					t.Errorf("transfer %v not in mocked ledger", g.ID)
-				}
+			got, gotErr := r.List([]big.Int{*big.NewInt(int64(1)), *big.NewInt(int64(2)), *big.NewInt(int64(3))})
+			if !errors.Is(gotErr, tt.expectedErr) {
+				t.Errorf("expected error %v, got %v", tt.expectedErr, gotErr)
 			}
-		}
-		if len(got) < len(transfers) {
-			t.Errorf("too few transfers returned, got %d, want %d", len(got), len(transfers))
-			for _, tx := range transfers {
-				found := false
-				for _, g := range got {
-					if tx.ID.Cmp(g.ID) == 0 {
-						found = true
-						break
-					}
-				}
-				if !found {
-					t.Errorf("transfer %v not in results", tx.ID)
-				}
+			if len(got) != len(tt.expectedRes) {
+				t.Errorf("number of transfers doesn't match, got %d, want %d", len(got), len(tt.expectedRes))
 			}
-		}
-	})
-	t.Run("an error is handled", func(t *testing.T) {
-		l := &MockLedger{
-			err: errors.New("test error"),
-		}
-		r := newRepository(l)
-
-		want := LedgerError
-		res, got := r.List([]big.Int{*big.NewInt(int64(1))})
-		if res != nil {
-			t.Errorf("got %v result, want nil", res)
-		}
-		if !errors.Is(got, want) {
-			t.Errorf("got %q, want %q", got, want)
-		}
-	})
+		})
+	}
 }
 
-type MockLedger struct {
-	err       error
-	createRes []types.TransferEventResult
-	listRes   []types.Transfer
+type mockLedger struct {
+	createTransfersMock func() ([]types.TransferEventResult, error)
+	listTransfersMock   func() ([]types.Transfer, error)
 }
 
-func (l MockLedger) createTransfers(_ []types.Transfer) ([]types.TransferEventResult, error) {
-	return l.createRes, l.err
+func (l mockLedger) createTransfers(_ []types.Transfer) ([]types.TransferEventResult, error) {
+	return l.createTransfersMock()
 }
 
-func (l MockLedger) listTransfers(_ []types.Uint128) ([]types.Transfer, error) {
-	return l.listRes, l.err
+func (l mockLedger) listTransfers(_ []types.Uint128) ([]types.Transfer, error) {
+	return l.listTransfersMock()
 }
