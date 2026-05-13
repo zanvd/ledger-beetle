@@ -1,0 +1,296 @@
+package http
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"io"
+	"ledger-beetle/transfer"
+	"math/big"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/go-cmp/cmp"
+)
+
+func TestTransferHandler_Create(t *testing.T) {
+	tests := []struct {
+		name           string
+		body           io.Reader
+		mockFn         func() error
+		expectedStatus int
+		expectedKey    string
+	}{
+		{
+			name: "successfully creates a transfer",
+			body: func() io.Reader {
+				jb, _ := json.Marshal([]CreateTransferRequest{})
+				return bytes.NewBuffer(jb)
+			}(),
+			mockFn:         func() error { return nil },
+			expectedStatus: http.StatusCreated,
+			expectedKey:    "",
+		},
+		{
+			name:           "handles an unknown data field error",
+			body:           strings.NewReader("[{\"code\": 1, \"ledger\": 1, \"unknown\": 1}]"),
+			mockFn:         func() error { return nil },
+			expectedStatus: http.StatusBadRequest,
+			expectedKey:    "invalid_request",
+		},
+		{
+			name: "handles a DebitAccountID conversion error",
+			body: func() io.Reader {
+				accID := "abc"
+				jb, _ := json.Marshal([]CreateTransferRequest{
+					{
+						DebitAccountID: &accID,
+					},
+				})
+				return bytes.NewBuffer(jb)
+			}(),
+			mockFn:         nil,
+			expectedStatus: http.StatusUnprocessableEntity,
+			expectedKey:    "invalid_debit_account_id",
+		},
+		{
+			name: "handles a CreditAccountID conversion error",
+			body: func() io.Reader {
+				accID := "abc"
+				jb, _ := json.Marshal([]CreateTransferRequest{
+					{
+						CreditAccountID: &accID,
+					},
+				})
+				return bytes.NewBuffer(jb)
+			}(),
+			mockFn:         nil,
+			expectedStatus: http.StatusUnprocessableEntity,
+			expectedKey:    "invalid_credit_account_id",
+		},
+		{
+			name: "handles a Amount conversion error",
+			body: func() io.Reader {
+				amount := "abc"
+				jb, _ := json.Marshal([]CreateTransferRequest{
+					{
+						Amount: &amount,
+					},
+				})
+				return bytes.NewBuffer(jb)
+			}(),
+			mockFn:         nil,
+			expectedStatus: http.StatusUnprocessableEntity,
+			expectedKey:    "invalid_amount",
+		},
+		{
+			name: "handles a PendingID conversion error",
+			body: func() io.Reader {
+				pendingID := "abc"
+				jb, _ := json.Marshal([]CreateTransferRequest{
+					{
+						PendingID: &pendingID,
+					},
+				})
+				return bytes.NewBuffer(jb)
+			}(),
+			mockFn:         nil,
+			expectedStatus: http.StatusUnprocessableEntity,
+			expectedKey:    "invalid_pending_id",
+		},
+		{
+			name: "handles a UserData128 conversion error",
+			body: func() io.Reader {
+				ud128 := "abc"
+				jb, _ := json.Marshal([]CreateTransferRequest{
+					{
+						UserData128: &ud128,
+					},
+				})
+				return bytes.NewBuffer(jb)
+			}(),
+			mockFn:         nil,
+			expectedStatus: http.StatusUnprocessableEntity,
+			expectedKey:    "invalid_user_data_128",
+		},
+		{
+			name: "handles a service error",
+			body: func() io.Reader {
+				jb, _ := json.Marshal([]CreateTransferRequest{})
+				return bytes.NewBuffer(jb)
+			}(),
+			mockFn:         func() error { return errors.New("service error") },
+			expectedStatus: http.StatusInternalServerError,
+			expectedKey:    "server_error",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h := newTransferHandler(mockTransferService{createMock: tt.mockFn})
+
+			r := httptest.NewRequest(http.MethodPost, "/transfer", tt.body)
+			r.Header.Set("Content-Type", "application/json")
+			w := httptest.NewRecorder()
+
+			h.Create(w, r)
+
+			if w.Code != tt.expectedStatus {
+				t.Errorf("expected status %d, got %d", tt.expectedStatus, w.Code)
+			}
+			if tt.expectedKey != "" {
+				var b errorBody
+				if err := json.NewDecoder(w.Body).Decode(&b); err != nil {
+					t.Fatalf("failed to decode body: %v", err)
+				}
+				if b.Key != tt.expectedKey {
+					t.Errorf("expected key %s, got %s", tt.expectedKey, b.Key)
+				}
+			}
+		})
+	}
+}
+
+func TestToListTransferResponse(t *testing.T) {
+	now := uint64(time.Now().Unix())
+	tx := transfer.Transfer{
+		ID:              big.NewInt(1),
+		DebitAccountID:  big.NewInt(2),
+		CreditAccountID: big.NewInt(3),
+		Amount:          big.NewInt(123),
+		PendingID:       big.NewInt(4),
+		UserData128:     big.NewInt(0),
+		UserData64:      uint64(42),
+		UserData32:      uint32(10),
+		Timeout:         uint32(1000),
+		Ledger:          uint32(5),
+		Code:            uint16(1),
+		Flags:           uint16(2),
+		Timestamp:       now,
+	}
+	got := toListTransferResponse(tx)
+	want := ListTransferResponse{
+		ID:              "1",
+		DebitAccountID:  "2",
+		CreditAccountID: "3",
+		Amount:          "123",
+		PendingID:       "4",
+		UserData128:     "0",
+		UserData64:      42,
+		UserData32:      10,
+		Timeout:         1000,
+		Ledger:          5,
+		Code:            1,
+		Flags:           2,
+		Timestamp:       now,
+	}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("mismatch (-want +got):\n%s", diff)
+	}
+}
+
+func TestTransferHandler_List(t *testing.T) {
+	baseTransfer := func(id int64) transfer.Transfer {
+		return transfer.Transfer{
+			ID:              big.NewInt(id),
+			DebitAccountID:  big.NewInt(2),
+			CreditAccountID: big.NewInt(3),
+			Amount:          big.NewInt(123),
+			PendingID:       big.NewInt(4),
+			UserData128:     big.NewInt(0),
+			UserData64:      uint64(42),
+			UserData32:      uint32(10),
+			Timeout:         uint32(1000),
+			Ledger:          uint32(5),
+			Code:            uint16(1),
+			Flags:           uint16(2),
+			Timestamp:       uint64(time.Now().Unix()),
+		}
+	}
+
+	tests := []struct {
+		name           string
+		queryIDs       []string
+		mockFn         func([]big.Int) ([]transfer.Transfer, error)
+		expectedStatus int
+		expectedResp   []ListTransferResponse
+	}{
+		{
+			name:     "returns transfers",
+			queryIDs: []string{"1", "2"},
+			mockFn: func(_ []big.Int) ([]transfer.Transfer, error) {
+				return []transfer.Transfer{baseTransfer(1), baseTransfer(2)}, nil
+			},
+			expectedStatus: http.StatusOK,
+			expectedResp: []ListTransferResponse{
+				toListTransferResponse(baseTransfer(1)),
+				toListTransferResponse(baseTransfer(2)),
+			},
+		},
+		{
+			name:           "returns an empty response for no result",
+			queryIDs:       []string{},
+			mockFn:         func(_ []big.Int) ([]transfer.Transfer, error) { return []transfer.Transfer{}, nil },
+			expectedStatus: http.StatusOK,
+			expectedResp:   []ListTransferResponse{},
+		},
+		{
+			name:           "returns a bad request for invalid ids",
+			queryIDs:       []string{"invalid"},
+			mockFn:         nil,
+			expectedStatus: http.StatusBadRequest,
+		},
+		{
+			name:     "returns an internal server error on a service error",
+			queryIDs: []string{"1"},
+			mockFn: func(_ []big.Int) ([]transfer.Transfer, error) {
+				return []transfer.Transfer{}, errors.New("service error")
+			},
+			expectedStatus: http.StatusInternalServerError,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h := newTransferHandler(mockTransferService{listMock: tt.mockFn})
+
+			r := httptest.NewRequest(http.MethodGet, "/transfer", nil)
+			q := r.URL.Query()
+			for _, id := range tt.queryIDs {
+				q.Add("id", id)
+			}
+			r.URL.RawQuery = q.Encode()
+			rr := httptest.NewRecorder()
+
+			h.List(rr, r)
+
+			if rr.Code != tt.expectedStatus {
+				t.Errorf("expected status %d, got %d", tt.expectedStatus, rr.Code)
+			}
+
+			if tt.expectedResp != nil {
+				var got []ListTransferResponse
+				if err := json.NewDecoder(rr.Body).Decode(&got); err != nil {
+					t.Fatalf("failed to decode response: %v", err)
+				}
+				if diff := cmp.Diff(tt.expectedResp, got); diff != "" {
+					t.Errorf("mismatch (-want +got):\n%s", diff)
+				}
+			}
+		})
+	}
+}
+
+type mockTransferService struct {
+	createMock func() error
+	listMock   func([]big.Int) ([]transfer.Transfer, error)
+}
+
+func (s mockTransferService) Create(_ []transfer.Transfer) error {
+	return s.createMock()
+}
+
+func (s mockTransferService) List(ids []big.Int) ([]transfer.Transfer, error) {
+	return s.listMock(ids)
+}
