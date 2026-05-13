@@ -5,7 +5,7 @@ import (
 	"math/big"
 	"testing"
 
-	"github.com/tigerbeetle/tigerbeetle-go/pkg/types"
+	beetle "github.com/tigerbeetle/tigerbeetle-go"
 )
 
 func TestRepository_create(t *testing.T) {
@@ -13,24 +13,21 @@ func TestRepository_create(t *testing.T) {
 
 	tests := []struct {
 		name        string
-		mockFn      func() ([]types.AccountEventResult, error)
+		mockFn      func() ([]beetle.CreateAccountResult, error)
 		expectedErr error
 	}{
 		{
 			name: "a nil is returned",
-			mockFn: func() ([]types.AccountEventResult, error) {
-				return []types.AccountEventResult{
+			mockFn: func() ([]beetle.CreateAccountResult, error) {
+				return []beetle.CreateAccountResult{
 					{
-						Index:  0,
-						Result: types.AccountOK,
+						Status: beetle.AccountCreated,
 					},
 					{
-						Index:  1,
-						Result: types.AccountOK,
+						Status: beetle.AccountCreated,
 					},
 					{
-						Index:  2,
-						Result: types.AccountOK,
+						Status: beetle.AccountCreated,
 					},
 				}, nil
 			},
@@ -38,18 +35,17 @@ func TestRepository_create(t *testing.T) {
 		},
 		{
 			name: "a ledger error is handled",
-			mockFn: func() ([]types.AccountEventResult, error) {
+			mockFn: func() ([]beetle.CreateAccountResult, error) {
 				return nil, errors.New("ledger error")
 			},
 			expectedErr: LedgerError,
 		},
 		{
 			name: "a result error is handled",
-			mockFn: func() ([]types.AccountEventResult, error) {
-				return []types.AccountEventResult{
+			mockFn: func() ([]beetle.CreateAccountResult, error) {
+				return []beetle.CreateAccountResult{
 					{
-						Index:  1,
-						Result: types.AccountExists,
+						Status: beetle.AccountExists,
 					},
 				}, nil
 			},
@@ -72,27 +68,28 @@ func TestRepository_create(t *testing.T) {
 func TestRepository_list(t *testing.T) {
 	accounts := []account{
 		{
-			ID: big.NewInt(int64(1)),
+			ID: big.NewInt(1),
 		},
 		{
-			ID: big.NewInt(int64(2)),
+			ID: big.NewInt(2),
 		},
 		{
-			ID: big.NewInt(int64(3)),
+			ID: big.NewInt(3),
 		},
 	}
 
 	tests := []struct {
 		name        string
-		mockFn      func() ([]types.Account, error)
+		mockFn      func() ([]beetle.Account, error)
 		expectedRes []account
 		expectedErr error
 	}{
 		{
 			name: "accounts are returned",
-			mockFn: func() ([]types.Account, error) {
-				ledgerAccounts := make([]types.Account, 0, len(accounts))
+			mockFn: func() ([]beetle.Account, error) {
+				ledgerAccounts := make([]beetle.Account, 0, len(accounts))
 				for _, a := range accounts {
+					a.initDefaults()
 					ledgerAccounts = append(ledgerAccounts, a.toLedger())
 				}
 				return ledgerAccounts, nil
@@ -102,7 +99,7 @@ func TestRepository_list(t *testing.T) {
 		},
 		{
 			name: "an error is handled",
-			mockFn: func() ([]types.Account, error) {
+			mockFn: func() ([]beetle.Account, error) {
 				return nil, errors.New("ledger error")
 			},
 			expectedRes: nil,
@@ -114,7 +111,7 @@ func TestRepository_list(t *testing.T) {
 			l := &mockLedger{listAccountsMock: tt.mockFn}
 			r := newRepository(l)
 
-			got, gotErr := r.List([]big.Int{*big.NewInt(int64(1)), *big.NewInt(int64(2)), *big.NewInt(int64(3))})
+			got, gotErr := r.List([]big.Int{*big.NewInt(1), *big.NewInt(2), *big.NewInt(3)})
 			if !errors.Is(gotErr, tt.expectedErr) {
 				t.Errorf("expected error %v, got %v", tt.expectedErr, gotErr)
 			}
@@ -126,14 +123,14 @@ func TestRepository_list(t *testing.T) {
 }
 
 type mockLedger struct {
-	createAccountsMock func() ([]types.AccountEventResult, error)
-	listAccountsMock   func() ([]types.Account, error)
+	createAccountsMock func() ([]beetle.CreateAccountResult, error)
+	listAccountsMock   func() ([]beetle.Account, error)
 }
 
-func (l mockLedger) CreateAccounts(_ []types.Account) ([]types.AccountEventResult, error) {
+func (l mockLedger) CreateAccounts(_ []beetle.Account) ([]beetle.CreateAccountResult, error) {
 	return l.createAccountsMock()
 }
 
-func (l mockLedger) LookupAccounts(_ []types.Uint128) ([]types.Account, error) {
+func (l mockLedger) LookupAccounts(_ []beetle.Uint128) ([]beetle.Account, error) {
 	return l.listAccountsMock()
 }

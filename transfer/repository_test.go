@@ -5,32 +5,50 @@ import (
 	"math/big"
 	"testing"
 
-	"github.com/tigerbeetle/tigerbeetle-go/pkg/types"
+	beetle "github.com/tigerbeetle/tigerbeetle-go"
 )
 
-func TestRepository_create(t *testing.T) {
-	transfers := []transfer{{ID: big.NewInt(int64(1))}, {ID: big.NewInt(int64(2))}, {ID: big.NewInt(int64(3))}}
+func sampleTransfers() []transfer {
+	return []transfer{
+		{
+			ID:              big.NewInt(1),
+			DebitAccountID:  big.NewInt(10),
+			CreditAccountID: big.NewInt(20),
+			Amount:          big.NewInt(123),
+		},
+		{
+			ID:              big.NewInt(2),
+			DebitAccountID:  big.NewInt(11),
+			CreditAccountID: big.NewInt(21),
+			Amount:          big.NewInt(123),
+		},
+		{
+			ID:              big.NewInt(3),
+			DebitAccountID:  big.NewInt(12),
+			CreditAccountID: big.NewInt(22),
+			Amount:          big.NewInt(123),
+		},
+	}
+}
 
+func TestRepository_create(t *testing.T) {
 	tests := []struct {
 		name        string
-		mockFn      func() ([]types.TransferEventResult, error)
+		mockFn      func() ([]beetle.CreateTransferResult, error)
 		expectedErr error
 	}{
 		{
 			name: "a nil is returned",
-			mockFn: func() ([]types.TransferEventResult, error) {
-				return []types.TransferEventResult{
+			mockFn: func() ([]beetle.CreateTransferResult, error) {
+				return []beetle.CreateTransferResult{
 					{
-						Index:  0,
-						Result: types.TransferOK,
+						Status: beetle.TransferCreated,
 					},
 					{
-						Index:  1,
-						Result: types.TransferOK,
+						Status: beetle.TransferCreated,
 					},
 					{
-						Index:  2,
-						Result: types.TransferOK,
+						Status: beetle.TransferCreated,
 					},
 				}, nil
 			},
@@ -38,18 +56,17 @@ func TestRepository_create(t *testing.T) {
 		},
 		{
 			name: "a ledger error is handled",
-			mockFn: func() ([]types.TransferEventResult, error) {
+			mockFn: func() ([]beetle.CreateTransferResult, error) {
 				return nil, errors.New("ledger error")
 			},
 			expectedErr: LedgerError,
 		},
 		{
 			name: "a ledger error is handled",
-			mockFn: func() ([]types.TransferEventResult, error) {
-				return []types.TransferEventResult{
+			mockFn: func() ([]beetle.CreateTransferResult, error) {
+				return []beetle.CreateTransferResult{
 					{
-						Index:  1,
-						Result: types.TransferExists,
+						Status: beetle.TransferExists,
 					},
 				}, nil
 			},
@@ -61,7 +78,7 @@ func TestRepository_create(t *testing.T) {
 			l := &mockLedger{createTransfersMock: tt.mockFn}
 			r := newRepository(l)
 
-			got := r.Create(transfers)
+			got := r.Create(sampleTransfers())
 			if !errors.Is(got, tt.expectedErr) {
 				t.Errorf("expected error %v, got %v", tt.expectedErr, got)
 			}
@@ -70,29 +87,20 @@ func TestRepository_create(t *testing.T) {
 }
 
 func TestRepository_list(t *testing.T) {
-	transfers := []transfer{
-		{
-			ID: big.NewInt(int64(1)),
-		},
-		{
-			ID: big.NewInt(int64(2)),
-		},
-		{
-			ID: big.NewInt(int64(3)),
-		},
-	}
+	transfers := sampleTransfers()
 
 	tests := []struct {
 		name        string
-		mockFn      func() ([]types.Transfer, error)
+		mockFn      func() ([]beetle.Transfer, error)
 		expectedRes []transfer
 		expectedErr error
 	}{
 		{
 			name: "transfers are returned",
-			mockFn: func() ([]types.Transfer, error) {
-				ledgerTransfers := make([]types.Transfer, 0, len(transfers))
+			mockFn: func() ([]beetle.Transfer, error) {
+				ledgerTransfers := make([]beetle.Transfer, 0, len(transfers))
 				for _, tx := range transfers {
+					tx.initDefaults()
 					ledgerTransfers = append(ledgerTransfers, tx.toLedger())
 				}
 				return ledgerTransfers, nil
@@ -102,7 +110,7 @@ func TestRepository_list(t *testing.T) {
 		},
 		{
 			name: "an error is handled",
-			mockFn: func() ([]types.Transfer, error) {
+			mockFn: func() ([]beetle.Transfer, error) {
 				return nil, errors.New("ledger error")
 			},
 			expectedRes: nil,
@@ -114,7 +122,7 @@ func TestRepository_list(t *testing.T) {
 			l := &mockLedger{listTransfersMock: tt.mockFn}
 			r := newRepository(l)
 
-			got, gotErr := r.List([]big.Int{*big.NewInt(int64(1)), *big.NewInt(int64(2)), *big.NewInt(int64(3))})
+			got, gotErr := r.List([]big.Int{*big.NewInt(1), *big.NewInt(2), *big.NewInt(3)})
 			if !errors.Is(gotErr, tt.expectedErr) {
 				t.Errorf("expected error %v, got %v", tt.expectedErr, gotErr)
 			}
@@ -126,14 +134,14 @@ func TestRepository_list(t *testing.T) {
 }
 
 type mockLedger struct {
-	createTransfersMock func() ([]types.TransferEventResult, error)
-	listTransfersMock   func() ([]types.Transfer, error)
+	createTransfersMock func() ([]beetle.CreateTransferResult, error)
+	listTransfersMock   func() ([]beetle.Transfer, error)
 }
 
-func (l mockLedger) CreateTransfers(_ []types.Transfer) ([]types.TransferEventResult, error) {
+func (l mockLedger) CreateTransfers(_ []beetle.Transfer) ([]beetle.CreateTransferResult, error) {
 	return l.createTransfersMock()
 }
 
-func (l mockLedger) LookupTransfers(_ []types.Uint128) ([]types.Transfer, error) {
+func (l mockLedger) LookupTransfers(_ []beetle.Uint128) ([]beetle.Transfer, error) {
 	return l.listTransfersMock()
 }

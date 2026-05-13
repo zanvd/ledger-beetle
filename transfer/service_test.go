@@ -34,13 +34,13 @@ func TestService_Create(t *testing.T) {
 func TestService_List(t *testing.T) {
 	transfers := []Transfer{
 		{
-			ID: big.NewInt(int64(1)),
+			ID: big.NewInt(1),
 		},
 		{
-			ID: big.NewInt(int64(2)),
+			ID: big.NewInt(2),
 		},
 		{
-			ID: big.NewInt(int64(3)),
+			ID: big.NewInt(3),
 		},
 	}
 	t.Run("transfers are returned", func(t *testing.T) {
@@ -55,7 +55,7 @@ func TestService_List(t *testing.T) {
 		}
 		s := NewService(r)
 
-		got, gotErr := s.List([]big.Int{*big.NewInt(int64(1)), *big.NewInt(int64(2)), *big.NewInt(int64(3))})
+		got, gotErr := s.List([]big.Int{*big.NewInt(1), *big.NewInt(2), *big.NewInt(3)})
 		if gotErr != nil {
 			t.Errorf("got %v, want nil", gotErr)
 		}

@@ -6,9 +6,7 @@ import (
 	"log"
 	"math/big"
 
-	"github.com/tigerbeetle/tigerbeetle-go/pkg/types"
-
-	"ledger-beetle/util"
+	beetle "github.com/tigerbeetle/tigerbeetle-go"
 )
 
 var LedgerError = errors.New("ledger error")
@@ -30,14 +28,14 @@ type account struct {
 	Timestamp      uint64
 }
 
-func newAccountFromLedger(a types.Account) account {
+func newAccountFromLedger(a beetle.Account) account {
 	return account{
-		ID:             util.BigIntPointer(a.ID.BigInt()),
-		DebitsPending:  util.BigIntPointer(a.DebitsPending.BigInt()),
-		DebitsPosted:   util.BigIntPointer(a.DebitsPosted.BigInt()),
-		CreditsPending: util.BigIntPointer(a.CreditsPending.BigInt()),
-		CreditsPosted:  util.BigIntPointer(a.CreditsPosted.BigInt()),
-		UserData128:    util.BigIntPointer(a.UserData128.BigInt()),
+		ID:             a.ID.BigInt(),
+		DebitsPending:  a.DebitsPending.BigInt(),
+		DebitsPosted:   a.DebitsPosted.BigInt(),
+		CreditsPending: a.CreditsPending.BigInt(),
+		CreditsPosted:  a.CreditsPosted.BigInt(),
+		UserData128:    a.UserData128.BigInt(),
 		UserData64:     a.UserData64,
 		UserData32:     a.UserData32,
 		Ledger:         a.Ledger,
@@ -47,14 +45,33 @@ func newAccountFromLedger(a types.Account) account {
 	}
 }
 
-func (a account) toLedger() types.Account {
-	return types.Account{
-		ID:             types.BigIntToUint128(util.BigIntOrZeroFromPointer(a.ID)),
-		DebitsPending:  types.BigIntToUint128(util.BigIntOrZeroFromPointer(a.DebitsPending)),
-		DebitsPosted:   types.BigIntToUint128(util.BigIntOrZeroFromPointer(a.DebitsPosted)),
-		CreditsPending: types.BigIntToUint128(util.BigIntOrZeroFromPointer(a.CreditsPending)),
-		CreditsPosted:  types.BigIntToUint128(util.BigIntOrZeroFromPointer(a.CreditsPosted)),
-		UserData128:    types.BigIntToUint128(util.BigIntOrZeroFromPointer(a.UserData128)),
+func (a *account) initDefaults() {
+	a.ID = beetle.ID().BigInt()
+	if a.DebitsPending == nil {
+		a.DebitsPending = new(big.Int)
+	}
+	if a.DebitsPosted == nil {
+		a.DebitsPosted = new(big.Int)
+	}
+	if a.CreditsPending == nil {
+		a.CreditsPending = new(big.Int)
+	}
+	if a.CreditsPosted == nil {
+		a.CreditsPosted = new(big.Int)
+	}
+	if a.UserData128 == nil {
+		a.UserData128 = new(big.Int)
+	}
+}
+
+func (a *account) toLedger() beetle.Account {
+	return beetle.Account{
+		ID:             beetle.BigIntToUint128(a.ID),
+		DebitsPending:  beetle.BigIntToUint128(a.DebitsPending),
+		DebitsPosted:   beetle.BigIntToUint128(a.DebitsPosted),
+		CreditsPending: beetle.BigIntToUint128(a.CreditsPending),
+		CreditsPosted:  beetle.BigIntToUint128(a.CreditsPosted),
+		UserData128:    beetle.BigIntToUint128(a.UserData128),
 		UserData64:     a.UserData64,
 		UserData32:     a.UserData32,
 		Reserved:       a.Reserved,
@@ -74,11 +91,10 @@ func newRepository(l ledger) *repository {
 }
 
 func (r repository) Create(accounts []account) error {
-	ledgerAccounts := make([]types.Account, 0, len(accounts))
+	ledgerAccounts := make([]beetle.Account, 0, len(accounts))
 	for i := 0; i < len(accounts); i++ {
-		la := accounts[i].toLedger()
-		la.ID = types.ID()
-		ledgerAccounts = append(ledgerAccounts, la)
+		accounts[i].initDefaults()
+		ledgerAccounts = append(ledgerAccounts, accounts[i].toLedger())
 	}
 
 	results, err := r.ledger.CreateAccounts(ledgerAccounts)
@@ -86,10 +102,10 @@ func (r repository) Create(accounts []account) error {
 		return fmt.Errorf("error creating accounts: %w: %v", LedgerError, err)
 	}
 	hasErr := false
-	for _, res := range results {
-		if res.Result != types.AccountOK {
+	for i := 0; i < len(results); i++ {
+		if results[i].Status != beetle.AccountCreated {
 			hasErr = true
-			log.Printf("error creating account %s: %s", accounts[res.Index].ID.String(), res.Result)
+			log.Printf("error creating account %s: %s", accounts[i].ID.String(), results[i].Status.String())
 		}
 	}
 	if hasErr {
@@ -100,9 +116,9 @@ func (r repository) Create(accounts []account) error {
 }
 
 func (r repository) List(ids []big.Int) ([]account, error) {
-	ledgerIDs := make([]types.Uint128, 0, len(ids))
+	ledgerIDs := make([]beetle.Uint128, 0, len(ids))
 	for i := 0; i < len(ids); i++ {
-		ledgerIDs = append(ledgerIDs, types.BigIntToUint128(ids[i]))
+		ledgerIDs = append(ledgerIDs, beetle.BigIntToUint128(&ids[i]))
 	}
 
 	accounts, err := r.ledger.LookupAccounts(ledgerIDs)
@@ -119,6 +135,6 @@ func (r repository) List(ids []big.Int) ([]account, error) {
 }
 
 type ledger interface {
-	CreateAccounts([]types.Account) ([]types.AccountEventResult, error)
-	LookupAccounts([]types.Uint128) ([]types.Account, error)
+	CreateAccounts([]beetle.Account) ([]beetle.CreateAccountResult, error)
+	LookupAccounts([]beetle.Uint128) ([]beetle.Account, error)
 }

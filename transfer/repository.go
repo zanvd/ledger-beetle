@@ -3,11 +3,10 @@ package transfer
 import (
 	"errors"
 	"fmt"
-	"ledger-beetle/util"
 	"log"
 	"math/big"
 
-	"github.com/tigerbeetle/tigerbeetle-go/pkg/types"
+	beetle "github.com/tigerbeetle/tigerbeetle-go"
 )
 
 var LedgerError = errors.New("ledger error")
@@ -29,14 +28,14 @@ type transfer struct {
 	Timestamp       uint64
 }
 
-func newTransferFromLedger(t types.Transfer) transfer {
+func newTransferFromLedger(t beetle.Transfer) transfer {
 	return transfer{
-		ID:              util.BigIntPointer(t.ID.BigInt()),
-		DebitAccountID:  util.BigIntPointer(t.DebitAccountID.BigInt()),
-		CreditAccountID: util.BigIntPointer(t.CreditAccountID.BigInt()),
-		Amount:          util.BigIntPointer(t.Amount.BigInt()),
-		PendingID:       util.BigIntPointer(t.PendingID.BigInt()),
-		UserData128:     util.BigIntPointer(t.UserData128.BigInt()),
+		ID:              t.ID.BigInt(),
+		DebitAccountID:  t.DebitAccountID.BigInt(),
+		CreditAccountID: t.CreditAccountID.BigInt(),
+		Amount:          t.Amount.BigInt(),
+		PendingID:       t.PendingID.BigInt(),
+		UserData128:     t.UserData128.BigInt(),
 		UserData64:      t.UserData64,
 		UserData32:      t.UserData32,
 		Timeout:         t.Timeout,
@@ -47,14 +46,23 @@ func newTransferFromLedger(t types.Transfer) transfer {
 	}
 }
 
-func (t transfer) toLedger() types.Transfer {
-	return types.Transfer{
-		ID:              types.BigIntToUint128(util.BigIntOrZeroFromPointer(t.ID)),
-		DebitAccountID:  types.BigIntToUint128(util.BigIntOrZeroFromPointer(t.DebitAccountID)),
-		CreditAccountID: types.BigIntToUint128(util.BigIntOrZeroFromPointer(t.CreditAccountID)),
-		Amount:          types.BigIntToUint128(util.BigIntOrZeroFromPointer(t.Amount)),
-		PendingID:       types.BigIntToUint128(util.BigIntOrZeroFromPointer(t.PendingID)),
-		UserData128:     types.BigIntToUint128(util.BigIntOrZeroFromPointer(t.UserData128)),
+func (t *transfer) initDefaults() {
+	if t.PendingID == nil {
+		t.PendingID = new(big.Int)
+	}
+	if t.UserData128 == nil {
+		t.UserData128 = new(big.Int)
+	}
+}
+
+func (t *transfer) toLedger() beetle.Transfer {
+	return beetle.Transfer{
+		ID:              beetle.BigIntToUint128(t.ID),
+		DebitAccountID:  beetle.BigIntToUint128(t.DebitAccountID),
+		CreditAccountID: beetle.BigIntToUint128(t.CreditAccountID),
+		Amount:          beetle.BigIntToUint128(t.Amount),
+		PendingID:       beetle.BigIntToUint128(t.PendingID),
+		UserData128:     beetle.BigIntToUint128(t.UserData128),
 		UserData64:      t.UserData64,
 		UserData32:      t.UserData32,
 		Timeout:         t.Timeout,
@@ -74,8 +82,9 @@ func newRepository(l ledger) *repository {
 }
 
 func (r repository) Create(transfers []transfer) error {
-	ledgerTransfers := make([]types.Transfer, len(transfers))
+	ledgerTransfers := make([]beetle.Transfer, len(transfers))
 	for i := 0; i < len(transfers); i++ {
+		transfers[i].initDefaults()
 		ledgerTransfers[i] = transfers[i].toLedger()
 	}
 
@@ -84,10 +93,10 @@ func (r repository) Create(transfers []transfer) error {
 		return fmt.Errorf("error creating transfers: %w: %v", LedgerError, err)
 	}
 	hasErr := false
-	for _, res := range results {
-		if res.Result != types.TransferOK {
+	for i := 0; i < len(results); i++ {
+		if results[i].Status != beetle.TransferCreated {
 			hasErr = true
-			log.Printf("error creating transfer %s: %s", transfers[res.Index].ID.String(), res.Result)
+			log.Printf("error creating transfer %s: %s", transfers[i].ID.String(), results[i].Status.String())
 		}
 	}
 	if hasErr {
@@ -98,9 +107,9 @@ func (r repository) Create(transfers []transfer) error {
 }
 
 func (r repository) List(ids []big.Int) ([]transfer, error) {
-	ledgerIDs := make([]types.Uint128, 0, len(ids))
+	ledgerIDs := make([]beetle.Uint128, 0, len(ids))
 	for i := 0; i < len(ids); i++ {
-		ledgerIDs = append(ledgerIDs, types.BigIntToUint128(ids[i]))
+		ledgerIDs = append(ledgerIDs, beetle.BigIntToUint128(&ids[i]))
 	}
 
 	transfers, err := r.ledger.LookupTransfers(ledgerIDs)
@@ -117,6 +126,6 @@ func (r repository) List(ids []big.Int) ([]transfer, error) {
 }
 
 type ledger interface {
-	CreateTransfers([]types.Transfer) ([]types.TransferEventResult, error)
-	LookupTransfers([]types.Uint128) ([]types.Transfer, error)
+	CreateTransfers([]beetle.Transfer) ([]beetle.CreateTransferResult, error)
+	LookupTransfers([]beetle.Uint128) ([]beetle.Transfer, error)
 }
