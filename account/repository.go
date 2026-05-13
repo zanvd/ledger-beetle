@@ -81,7 +81,7 @@ func (r repository) Create(accounts []account) error {
 		ledgerAccounts = append(ledgerAccounts, la)
 	}
 
-	results, err := r.ledger.createAccounts(ledgerAccounts)
+	results, err := r.ledger.CreateAccounts(ledgerAccounts)
 	if err != nil {
 		return fmt.Errorf("error creating accounts: %w: %v", LedgerError, err)
 	}
@@ -105,7 +105,7 @@ func (r repository) List(ids []big.Int) ([]account, error) {
 		ledgerIDs = append(ledgerIDs, types.BigIntToUint128(ids[i]))
 	}
 
-	accounts, err := r.ledger.listAccounts(ledgerIDs)
+	accounts, err := r.ledger.LookupAccounts(ledgerIDs)
 	if err != nil {
 		return nil, fmt.Errorf("error listing accounts: %w: %v", LedgerError, err)
 	}
@@ -119,6 +119,6 @@ func (r repository) List(ids []big.Int) ([]account, error) {
 }
 
 type ledger interface {
-	createAccounts([]types.Account) ([]types.AccountEventResult, error)
-	listAccounts([]types.Uint128) ([]types.Account, error)
+	CreateAccounts([]types.Account) ([]types.AccountEventResult, error)
+	LookupAccounts([]types.Uint128) ([]types.Account, error)
 }

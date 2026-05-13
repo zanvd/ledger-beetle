@@ -130,10 +130,10 @@ type mockLedger struct {
 	listAccountsMock   func() ([]types.Account, error)
 }
 
-func (l mockLedger) createAccounts(_ []types.Account) ([]types.AccountEventResult, error) {
+func (l mockLedger) CreateAccounts(_ []types.Account) ([]types.AccountEventResult, error) {
 	return l.createAccountsMock()
 }
 
-func (l mockLedger) listAccounts(_ []types.Uint128) ([]types.Account, error) {
+func (l mockLedger) LookupAccounts(_ []types.Uint128) ([]types.Account, error) {
 	return l.listAccountsMock()
 }
