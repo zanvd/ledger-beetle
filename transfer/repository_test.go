@@ -130,10 +130,10 @@ type mockLedger struct {
 	listTransfersMock   func() ([]types.Transfer, error)
 }
 
-func (l mockLedger) createTransfers(_ []types.Transfer) ([]types.TransferEventResult, error) {
+func (l mockLedger) CreateTransfers(_ []types.Transfer) ([]types.TransferEventResult, error) {
 	return l.createTransfersMock()
 }
 
-func (l mockLedger) listTransfers(_ []types.Uint128) ([]types.Transfer, error) {
+func (l mockLedger) LookupTransfers(_ []types.Uint128) ([]types.Transfer, error) {
 	return l.listTransfersMock()
 }

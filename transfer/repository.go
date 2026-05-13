@@ -79,7 +79,7 @@ func (r repository) Create(transfers []transfer) error {
 		ledgerTransfers[i] = transfers[i].toLedger()
 	}
 
-	results, err := r.ledger.createTransfers(ledgerTransfers)
+	results, err := r.ledger.CreateTransfers(ledgerTransfers)
 	if err != nil {
 		return fmt.Errorf("error creating transfers: %w: %v", LedgerError, err)
 	}
@@ -103,7 +103,7 @@ func (r repository) List(ids []big.Int) ([]transfer, error) {
 		ledgerIDs = append(ledgerIDs, types.BigIntToUint128(ids[i]))
 	}
 
-	transfers, err := r.ledger.listTransfers(ledgerIDs)
+	transfers, err := r.ledger.LookupTransfers(ledgerIDs)
 	if err != nil {
 		return nil, fmt.Errorf("error listing transfers: %w: %v", LedgerError, err)
 	}
@@ -117,6 +117,6 @@ func (r repository) List(ids []big.Int) ([]transfer, error) {
 }
 
 type ledger interface {
-	createTransfers([]types.Transfer) ([]types.TransferEventResult, error)
-	listTransfers([]types.Uint128) ([]types.Transfer, error)
+	CreateTransfers([]types.Transfer) ([]types.TransferEventResult, error)
+	LookupTransfers([]types.Uint128) ([]types.Transfer, error)
 }
