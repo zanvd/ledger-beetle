@@ -67,7 +67,7 @@ func (t Transfer) toRepo() transfer {
 
 func (s Service) Create(transfers []Transfer) error {
 	ts := make([]transfer, 0, len(transfers))
-	for i := 0; i < len(transfers); i++ {
+	for i := range transfers {
 		ts = append(ts, transfers[i].toRepo())
 	}
 
@@ -85,7 +85,7 @@ func (s Service) List(ids []big.Int) ([]Transfer, error) {
 	}
 
 	ts := make([]Transfer, 0, len(transfers))
-	for i := 0; i < len(transfers); i++ {
+	for i := range transfers {
 		ts = append(ts, newTransferFromRepo(transfers[i]))
 	}
 

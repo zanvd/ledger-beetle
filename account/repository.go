@@ -92,7 +92,7 @@ func newRepository(l ledger) *repository {
 
 func (r repository) Create(accounts []account) error {
 	ledgerAccounts := make([]beetle.Account, 0, len(accounts))
-	for i := 0; i < len(accounts); i++ {
+	for i := range accounts {
 		accounts[i].initDefaults()
 		ledgerAccounts = append(ledgerAccounts, accounts[i].toLedger())
 	}
@@ -102,7 +102,7 @@ func (r repository) Create(accounts []account) error {
 		return fmt.Errorf("error creating accounts: %w: %v", LedgerError, err)
 	}
 	hasErr := false
-	for i := 0; i < len(results); i++ {
+	for i := range results {
 		if results[i].Status != beetle.AccountCreated {
 			hasErr = true
 			log.Printf("error creating account %s: %s", accounts[i].ID.String(), results[i].Status.String())
@@ -117,7 +117,7 @@ func (r repository) Create(accounts []account) error {
 
 func (r repository) List(ids []big.Int) ([]account, error) {
 	ledgerIDs := make([]beetle.Uint128, 0, len(ids))
-	for i := 0; i < len(ids); i++ {
+	for i := range ids {
 		ledgerIDs = append(ledgerIDs, beetle.BigIntToUint128(&ids[i]))
 	}
 
@@ -127,7 +127,7 @@ func (r repository) List(ids []big.Int) ([]account, error) {
 	}
 
 	res := make([]account, 0, len(accounts))
-	for i := 0; i < len(accounts); i++ {
+	for i := range accounts {
 		res = append(res, newAccountFromLedger(accounts[i]))
 	}
 

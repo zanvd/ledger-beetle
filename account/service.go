@@ -64,7 +64,7 @@ func (a Account) toRepo() account {
 
 func (s Service) Create(accounts []Account) error {
 	as := make([]account, 0, len(accounts))
-	for i := 0; i < len(accounts); i++ {
+	for i := range accounts {
 		as = append(as, accounts[i].toRepo())
 	}
 
@@ -82,7 +82,7 @@ func (s Service) List(ids []big.Int) ([]Account, error) {
 	}
 
 	as := make([]Account, 0, len(accounts))
-	for i := 0; i < len(accounts); i++ {
+	for i := range accounts {
 		as = append(as, newAccountFromRepo(accounts[i]))
 	}
 
