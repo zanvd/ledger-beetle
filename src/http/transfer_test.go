@@ -213,14 +213,14 @@ func TestTransferHandler_List(t *testing.T) {
 	tests := []struct {
 		name           string
 		queryIDs       []string
-		mockFn         func([]big.Int) ([]transfer.Transfer, error)
+		mockFn         func([]*big.Int) ([]transfer.Transfer, error)
 		expectedStatus int
 		expectedResp   []ListTransferResponse
 	}{
 		{
 			name:     "returns transfers",
 			queryIDs: []string{"1", "2"},
-			mockFn: func(_ []big.Int) ([]transfer.Transfer, error) {
+			mockFn: func(_ []*big.Int) ([]transfer.Transfer, error) {
 				return []transfer.Transfer{baseTransfer(1), baseTransfer(2)}, nil
 			},
 			expectedStatus: http.StatusOK,
@@ -232,7 +232,7 @@ func TestTransferHandler_List(t *testing.T) {
 		{
 			name:           "returns an empty response for no result",
 			queryIDs:       []string{},
-			mockFn:         func(_ []big.Int) ([]transfer.Transfer, error) { return []transfer.Transfer{}, nil },
+			mockFn:         func(_ []*big.Int) ([]transfer.Transfer, error) { return []transfer.Transfer{}, nil },
 			expectedStatus: http.StatusOK,
 			expectedResp:   []ListTransferResponse{},
 		},
@@ -245,7 +245,7 @@ func TestTransferHandler_List(t *testing.T) {
 		{
 			name:     "returns an internal server error on a service error",
 			queryIDs: []string{"1"},
-			mockFn: func(_ []big.Int) ([]transfer.Transfer, error) {
+			mockFn: func(_ []*big.Int) ([]transfer.Transfer, error) {
 				return []transfer.Transfer{}, errors.New("service error")
 			},
 			expectedStatus: http.StatusInternalServerError,
@@ -284,13 +284,13 @@ func TestTransferHandler_List(t *testing.T) {
 
 type mockTransferService struct {
 	createMock func() error
-	listMock   func([]big.Int) ([]transfer.Transfer, error)
+	listMock   func([]*big.Int) ([]transfer.Transfer, error)
 }
 
 func (s mockTransferService) Create(_ []transfer.Transfer) error {
 	return s.createMock()
 }
 
-func (s mockTransferService) List(ids []big.Int) ([]transfer.Transfer, error) {
+func (s mockTransferService) List(ids []*big.Int) ([]transfer.Transfer, error) {
 	return s.listMock(ids)
 }

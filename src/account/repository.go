@@ -82,15 +82,15 @@ func (a *account) toLedger() beetle.Account {
 	}
 }
 
-type repository struct {
+type Repository struct {
 	ledger ledger
 }
 
-func newRepository(l ledger) *repository {
-	return &repository{ledger: l}
+func NewRepository(l ledger) *Repository {
+	return &Repository{ledger: l}
 }
 
-func (r repository) Create(accounts []account) error {
+func (r Repository) create(accounts []account) error {
 	ledgerAccounts := make([]beetle.Account, 0, len(accounts))
 	for i := range accounts {
 		accounts[i].initDefaults()
@@ -115,10 +115,10 @@ func (r repository) Create(accounts []account) error {
 	return nil
 }
 
-func (r repository) List(ids []big.Int) ([]account, error) {
+func (r Repository) list(ids []*big.Int) ([]account, error) {
 	ledgerIDs := make([]beetle.Uint128, 0, len(ids))
 	for i := range ids {
-		ledgerIDs = append(ledgerIDs, beetle.BigIntToUint128(&ids[i]))
+		ledgerIDs = append(ledgerIDs, beetle.BigIntToUint128(ids[i]))
 	}
 
 	accounts, err := r.ledger.LookupAccounts(ledgerIDs)

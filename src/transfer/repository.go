@@ -73,15 +73,15 @@ func (t *transfer) toLedger() beetle.Transfer {
 	}
 }
 
-type repository struct {
+type Repository struct {
 	ledger ledger
 }
 
-func newRepository(l ledger) *repository {
-	return &repository{ledger: l}
+func NewRepository(l ledger) *Repository {
+	return &Repository{ledger: l}
 }
 
-func (r repository) Create(transfers []transfer) error {
+func (r Repository) create(transfers []transfer) error {
 	ledgerTransfers := make([]beetle.Transfer, len(transfers))
 	for i := range transfers {
 		transfers[i].initDefaults()
@@ -106,10 +106,10 @@ func (r repository) Create(transfers []transfer) error {
 	return nil
 }
 
-func (r repository) List(ids []big.Int) ([]transfer, error) {
+func (r Repository) list(ids []*big.Int) ([]transfer, error) {
 	ledgerIDs := make([]beetle.Uint128, 0, len(ids))
 	for i := range ids {
-		ledgerIDs = append(ledgerIDs, beetle.BigIntToUint128(&ids[i]))
+		ledgerIDs = append(ledgerIDs, beetle.BigIntToUint128(ids[i]))
 	}
 
 	transfers, err := r.ledger.LookupTransfers(ledgerIDs)

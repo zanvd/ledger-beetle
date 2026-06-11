@@ -55,7 +55,7 @@ func TestService_List(t *testing.T) {
 		}
 		s := NewService(r)
 
-		got, gotErr := s.List([]big.Int{*big.NewInt(1), *big.NewInt(2), *big.NewInt(3)})
+		got, gotErr := s.List([]*big.Int{big.NewInt(1), big.NewInt(2), big.NewInt(3)})
 		if gotErr != nil {
 			t.Errorf("got %v, want nil", gotErr)
 		}
@@ -74,6 +74,6 @@ func (r mockRepo) create(_ []transfer) error {
 	return r.createMock()
 }
 
-func (r mockRepo) list(_ []big.Int) ([]transfer, error) {
+func (r mockRepo) list(_ []*big.Int) ([]transfer, error) {
 	return r.listMock()
 }

@@ -114,7 +114,7 @@ func (h *accountHandler) List(w http.ResponseWriter, r *http.Request) {
 		IDs: r.URL.Query()["id"],
 	}
 
-	ids := make([]big.Int, 0, len(q.IDs))
+	ids := make([]*big.Int, 0, len(q.IDs))
 	for _, idStr := range q.IDs {
 		id, ok := new(big.Int).SetString(idStr, 10)
 		if !ok {
@@ -122,7 +122,7 @@ func (h *accountHandler) List(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, "invalid_id", "invalid id")
 			return
 		}
-		ids = append(ids, *id)
+		ids = append(ids, id)
 	}
 
 	accounts, err := h.accountService.List(ids)
@@ -147,5 +147,5 @@ func (h *accountHandler) List(w http.ResponseWriter, r *http.Request) {
 
 type accountService interface {
 	Create([]account.Account) error
-	List([]big.Int) ([]account.Account, error)
+	List([]*big.Int) ([]account.Account, error)
 }

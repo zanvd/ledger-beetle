@@ -174,14 +174,14 @@ func TestAccountHandler_List(t *testing.T) {
 	tests := []struct {
 		name           string
 		queryIDs       []string
-		mockFn         func([]big.Int) ([]account.Account, error)
+		mockFn         func([]*big.Int) ([]account.Account, error)
 		expectedStatus int
 		expectedResp   []ListAccountResponse
 	}{
 		{
 			name:     "returns accounts",
 			queryIDs: []string{"1", "2"},
-			mockFn: func(_ []big.Int) ([]account.Account, error) {
+			mockFn: func(_ []*big.Int) ([]account.Account, error) {
 				return []account.Account{baseAccount(1), baseAccount(2)}, nil
 			},
 			expectedStatus: http.StatusOK,
@@ -193,7 +193,7 @@ func TestAccountHandler_List(t *testing.T) {
 		{
 			name:     "returns an empty response for no result",
 			queryIDs: []string{},
-			mockFn: func(_ []big.Int) ([]account.Account, error) {
+			mockFn: func(_ []*big.Int) ([]account.Account, error) {
 				return []account.Account{}, nil
 			},
 			expectedStatus: http.StatusOK,
@@ -208,7 +208,7 @@ func TestAccountHandler_List(t *testing.T) {
 		{
 			name:     "returns an internal server error on a service error",
 			queryIDs: []string{"1"},
-			mockFn: func(_ []big.Int) ([]account.Account, error) {
+			mockFn: func(_ []*big.Int) ([]account.Account, error) {
 				return nil, errors.New("service error")
 			},
 			expectedStatus: http.StatusInternalServerError,
@@ -247,13 +247,13 @@ func TestAccountHandler_List(t *testing.T) {
 
 type mockAccountService struct {
 	createMock func() error
-	listMock   func([]big.Int) ([]account.Account, error)
+	listMock   func([]*big.Int) ([]account.Account, error)
 }
 
 func (s mockAccountService) Create(_ []account.Account) error {
 	return s.createMock()
 }
 
-func (s mockAccountService) List(ids []big.Int) ([]account.Account, error) {
+func (s mockAccountService) List(ids []*big.Int) ([]account.Account, error) {
 	return s.listMock(ids)
 }

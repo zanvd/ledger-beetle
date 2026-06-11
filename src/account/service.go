@@ -75,7 +75,7 @@ func (s Service) Create(accounts []Account) error {
 	return nil
 }
 
-func (s Service) List(ids []big.Int) ([]Account, error) {
+func (s Service) List(ids []*big.Int) ([]Account, error) {
 	accounts, err := s.repo.list(ids)
 	if err != nil {
 		return nil, fmt.Errorf("error listing accounts: %w", err)
@@ -91,5 +91,5 @@ func (s Service) List(ids []big.Int) ([]Account, error) {
 
 type repo interface {
 	create([]account) error
-	list([]big.Int) ([]account, error)
+	list([]*big.Int) ([]account, error)
 }

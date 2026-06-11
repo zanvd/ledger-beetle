@@ -55,9 +55,9 @@ func TestRepository_create(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			l := &mockLedger{createAccountsMock: tt.mockFn}
-			r := newRepository(l)
+			r := NewRepository(l)
 
-			got := r.Create(accounts)
+			got := r.create(accounts)
 			if !errors.Is(got, tt.expectedErr) {
 				t.Errorf("expected error %v, got %v", tt.expectedErr, got)
 			}
@@ -109,9 +109,9 @@ func TestRepository_list(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			l := &mockLedger{listAccountsMock: tt.mockFn}
-			r := newRepository(l)
+			r := NewRepository(l)
 
-			got, gotErr := r.List([]big.Int{*big.NewInt(1), *big.NewInt(2), *big.NewInt(3)})
+			got, gotErr := r.list([]*big.Int{big.NewInt(1), big.NewInt(2), big.NewInt(3)})
 			if !errors.Is(gotErr, tt.expectedErr) {
 				t.Errorf("expected error %v, got %v", tt.expectedErr, gotErr)
 			}

@@ -187,7 +187,7 @@ func (h *transferHandler) List(w http.ResponseWriter, r *http.Request) {
 	q := ListTransferQuery{
 		IDs: r.URL.Query()["id"],
 	}
-	ids := make([]big.Int, 0, len(q.IDs))
+	ids := make([]*big.Int, 0, len(q.IDs))
 	for _, idStr := range q.IDs {
 		id, ok := new(big.Int).SetString(idStr, 10)
 		if !ok {
@@ -195,7 +195,7 @@ func (h *transferHandler) List(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, "invalid_id", "invalid id")
 			return
 		}
-		ids = append(ids, *id)
+		ids = append(ids, id)
 	}
 
 	transfers, err := h.transferService.List(ids)
@@ -220,5 +220,5 @@ func (h *transferHandler) List(w http.ResponseWriter, r *http.Request) {
 
 type transferService interface {
 	Create([]transfer.Transfer) error
-	List([]big.Int) ([]transfer.Transfer, error)
+	List([]*big.Int) ([]transfer.Transfer, error)
 }

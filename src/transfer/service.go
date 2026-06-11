@@ -78,7 +78,7 @@ func (s Service) Create(transfers []Transfer) error {
 	return nil
 }
 
-func (s Service) List(ids []big.Int) ([]Transfer, error) {
+func (s Service) List(ids []*big.Int) ([]Transfer, error) {
 	transfers, err := s.repo.list(ids)
 	if err != nil {
 		return nil, fmt.Errorf("error listing transfers: %w", err)
@@ -94,5 +94,5 @@ func (s Service) List(ids []big.Int) ([]Transfer, error) {
 
 type repo interface {
 	create([]transfer) error
-	list([]big.Int) ([]transfer, error)
+	list([]*big.Int) ([]transfer, error)
 }

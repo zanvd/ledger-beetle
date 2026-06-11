@@ -1,0 +1,58 @@
+services:
+  http:
+    build: .
+    image: ledger-beetle-http
+    container_name: ledger-beetle-http
+    environment:
+      - TB_ADDRESSES=3001,3002,3003
+    network_mode: host
+    restart: unless-stopped
+    security_opt:
+      - "seccomp=unconfined"
+    depends_on:
+      - tb-0
+      - tb-1
+      - tb-2
+    develop:
+      watch:
+        - action: rebuild
+          path: ./src
+
+  tb-0:
+    image: ghcr.io/tigerbeetle/tigerbeetle
+    container_name: ledger-beetle-tb-0
+    command: "start --addresses=0.0.0.0:3001,0.0.0.0:3002,0.0.0.0:3003 /data/0_0.tigerbeetle"
+    network_mode: host
+    volumes:
+      - tb-data:/data
+    security_opt:
+      - "seccomp=unconfined"
+
+  tb-1:
+    image: ghcr.io/tigerbeetle/tigerbeetle
+    container_name: ledger-beetle-tb-1
+    command: "start --addresses=0.0.0.0:3001,0.0.0.0:3002,0.0.0.0:3003 /data/0_1.tigerbeetle"
+    network_mode: host
+    volumes:
+      - tb-data:/data
+    security_opt:
+      - "seccomp=unconfined"
+
+  tb-2:
+    image: ghcr.io/tigerbeetle/tigerbeetle
+    container_name: ledger-beetle-tb-2
+    command: "start --addresses=0.0.0.0:3001,0.0.0.0:3002,0.0.0.0:3003 /data/0_2.tigerbeetle"
+    network_mode: host
+    volumes:
+      - tb-data:/data
+    security_opt:
+      - "seccomp=unconfined"
+
+volumes:
+  tb-data:
+    name: ledger-beetle-tb
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: ./data
