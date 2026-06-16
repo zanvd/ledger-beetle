@@ -297,10 +297,22 @@ func TestTransferHandler_List(t *testing.T) {
 		},
 		{
 			name:           "returns an empty response for no result",
-			queryIDs:       []string{},
+			queryIDs:       []string{"1"},
 			mockFn:         func(_ []*big.Int) ([]transfer.Transfer, error) { return []transfer.Transfer{}, nil },
 			expectedStatus: http.StatusOK,
 			expectedResp:   []ListTransferResponse{},
+		},
+		{
+			name:           "returns a bad request for no ids",
+			queryIDs:       []string{},
+			mockFn:         nil,
+			expectedStatus: http.StatusBadRequest,
+		},
+		{
+			name:           "returns a bad request for spaces instead of ids",
+			queryIDs:       []string{"  ,  "},
+			mockFn:         nil,
+			expectedStatus: http.StatusBadRequest,
 		},
 		{
 			name:           "returns a bad request for invalid ids",
@@ -323,9 +335,7 @@ func TestTransferHandler_List(t *testing.T) {
 
 			r := httptest.NewRequest(http.MethodGet, "/transfer", nil)
 			q := r.URL.Query()
-			for _, id := range tt.queryIDs {
-				q.Add("id", id)
-			}
+			q.Set("id", strings.Join(tt.queryIDs, ","))
 			r.URL.RawQuery = q.Encode()
 			rr := httptest.NewRecorder()
 

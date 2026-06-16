@@ -6,6 +6,7 @@ import (
 	"log"
 	"math/big"
 	"net/http"
+	"strings"
 )
 
 type transferHandler struct {
@@ -191,10 +192,6 @@ func parseCreateReqToTransfer(r CreateTransferRequest, w http.ResponseWriter) *t
 	}
 }
 
-type ListTransferQuery struct {
-	IDs []string
-}
-
 type ListTransferResponse struct {
 	ID              string `json:"id"`
 	DebitAccountID  string `json:"debit_account_id"`
@@ -230,18 +227,25 @@ func toListTransferResponse(t transfer.Transfer) ListTransferResponse {
 }
 
 func (h *transferHandler) List(w http.ResponseWriter, r *http.Request) {
-	q := ListTransferQuery{
-		IDs: r.URL.Query()["id"],
-	}
-	ids := make([]*big.Int, 0, len(q.IDs))
-	for _, idStr := range q.IDs {
-		id, ok := new(big.Int).SetString(idStr, 10)
-		if !ok {
-			log.Printf("invalid id: %v", idStr)
-			writeError(w, http.StatusBadRequest, "invalid_id", "invalid id")
-			return
+	rawId := strings.TrimSpace(r.URL.Query().Get("id"))
+	parts := strings.Split(rawId, ",")
+
+	ids := make([]*big.Int, 0, len(parts))
+	for _, p := range parts {
+		if idStr := strings.TrimSpace(p); idStr != "" {
+			id, ok := new(big.Int).SetString(idStr, 10)
+			if !ok {
+				log.Printf("invalid id: %v", idStr)
+				writeError(w, http.StatusBadRequest, "invalid_id", "invalid id")
+				return
+			}
+			ids = append(ids, id)
 		}
-		ids = append(ids, id)
+	}
+	if len(ids) == 0 {
+		log.Println("no ID provided")
+		writeError(w, http.StatusBadRequest, "invalid_id", "no ID provided")
+		return
 	}
 
 	transfers, err := h.transferService.List(ids)
