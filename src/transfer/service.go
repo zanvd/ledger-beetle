@@ -65,17 +65,23 @@ func (t Transfer) toRepo() transfer {
 	}
 }
 
-func (s Service) Create(transfers []Transfer) error {
+func (s Service) Create(transfers []Transfer) ([]Transfer, error) {
 	ts := make([]transfer, 0, len(transfers))
 	for i := range transfers {
 		ts = append(ts, transfers[i].toRepo())
 	}
 
-	if err := s.repo.create(ts); err != nil {
-		return fmt.Errorf("error creating transfers: %w", err)
+	repoTransfers, err := s.repo.create(ts)
+	if err != nil {
+		return nil, fmt.Errorf("error creating transfers: %w", err)
 	}
 
-	return nil
+	res := make([]Transfer, len(repoTransfers))
+	for i := range repoTransfers {
+		res[i] = newTransferFromRepo(repoTransfers[i])
+	}
+
+	return res, nil
 }
 
 func (s Service) List(ids []*big.Int) ([]Transfer, error) {
@@ -93,6 +99,6 @@ func (s Service) List(ids []*big.Int) ([]Transfer, error) {
 }
 
 type repo interface {
-	create([]transfer) error
+	create([]transfer) ([]transfer, error)
 	list([]*big.Int) ([]transfer, error)
 }

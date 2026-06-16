@@ -47,6 +47,7 @@ func newTransferFromLedger(t beetle.Transfer) transfer {
 }
 
 func (t *transfer) initDefaults() {
+	t.ID = beetle.ID().BigInt()
 	if t.PendingID == nil {
 		t.PendingID = new(big.Int)
 	}
@@ -81,7 +82,7 @@ func NewRepository(l ledger) *Repository {
 	return &Repository{ledger: l}
 }
 
-func (r Repository) create(transfers []transfer) error {
+func (r Repository) create(transfers []transfer) ([]transfer, error) {
 	ledgerTransfers := make([]beetle.Transfer, len(transfers))
 	for i := range transfers {
 		transfers[i].initDefaults()
@@ -90,7 +91,7 @@ func (r Repository) create(transfers []transfer) error {
 
 	results, err := r.ledger.CreateTransfers(ledgerTransfers)
 	if err != nil {
-		return fmt.Errorf("error creating transfers: %w: %v", LedgerError, err)
+		return nil, fmt.Errorf("error creating transfers: %w: %v", LedgerError, err)
 	}
 	hasErr := false
 	for i := range results {
@@ -100,10 +101,10 @@ func (r Repository) create(transfers []transfer) error {
 		}
 	}
 	if hasErr {
-		return fmt.Errorf("%w: creating transfers", ResultError)
+		return nil, fmt.Errorf("%w: creating transfers", ResultError)
 	}
 
-	return nil
+	return transfers, nil
 }
 
 func (r Repository) list(ids []*big.Int) ([]transfer, error) {

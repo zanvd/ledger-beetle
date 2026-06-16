@@ -32,6 +32,40 @@ type CreateTransferRequest struct {
 	Timestamp       *uint64 `json:"timestamp,omitempty"`
 }
 
+type CreateTransferResponse struct {
+	ID              string `json:"id"`
+	DebitAccountID  string `json:"debit_account_id"`
+	CreditAccountID string `json:"credit_account_id"`
+	Amount          string `json:"amount"`
+	PendingID       string `json:"pending_id"`
+	UserData128     string `json:"user_data_128"`
+	UserData64      uint64 `json:"user_data_64"`
+	UserData32      uint32 `json:"user_data_32"`
+	Timeout         uint32 `json:"timeout"`
+	Ledger          uint32 `json:"ledger"`
+	Code            uint16 `json:"code"`
+	Flags           uint16 `json:"flags"`
+	Timestamp       uint64 `json:"timestamp"`
+}
+
+func toCreateTransferResponse(t transfer.Transfer) CreateTransferResponse {
+	return CreateTransferResponse{
+		ID:              t.ID.String(),
+		DebitAccountID:  t.DebitAccountID.String(),
+		CreditAccountID: t.CreditAccountID.String(),
+		Amount:          t.Amount.String(),
+		PendingID:       t.PendingID.String(),
+		UserData128:     t.UserData128.String(),
+		UserData64:      t.UserData64,
+		UserData32:      t.UserData32,
+		Timeout:         t.Timeout,
+		Ledger:          t.Ledger,
+		Code:            t.Code,
+		Flags:           t.Flags,
+		Timestamp:       t.Timestamp,
+	}
+}
+
 func (h *transferHandler) Create(w http.ResponseWriter, r *http.Request) {
 	dec := json.NewDecoder(r.Body)
 	dec.DisallowUnknownFields()
@@ -44,20 +78,32 @@ func (h *transferHandler) Create(w http.ResponseWriter, r *http.Request) {
 	}
 
 	transfers := make([]transfer.Transfer, 0, len(req))
-	for i := 0; i < len(req); i++ {
+	for i := range req {
 		if t := parseCreateReqToTransfer(req[i], w); t != nil {
 			transfers = append(transfers, *t)
 		} else {
 			return
 		}
 	}
-	if err := h.transferService.Create(transfers); err != nil {
+	transfers, err := h.transferService.Create(transfers)
+	if err != nil {
 		log.Printf("error creating transfers: %v", err)
 		writeError(w, http.StatusInternalServerError, "server_error", "error creating transfers")
 		return
 	}
 
+	resp := make([]CreateTransferResponse, len(transfers))
+	for i := range transfers {
+		resp[i] = toCreateTransferResponse(transfers[i])
+	}
+
+	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)
+	if err := json.NewEncoder(w).Encode(resp); err != nil {
+		log.Printf("error encoding response: %v", err)
+		writeError(w, http.StatusInternalServerError, "server_error", "error encoding response")
+		return
+	}
 }
 
 func parseCreateReqToTransfer(r CreateTransferRequest, w http.ResponseWriter) *transfer.Transfer {
@@ -219,6 +265,6 @@ func (h *transferHandler) List(w http.ResponseWriter, r *http.Request) {
 }
 
 type transferService interface {
-	Create([]transfer.Transfer) error
+	Create([]transfer.Transfer) ([]transfer.Transfer, error)
 	List([]*big.Int) ([]transfer.Transfer, error)
 }

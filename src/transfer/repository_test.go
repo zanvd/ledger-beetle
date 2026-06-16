@@ -33,9 +33,10 @@ func sampleTransfers() []transfer {
 
 func TestRepository_create(t *testing.T) {
 	tests := []struct {
-		name        string
-		mockFn      func() ([]beetle.CreateTransferResult, error)
-		expectedErr error
+		name            string
+		mockFn          func() ([]beetle.CreateTransferResult, error)
+		expectedTxCount int
+		expectedErr     error
 	}{
 		{
 			name: "a nil is returned",
@@ -52,14 +53,16 @@ func TestRepository_create(t *testing.T) {
 					},
 				}, nil
 			},
-			expectedErr: nil,
+			expectedTxCount: 3,
+			expectedErr:     nil,
 		},
 		{
 			name: "a ledger error is handled",
 			mockFn: func() ([]beetle.CreateTransferResult, error) {
 				return nil, errors.New("ledger error")
 			},
-			expectedErr: LedgerError,
+			expectedTxCount: 0,
+			expectedErr:     LedgerError,
 		},
 		{
 			name: "a ledger error is handled",
@@ -70,7 +73,8 @@ func TestRepository_create(t *testing.T) {
 					},
 				}, nil
 			},
-			expectedErr: ResultError,
+			expectedTxCount: 0,
+			expectedErr:     ResultError,
 		},
 	}
 	for _, tt := range tests {
@@ -78,9 +82,12 @@ func TestRepository_create(t *testing.T) {
 			l := &mockLedger{createTransfersMock: tt.mockFn}
 			r := NewRepository(l)
 
-			got := r.create(sampleTransfers())
-			if !errors.Is(got, tt.expectedErr) {
-				t.Errorf("expected error %v, got %v", tt.expectedErr, got)
+			got, gotErr := r.create(sampleTransfers())
+			if tt.expectedTxCount != len(got) {
+				t.Errorf("expected %d transfers, got %d", tt.expectedTxCount, len(got))
+			}
+			if !errors.Is(gotErr, tt.expectedErr) {
+				t.Errorf("expected error %v, got %v", tt.expectedErr, gotErr)
 			}
 		})
 	}
