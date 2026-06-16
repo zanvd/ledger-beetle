@@ -90,7 +90,7 @@ func NewRepository(l ledger) *Repository {
 	return &Repository{ledger: l}
 }
 
-func (r Repository) create(accounts []account) error {
+func (r Repository) create(accounts []account) ([]account, error) {
 	ledgerAccounts := make([]beetle.Account, 0, len(accounts))
 	for i := range accounts {
 		accounts[i].initDefaults()
@@ -99,7 +99,7 @@ func (r Repository) create(accounts []account) error {
 
 	results, err := r.ledger.CreateAccounts(ledgerAccounts)
 	if err != nil {
-		return fmt.Errorf("error creating accounts: %w: %v", LedgerError, err)
+		return nil, fmt.Errorf("error creating accounts: %w: %v", LedgerError, err)
 	}
 	hasErr := false
 	for i := range results {
@@ -109,10 +109,10 @@ func (r Repository) create(accounts []account) error {
 		}
 	}
 	if hasErr {
-		return fmt.Errorf("%w: creating accounts", ResultError)
+		return nil, fmt.Errorf("%w: creating accounts", ResultError)
 	}
 
-	return nil
+	return accounts, nil
 }
 
 func (r Repository) list(ids []*big.Int) ([]account, error) {

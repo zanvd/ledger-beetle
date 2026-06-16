@@ -12,12 +12,13 @@ func TestRepository_create(t *testing.T) {
 	accounts := []account{{Ledger: 1, Code: 1}, {Ledger: 1, Code: 2}, {Ledger: 2, Code: 1}}
 
 	tests := []struct {
-		name        string
-		mockFn      func() ([]beetle.CreateAccountResult, error)
-		expectedErr error
+		name             string
+		mockFn           func() ([]beetle.CreateAccountResult, error)
+		expectedAccCount int
+		expectedErr      error
 	}{
 		{
-			name: "a nil is returned",
+			name: "accounts are created",
 			mockFn: func() ([]beetle.CreateAccountResult, error) {
 				return []beetle.CreateAccountResult{
 					{
@@ -31,14 +32,16 @@ func TestRepository_create(t *testing.T) {
 					},
 				}, nil
 			},
-			expectedErr: nil,
+			expectedAccCount: 3,
+			expectedErr:      nil,
 		},
 		{
 			name: "a ledger error is handled",
 			mockFn: func() ([]beetle.CreateAccountResult, error) {
 				return nil, errors.New("ledger error")
 			},
-			expectedErr: LedgerError,
+			expectedAccCount: 0,
+			expectedErr:      LedgerError,
 		},
 		{
 			name: "a result error is handled",
@@ -49,7 +52,8 @@ func TestRepository_create(t *testing.T) {
 					},
 				}, nil
 			},
-			expectedErr: ResultError,
+			expectedAccCount: 0,
+			expectedErr:      ResultError,
 		},
 	}
 	for _, tt := range tests {
@@ -57,9 +61,12 @@ func TestRepository_create(t *testing.T) {
 			l := &mockLedger{createAccountsMock: tt.mockFn}
 			r := NewRepository(l)
 
-			got := r.create(accounts)
-			if !errors.Is(got, tt.expectedErr) {
-				t.Errorf("expected error %v, got %v", tt.expectedErr, got)
+			got, gotErr := r.create(accounts)
+			if tt.expectedAccCount != len(got) {
+				t.Errorf("expected %d accounts, got %d", tt.expectedAccCount, len(got))
+			}
+			if !errors.Is(gotErr, tt.expectedErr) {
+				t.Errorf("expected error %v, got %v", tt.expectedErr, gotErr)
 			}
 		})
 	}

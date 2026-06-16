@@ -62,17 +62,23 @@ func (a Account) toRepo() account {
 	}
 }
 
-func (s Service) Create(accounts []Account) error {
-	as := make([]account, 0, len(accounts))
+func (s Service) Create(accounts []Account) ([]Account, error) {
+	repoAccounts := make([]account, 0, len(accounts))
 	for i := range accounts {
-		as = append(as, accounts[i].toRepo())
+		repoAccounts = append(repoAccounts, accounts[i].toRepo())
 	}
 
-	if err := s.repo.create(as); err != nil {
-		return fmt.Errorf("error creating accounts: %w", err)
+	repoAccounts, err := s.repo.create(repoAccounts)
+	if err != nil {
+		return nil, fmt.Errorf("error creating accounts: %w", err)
 	}
 
-	return nil
+	res := make([]Account, 0, len(repoAccounts))
+	for i := range repoAccounts {
+		res = append(res, newAccountFromRepo(repoAccounts[i]))
+	}
+
+	return res, nil
 }
 
 func (s Service) List(ids []*big.Int) ([]Account, error) {
@@ -90,6 +96,6 @@ func (s Service) List(ids []*big.Int) ([]Account, error) {
 }
 
 type repo interface {
-	create([]account) error
+	create([]account) ([]account, error)
 	list([]*big.Int) ([]account, error)
 }

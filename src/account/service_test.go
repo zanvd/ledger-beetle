@@ -8,23 +8,29 @@ import (
 
 func TestService_Create(t *testing.T) {
 	t.Run("no error is returned", func(t *testing.T) {
-		s := NewService(&mockRepo{createMock: func() error {
-			return nil
+		s := NewService(&mockRepo{createMock: func() ([]account, error) {
+			return []account{{Ledger: 1, Code: 1}}, nil
 		}})
-		got := s.Create([]Account{})
-		if got != nil {
-			t.Errorf("got %v, want nil", got)
+		got, gotErr := s.Create([]Account{{Ledger: 1, Code: 1}})
+		if len(got) != 1 {
+			t.Errorf("got %d accounts, want 1", len(got))
+		}
+		if gotErr != nil {
+			t.Errorf("got %v error, want nil error", gotErr)
 		}
 	})
 	t.Run("an error is returned", func(t *testing.T) {
 		s := NewService(&mockRepo{
-			createMock: func() error {
-				return errors.New("repo error")
+			createMock: func() ([]account, error) {
+				return nil, errors.New("repo error")
 			},
 		})
-		got := s.Create([]Account{})
-		if got == nil {
-			t.Error("got nil, want an error")
+		got, gotErr := s.Create([]Account{})
+		if got != nil {
+			t.Errorf("got %v, want nil", got)
+		}
+		if gotErr == nil {
+			t.Error("got nil error, want an error")
 		}
 	})
 }
@@ -64,11 +70,11 @@ func TestService_List(t *testing.T) {
 }
 
 type mockRepo struct {
-	createMock func() error
+	createMock func() ([]account, error)
 	listMock   func() ([]account, error)
 }
 
-func (r *mockRepo) create(_ []account) error {
+func (r *mockRepo) create(_ []account) ([]account, error) {
 	return r.createMock()
 }
 

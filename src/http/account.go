@@ -6,6 +6,7 @@ import (
 	"log"
 	"math/big"
 	"net/http"
+	"strings"
 )
 
 type accountHandler struct {
@@ -26,6 +27,38 @@ type CreateAccountReq struct {
 	Code        uint16  `json:"code"`
 }
 
+type CreateAccountResponse struct {
+	ID             string `json:"id"`
+	DebitsPending  string `json:"debits_pending"`
+	DebitsPosted   string `json:"debits_posted"`
+	CreditsPending string `json:"credits_pending"`
+	CreditsPosted  string `json:"credits_posted"`
+	UserData128    string `json:"user_data_128"`
+	UserData64     uint64 `json:"user_data_64"`
+	UserData32     uint32 `json:"user_data_32"`
+	Reserved       uint32 `json:"reserved"`
+	Ledger         uint32 `json:"ledger"`
+	Code           uint16 `json:"code"`
+	Flags          uint16 `json:"flags"`
+}
+
+func toCrateAccountResponse(acc account.Account) CreateAccountResponse {
+	return CreateAccountResponse{
+		ID:             acc.ID.String(),
+		DebitsPending:  acc.DebitsPending.String(),
+		DebitsPosted:   acc.DebitsPosted.String(),
+		CreditsPending: acc.CreditsPending.String(),
+		CreditsPosted:  acc.CreditsPosted.String(),
+		UserData128:    acc.UserData128.String(),
+		UserData64:     acc.UserData64,
+		UserData32:     acc.UserData32,
+		Reserved:       acc.Reserved,
+		Ledger:         acc.Ledger,
+		Code:           acc.Code,
+		Flags:          acc.Flags,
+	}
+}
+
 func (h *accountHandler) Create(w http.ResponseWriter, r *http.Request) {
 	dec := json.NewDecoder(r.Body)
 	dec.DisallowUnknownFields()
@@ -38,7 +71,7 @@ func (h *accountHandler) Create(w http.ResponseWriter, r *http.Request) {
 	}
 
 	accounts := make([]account.Account, 0, len(req))
-	for i := 0; i < len(req); i++ {
+	for i := range req {
 		var ud128 *big.Int
 		if req[i].UserData128 != nil {
 			var ok bool
@@ -64,17 +97,26 @@ func (h *accountHandler) Create(w http.ResponseWriter, r *http.Request) {
 			Code:        req[i].Code,
 		})
 	}
-	if err := h.accountService.Create(accounts); err != nil {
-		log.Printf("error creating account: %v", err)
+
+	accounts, err := h.accountService.Create(accounts)
+	if err != nil {
+		log.Printf("error creating accounts: %v", err)
 		writeError(w, http.StatusInternalServerError, "server_error", "error creating accounts")
 		return
 	}
 
-	w.WriteHeader(http.StatusCreated)
-}
+	resp := make([]CreateAccountResponse, len(accounts))
+	for i := range accounts {
+		resp[i] = toCrateAccountResponse(accounts[i])
+	}
 
-type ListAccountQuery struct {
-	IDs []string
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusCreated)
+	if err := json.NewEncoder(w).Encode(resp); err != nil {
+		log.Printf("error encoding response: %v", err)
+		writeError(w, http.StatusInternalServerError, "server_error", "error encoding response")
+		return
+	}
 }
 
 type ListAccountResponse struct {
@@ -110,19 +152,25 @@ func toListAccountResponse(acc account.Account) ListAccountResponse {
 }
 
 func (h *accountHandler) List(w http.ResponseWriter, r *http.Request) {
-	q := ListAccountQuery{
-		IDs: r.URL.Query()["id"],
-	}
+	rawId := strings.TrimSpace(r.URL.Query().Get("id"))
+	parts := strings.Split(rawId, ",")
 
-	ids := make([]*big.Int, 0, len(q.IDs))
-	for _, idStr := range q.IDs {
-		id, ok := new(big.Int).SetString(idStr, 10)
-		if !ok {
-			log.Printf("invalid id: %v", idStr)
-			writeError(w, http.StatusBadRequest, "invalid_id", "invalid id")
-			return
+	ids := make([]*big.Int, 0, len(parts))
+	for _, p := range parts {
+		if idStr := strings.TrimSpace(p); idStr != "" {
+			id, ok := new(big.Int).SetString(idStr, 10)
+			if !ok {
+				log.Printf("invalid id: %v", idStr)
+				writeError(w, http.StatusBadRequest, "invalid_id", "invalid id")
+				return
+			}
+			ids = append(ids, id)
 		}
-		ids = append(ids, id)
+	}
+	if len(ids) == 0 {
+		log.Println("no ID provided")
+		writeError(w, http.StatusBadRequest, "invalid_request", "no ID provided")
+		return
 	}
 
 	accounts, err := h.accountService.List(ids)
@@ -132,9 +180,9 @@ func (h *accountHandler) List(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	resp := make([]ListAccountResponse, 0, len(accounts))
-	for _, a := range accounts {
-		resp = append(resp, toListAccountResponse(a))
+	resp := make([]ListAccountResponse, len(accounts))
+	for i := range accounts {
+		resp[i] = toListAccountResponse(accounts[i])
 	}
 
 	w.Header().Set("Content-Type", "application/json")
@@ -146,6 +194,6 @@ func (h *accountHandler) List(w http.ResponseWriter, r *http.Request) {
 }
 
 type accountService interface {
-	Create([]account.Account) error
+	Create([]account.Account) ([]account.Account, error)
 	List([]*big.Int) ([]account.Account, error)
 }
