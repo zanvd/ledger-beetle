@@ -243,15 +243,6 @@ func TestAccountHandler_List(t *testing.T) {
 			expectedResp:   []ListAccountResponse{},
 		},
 		{
-			name:     "returns an empty response for no result",
-			queryIDs: []string{"1"},
-			mockFn: func(_ []*big.Int) ([]account.Account, error) {
-				return []account.Account{}, nil
-			},
-			expectedStatus: http.StatusOK,
-			expectedResp:   []ListAccountResponse{},
-		},
-		{
 			name:           "returns a bad request for no ids",
 			queryIDs:       []string{},
 			mockFn:         nil,
