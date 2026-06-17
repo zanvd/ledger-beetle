@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"ledger-beetle/account"
 	"math/big"
@@ -54,12 +53,12 @@ func TestToCreateAccountResponse(t *testing.T) {
 func TestAccountHandler_Create(t *testing.T) {
 	accounts := []account.Account{baseAccount(1), baseAccount(2)}
 	tests := []struct {
-		name           string
-		body           io.Reader
-		mockFn         func() ([]account.Account, error)
-		expectedStatus int
-		expectedKey    string
-		expectedRes    func() []CreateAccountResponse
+		name         string
+		body         io.Reader
+		mockFn       func() ([]account.Account, error)
+		expectedCode int
+		expectedKey  string
+		expectedRes  []CreateAccountResponse
 	}{
 		{
 			name: "successfully creates accounts",
@@ -89,24 +88,20 @@ func TestAccountHandler_Create(t *testing.T) {
 				})
 				return bytes.NewBuffer(jb)
 			}(),
-			mockFn:         func() ([]account.Account, error) { return accounts, nil },
-			expectedStatus: http.StatusCreated,
-			expectedKey:    "",
-			expectedRes: func() []CreateAccountResponse {
-				res := make([]CreateAccountResponse, 0, len(accounts))
-				for _, a := range accounts {
-					res = append(res, toCrateAccountResponse(a))
-				}
-				return res
+			mockFn:       func() ([]account.Account, error) { return accounts, nil },
+			expectedCode: http.StatusCreated,
+			expectedRes: []CreateAccountResponse{
+				toCrateAccountResponse(accounts[0]),
+				toCrateAccountResponse(accounts[1]),
 			},
 		},
 		{
-			name:           "handles an unknown data field error",
-			body:           strings.NewReader("[{\"code\": 1, \"ledger\": 1, \"unknown\": 1}]"),
-			mockFn:         nil,
-			expectedStatus: http.StatusBadRequest,
-			expectedKey:    "invalid_request",
-			expectedRes:    func() []CreateAccountResponse { return nil },
+			name:         "handles an unknown data field error",
+			body:         strings.NewReader("[{\"code\": 1, \"ledger\": 1, \"unknown\": 1}]"),
+			mockFn:       nil,
+			expectedCode: http.StatusBadRequest,
+			expectedKey:  "invalid_request",
+			expectedRes:  nil,
 		},
 		{
 			name: "handles a UserData128 conversion error",
@@ -121,10 +116,10 @@ func TestAccountHandler_Create(t *testing.T) {
 				})
 				return bytes.NewBuffer(jb)
 			}(),
-			mockFn:         nil,
-			expectedStatus: http.StatusUnprocessableEntity,
-			expectedKey:    "invalid_user_data_128",
-			expectedRes:    func() []CreateAccountResponse { return nil },
+			mockFn:       nil,
+			expectedCode: http.StatusUnprocessableEntity,
+			expectedKey:  "invalid_user_data_128",
+			expectedRes:  nil,
 		},
 		{
 			name: "handles a service error",
@@ -137,9 +132,10 @@ func TestAccountHandler_Create(t *testing.T) {
 				})
 				return bytes.NewBuffer(jb)
 			}(),
-			mockFn:         func() ([]account.Account, error) { return nil, errors.New("service error") },
-			expectedStatus: http.StatusInternalServerError,
-			expectedRes:    func() []CreateAccountResponse { return nil },
+			mockFn:       func() ([]account.Account, error) { return nil, errors.New("service error") },
+			expectedCode: http.StatusInternalServerError,
+			expectedKey:  "server_error",
+			expectedRes:  nil,
 		},
 	}
 	for _, tt := range tests {
@@ -148,30 +144,26 @@ func TestAccountHandler_Create(t *testing.T) {
 
 			r := httptest.NewRequest(http.MethodPost, "/account", tt.body)
 			r.Header.Set("Content-Type", "application/json")
-			w := httptest.NewRecorder()
 
-			h.Create(w, r)
+			res, err := h.Create(r)
 
-			if w.Code != tt.expectedStatus {
-				t.Errorf("expected status %d, got %d", tt.expectedStatus, w.Code)
-			}
-			if tt.expectedKey != "" {
-				var b errorBody
-				if err := json.NewDecoder(w.Body).Decode(&b); err != nil {
-					t.Fatalf("failed to decode body: %v", err)
+			if tt.expectedRes != nil {
+				if res.Code != tt.expectedCode {
+					t.Errorf("expected code %d, got %d", tt.expectedCode, res.Code)
 				}
-				fmt.Println(b)
-				if b.Key != tt.expectedKey {
-					t.Errorf("expected key %s, got %s", tt.expectedKey, b.Key)
-				}
-			}
-			if expectedRes := tt.expectedRes(); expectedRes != nil {
-				var got []CreateAccountResponse
-				if err := json.NewDecoder(w.Body).Decode(&got); err != nil {
-					t.Fatalf("failed to decode response: %v", err)
-				}
-				if diff := cmp.Diff(expectedRes, got); diff != "" {
+				if diff := cmp.Diff(tt.expectedRes, res.Data); diff != "" {
 					t.Errorf("mismatch (-want +got):\n%s", diff)
+				}
+			} else {
+				var he *handlerError
+				if !errors.As(err, &he) {
+					t.Fatalf("error is not a handlerError: %v", err)
+				}
+				if he.code != tt.expectedCode {
+					t.Errorf("expected code %d, got %d", tt.expectedCode, he.code)
+				}
+				if he.key != tt.expectedKey {
+					t.Errorf("expected key %s, got %s", tt.expectedKey, he.key)
 				}
 			}
 		})
@@ -215,11 +207,12 @@ func TestToListAccountResponse(t *testing.T) {
 
 func TestAccountHandler_List(t *testing.T) {
 	tests := []struct {
-		name           string
-		queryIDs       []string
-		mockFn         func([]*big.Int) ([]account.Account, error)
-		expectedStatus int
-		expectedResp   []ListAccountResponse
+		name         string
+		queryIDs     []string
+		mockFn       func([]*big.Int) ([]account.Account, error)
+		expectedCode int
+		expectedKey  string
+		expectedRes  []ListAccountResponse
 	}{
 		{
 			name:     "returns accounts",
@@ -227,8 +220,8 @@ func TestAccountHandler_List(t *testing.T) {
 			mockFn: func(_ []*big.Int) ([]account.Account, error) {
 				return []account.Account{baseAccount(1), baseAccount(2)}, nil
 			},
-			expectedStatus: http.StatusOK,
-			expectedResp: []ListAccountResponse{
+			expectedCode: http.StatusOK,
+			expectedRes: []ListAccountResponse{
 				toListAccountResponse(baseAccount(1)),
 				toListAccountResponse(baseAccount(2)),
 			},
@@ -239,26 +232,29 @@ func TestAccountHandler_List(t *testing.T) {
 			mockFn: func(_ []*big.Int) ([]account.Account, error) {
 				return []account.Account{}, nil
 			},
-			expectedStatus: http.StatusOK,
-			expectedResp:   []ListAccountResponse{},
+			expectedCode: http.StatusOK,
+			expectedRes:  []ListAccountResponse{},
 		},
 		{
-			name:           "returns a bad request for no ids",
-			queryIDs:       []string{},
-			mockFn:         nil,
-			expectedStatus: http.StatusBadRequest,
+			name:         "returns a bad request for no ids",
+			queryIDs:     []string{},
+			mockFn:       nil,
+			expectedCode: http.StatusBadRequest,
+			expectedKey:  "missing_id",
 		},
 		{
-			name:           "returns a bad request for spaces instead of ids",
-			queryIDs:       []string{"  ,  "},
-			mockFn:         nil,
-			expectedStatus: http.StatusBadRequest,
+			name:         "returns a bad request for spaces instead of ids",
+			queryIDs:     []string{"  ,  "},
+			mockFn:       nil,
+			expectedCode: http.StatusBadRequest,
+			expectedKey:  "missing_id",
 		},
 		{
-			name:           "returns a bad request for invalid ids",
-			queryIDs:       []string{"invalid"},
-			mockFn:         nil,
-			expectedStatus: http.StatusBadRequest,
+			name:         "returns a bad request for invalid ids",
+			queryIDs:     []string{"invalid"},
+			mockFn:       nil,
+			expectedCode: http.StatusBadRequest,
+			expectedKey:  "invalid_id",
 		},
 		{
 			name:     "returns an internal server error on a service error",
@@ -266,7 +262,8 @@ func TestAccountHandler_List(t *testing.T) {
 			mockFn: func(_ []*big.Int) ([]account.Account, error) {
 				return nil, errors.New("service error")
 			},
-			expectedStatus: http.StatusInternalServerError,
+			expectedCode: http.StatusInternalServerError,
+			expectedKey:  "server_error",
 		},
 	}
 	for _, tt := range tests {
@@ -277,21 +274,30 @@ func TestAccountHandler_List(t *testing.T) {
 			q := r.URL.Query()
 			q.Set("id", strings.Join(tt.queryIDs, ","))
 			r.URL.RawQuery = q.Encode()
-			rr := httptest.NewRecorder()
 
-			h.List(rr, r)
+			res, err := h.List(r)
 
-			if rr.Code != tt.expectedStatus {
-				t.Errorf("expected status %d, got %d", tt.expectedStatus, rr.Code)
+			if tt.expectedRes != nil {
+
 			}
 
-			if tt.expectedResp != nil {
-				var got []ListAccountResponse
-				if err := json.NewDecoder(rr.Body).Decode(&got); err != nil {
-					t.Fatalf("failed to decode response: %v", err)
+			if tt.expectedRes != nil {
+				if res.Code != tt.expectedCode {
+					t.Errorf("expected code %d, got %d", tt.expectedCode, res.Code)
 				}
-				if diff := cmp.Diff(tt.expectedResp, got); diff != "" {
+				if diff := cmp.Diff(tt.expectedRes, res.Data); diff != "" {
 					t.Errorf("mismatch (-want +got):\n%s", diff)
+				}
+			} else {
+				var he *handlerError
+				if !errors.As(err, &he) {
+					t.Fatalf("error is not a handlerError: %v", err)
+				}
+				if he.code != tt.expectedCode {
+					t.Errorf("expected code %d, got %d", tt.expectedCode, he.code)
+				}
+				if he.key != tt.expectedKey {
+					t.Errorf("expected key %s, got %s", tt.expectedKey, he.key)
 				}
 			}
 		})

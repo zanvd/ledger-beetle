@@ -67,30 +67,28 @@ func toCreateTransferResponse(t transfer.Transfer) CreateTransferResponse {
 	}
 }
 
-func (h *transferHandler) Create(w http.ResponseWriter, r *http.Request) {
+func (h *transferHandler) Create(r *http.Request) (*Response[[]CreateTransferResponse], error) {
 	dec := json.NewDecoder(r.Body)
 	dec.DisallowUnknownFields()
 
 	var req []CreateTransferRequest
 	if err := dec.Decode(&req); err != nil {
 		log.Printf("error decoding body: %v", err)
-		writeError(w, http.StatusBadRequest, "invalid_request", "invalid request")
-		return
+		return nil, newHandlerError(http.StatusBadRequest, "invalid_request", "invalid request")
 	}
 
 	transfers := make([]transfer.Transfer, 0, len(req))
 	for i := range req {
-		if t := parseCreateReqToTransfer(req[i], w); t != nil {
-			transfers = append(transfers, *t)
-		} else {
-			return
+		t, err := parseCreateReqToTransfer(req[i])
+		if err != nil {
+			return nil, err
 		}
+		transfers = append(transfers, *t)
 	}
 	transfers, err := h.transferService.Create(transfers)
 	if err != nil {
 		log.Printf("error creating transfers: %v", err)
-		writeError(w, http.StatusInternalServerError, "server_error", "error creating transfers")
-		return
+		return nil, newHandlerError(http.StatusInternalServerError, "server_error", "error creating transfers")
 	}
 
 	resp := make([]CreateTransferResponse, len(transfers))
@@ -98,23 +96,19 @@ func (h *transferHandler) Create(w http.ResponseWriter, r *http.Request) {
 		resp[i] = toCreateTransferResponse(transfers[i])
 	}
 
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusCreated)
-	if err := json.NewEncoder(w).Encode(resp); err != nil {
-		log.Printf("error encoding response: %v", err)
-		writeError(w, http.StatusInternalServerError, "server_error", "error encoding response")
-		return
-	}
+	return &Response[[]CreateTransferResponse]{
+		Code: http.StatusCreated,
+		Data: resp,
+	}, nil
 }
 
-func parseCreateReqToTransfer(r CreateTransferRequest, w http.ResponseWriter) *transfer.Transfer {
+func parseCreateReqToTransfer(r CreateTransferRequest) (*transfer.Transfer, error) {
 	var debAccID *big.Int
 	if r.DebitAccountID != nil {
 		var ok bool
 		if debAccID, ok = new(big.Int).SetString(*r.DebitAccountID, 10); !ok {
 			log.Printf("invalid debit_account_id: %v", r.DebitAccountID)
-			writeError(w, http.StatusUnprocessableEntity, "invalid_debit_account_id", "invalid debit_account_id")
-			return nil
+			return nil, newHandlerError(http.StatusUnprocessableEntity, "invalid_debit_account_id", "invalid debit_account_id")
 		}
 	}
 	var credAccID *big.Int
@@ -122,8 +116,7 @@ func parseCreateReqToTransfer(r CreateTransferRequest, w http.ResponseWriter) *t
 		var ok bool
 		if credAccID, ok = new(big.Int).SetString(*r.CreditAccountID, 10); !ok {
 			log.Printf("invalid credit_account_id: %v", r.CreditAccountID)
-			writeError(w, http.StatusUnprocessableEntity, "invalid_credit_account_id", "invalid credit_account_id")
-			return nil
+			return nil, newHandlerError(http.StatusUnprocessableEntity, "invalid_credit_account_id", "invalid credit_account_id")
 		}
 	}
 	var amount *big.Int
@@ -131,8 +124,7 @@ func parseCreateReqToTransfer(r CreateTransferRequest, w http.ResponseWriter) *t
 		var ok bool
 		if amount, ok = new(big.Int).SetString(*r.Amount, 10); !ok {
 			log.Printf("invalid amount: %v", r.Amount)
-			writeError(w, http.StatusUnprocessableEntity, "invalid_amount", "invalid amount")
-			return nil
+			return nil, newHandlerError(http.StatusUnprocessableEntity, "invalid_amount", "invalid amount")
 		}
 	}
 	var pendingID *big.Int
@@ -140,8 +132,7 @@ func parseCreateReqToTransfer(r CreateTransferRequest, w http.ResponseWriter) *t
 		var ok bool
 		if pendingID, ok = new(big.Int).SetString(*r.PendingID, 10); !ok {
 			log.Printf("invalid pending_id: %v", r.PendingID)
-			writeError(w, http.StatusUnprocessableEntity, "invalid_pending_id", "invalid pending_id")
-			return nil
+			return nil, newHandlerError(http.StatusUnprocessableEntity, "invalid_pending_id", "invalid pending_id")
 		}
 	}
 	var ud128 *big.Int
@@ -149,8 +140,7 @@ func parseCreateReqToTransfer(r CreateTransferRequest, w http.ResponseWriter) *t
 		var ok bool
 		if ud128, ok = new(big.Int).SetString(*r.UserData128, 10); !ok {
 			log.Printf("invalid user_data_128: %v", r.UserData128)
-			writeError(w, http.StatusUnprocessableEntity, "invalid_user_data_128", "invalid user_data_128")
-			return nil
+			return nil, newHandlerError(http.StatusUnprocessableEntity, "invalid_user_data_128", "invalid user_data_128")
 		}
 	}
 	ud64 := uint64(0)
@@ -189,7 +179,7 @@ func parseCreateReqToTransfer(r CreateTransferRequest, w http.ResponseWriter) *t
 		Ledger:          ledger,
 		Code:            code,
 		Timestamp:       timestamp,
-	}
+	}, nil
 }
 
 type ListTransferResponse struct {
@@ -226,7 +216,7 @@ func toListTransferResponse(t transfer.Transfer) ListTransferResponse {
 	}
 }
 
-func (h *transferHandler) List(w http.ResponseWriter, r *http.Request) {
+func (h *transferHandler) List(r *http.Request) (*Response[[]ListTransferResponse], error) {
 	rawId := strings.TrimSpace(r.URL.Query().Get("id"))
 	parts := strings.Split(rawId, ",")
 
@@ -236,23 +226,20 @@ func (h *transferHandler) List(w http.ResponseWriter, r *http.Request) {
 			id, ok := new(big.Int).SetString(idStr, 10)
 			if !ok {
 				log.Printf("invalid id: %v", idStr)
-				writeError(w, http.StatusBadRequest, "invalid_id", "invalid id")
-				return
+				return nil, newHandlerError(http.StatusBadRequest, "invalid_id", "invalid id")
 			}
 			ids = append(ids, id)
 		}
 	}
 	if len(ids) == 0 {
 		log.Println("no ID provided")
-		writeError(w, http.StatusBadRequest, "invalid_id", "no ID provided")
-		return
+		return nil, newHandlerError(http.StatusBadRequest, "missing_id", "no ID provided")
 	}
 
 	transfers, err := h.transferService.List(ids)
 	if err != nil {
 		log.Printf("error listing transfers: %v", err)
-		writeError(w, http.StatusInternalServerError, "server_error", "error listing transfers")
-		return
+		return nil, newHandlerError(http.StatusInternalServerError, "server_error", "error listing transfers")
 	}
 
 	resp := make([]ListTransferResponse, 0, len(transfers))
@@ -260,12 +247,10 @@ func (h *transferHandler) List(w http.ResponseWriter, r *http.Request) {
 		resp = append(resp, toListTransferResponse(t))
 	}
 
-	w.Header().Set("Content-Type", "application/json")
-	if err := json.NewEncoder(w).Encode(resp); err != nil {
-		log.Printf("error encoding response: %v", err)
-		writeError(w, http.StatusInternalServerError, "server_error", "error encoding response")
-		return
-	}
+	return &Response[[]ListTransferResponse]{
+		Code: http.StatusOK,
+		Data: resp,
+	}, nil
 }
 
 type transferService interface {

@@ -26,12 +26,12 @@ func NewServer(as accountService, ts transferService) *Server {
 	}
 
 	ah := newAccountHandler(as)
-	mux.HandleFunc("POST /account", s.shutdownGuard(ah.Create))
-	mux.HandleFunc("GET /account", s.shutdownGuard(ah.List))
+	mux.HandleFunc("POST /account", jsonMiddleware(shutdownGuard(s, ah.Create)))
+	mux.HandleFunc("GET /account", jsonMiddleware(shutdownGuard(s, ah.List)))
 
 	th := newTransferHandler(ts)
-	mux.HandleFunc("POST /transfer", s.shutdownGuard(th.Create))
-	mux.HandleFunc("GET /transfer", s.shutdownGuard(th.List))
+	mux.HandleFunc("POST /transfer", jsonMiddleware(shutdownGuard(s, th.Create)))
+	mux.HandleFunc("GET /transfer", jsonMiddleware(shutdownGuard(s, th.List)))
 
 	return s
 }
@@ -74,29 +74,72 @@ func (s *Server) Run() error {
 	return nil
 }
 
-func (s *Server) shutdownGuard(next http.HandlerFunc) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
+func shutdownGuard[T any](s *Server, next jsonHandlerFunc[T]) jsonHandlerFunc[T] {
+	return func(r *http.Request) (*Response[T], error) {
 		if s.shuttingDown.Load() {
-			writeError(w, http.StatusServiceUnavailable, "server_shut_down", "server is shutting down")
+			return nil, newHandlerError(http.StatusServiceUnavailable, "server_shut_down", "server is shutting down")
+		}
+		return next(r)
+	}
+}
+
+type jsonHandlerFunc[T any] func(r *http.Request) (*Response[T], error)
+
+func jsonMiddleware[T any](next jsonHandlerFunc[T]) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		res, err := next(r)
+		if err != nil {
+			var he *handlerError
+			if errors.As(err, &he) {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(he.code)
+				encErr := json.NewEncoder(w).Encode(errorBody{
+					Key: he.key,
+					Msg: he.msg,
+				})
+				if encErr == nil {
+					return
+				}
+				log.Printf("failed to encode error response: %v", encErr)
+			}
+			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
-		next(w, r)
+
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(res.Code)
+		if encErr := json.NewEncoder(w).Encode(res); encErr != nil {
+			log.Printf("failed to encode response: %v", encErr)
+			http.Error(w, encErr.Error(), http.StatusInternalServerError)
+		}
 	}
+}
+
+type Response[T any] struct {
+	Code int `json:"code"`
+	Data T   `json:"data"`
+}
+
+type handlerError struct {
+	code int
+	key  string
+	msg  string
+}
+
+func newHandlerError(code int, key string, msg string) *handlerError {
+	return &handlerError{
+		code: code,
+		key:  key,
+		msg:  msg,
+	}
+}
+
+func (e handlerError) Error() string {
+	return fmt.Sprintf("%s: %s", e.key, e.msg)
 }
 
 type errorBody struct {
-	Key   string `json:"key"`
-	Error string `json:"error"`
-}
-
-func writeError(w http.ResponseWriter, status int, key string, msg string) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	if err := json.NewEncoder(w).Encode(errorBody{
-		Key:   key,
-		Error: msg,
-		// TODO: Add validation object
-	}); err != nil {
-		log.Printf("failed to write response: %v", err)
-	}
+	Key string `json:"key"`
+	Msg string `json:"message"`
+	// TODO: Add validation object
 }

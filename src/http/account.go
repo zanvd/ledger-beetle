@@ -59,15 +59,14 @@ func toCrateAccountResponse(acc account.Account) CreateAccountResponse {
 	}
 }
 
-func (h *accountHandler) Create(w http.ResponseWriter, r *http.Request) {
+func (h *accountHandler) Create(r *http.Request) (*Response[[]CreateAccountResponse], error) {
 	dec := json.NewDecoder(r.Body)
 	dec.DisallowUnknownFields()
 
 	var req []CreateAccountReq
 	if err := dec.Decode(&req); err != nil {
 		log.Printf("error decoding body: %v", err)
-		writeError(w, http.StatusBadRequest, "invalid_request", "invalid request")
-		return
+		return nil, newHandlerError(http.StatusBadRequest, "invalid_request", "invalid request")
 	}
 
 	accounts := make([]account.Account, 0, len(req))
@@ -77,8 +76,7 @@ func (h *accountHandler) Create(w http.ResponseWriter, r *http.Request) {
 			var ok bool
 			if ud128, ok = new(big.Int).SetString(*req[i].UserData128, 10); !ok {
 				log.Printf("invalid user_data_128: %v", req[i].UserData128)
-				writeError(w, http.StatusUnprocessableEntity, "invalid_user_data_128", "invalid user_data_128")
-				return
+				return nil, newHandlerError(http.StatusUnprocessableEntity, "invalid_user_data_128", "invalid user_data_128")
 			}
 		}
 		ud64 := uint64(0)
@@ -101,8 +99,7 @@ func (h *accountHandler) Create(w http.ResponseWriter, r *http.Request) {
 	accounts, err := h.accountService.Create(accounts)
 	if err != nil {
 		log.Printf("error creating accounts: %v", err)
-		writeError(w, http.StatusInternalServerError, "server_error", "error creating accounts")
-		return
+		return nil, newHandlerError(http.StatusInternalServerError, "server_error", "error creating accounts")
 	}
 
 	resp := make([]CreateAccountResponse, len(accounts))
@@ -110,13 +107,10 @@ func (h *accountHandler) Create(w http.ResponseWriter, r *http.Request) {
 		resp[i] = toCrateAccountResponse(accounts[i])
 	}
 
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusCreated)
-	if err := json.NewEncoder(w).Encode(resp); err != nil {
-		log.Printf("error encoding response: %v", err)
-		writeError(w, http.StatusInternalServerError, "server_error", "error encoding response")
-		return
-	}
+	return &Response[[]CreateAccountResponse]{
+		Code: http.StatusCreated,
+		Data: resp,
+	}, nil
 }
 
 type ListAccountResponse struct {
@@ -151,7 +145,7 @@ func toListAccountResponse(acc account.Account) ListAccountResponse {
 	}
 }
 
-func (h *accountHandler) List(w http.ResponseWriter, r *http.Request) {
+func (h *accountHandler) List(r *http.Request) (*Response[[]ListAccountResponse], error) {
 	rawId := strings.TrimSpace(r.URL.Query().Get("id"))
 	parts := strings.Split(rawId, ",")
 
@@ -161,23 +155,20 @@ func (h *accountHandler) List(w http.ResponseWriter, r *http.Request) {
 			id, ok := new(big.Int).SetString(idStr, 10)
 			if !ok {
 				log.Printf("invalid id: %v", idStr)
-				writeError(w, http.StatusBadRequest, "invalid_id", "invalid id")
-				return
+				return nil, newHandlerError(http.StatusBadRequest, "invalid_id", "invalid id")
 			}
 			ids = append(ids, id)
 		}
 	}
 	if len(ids) == 0 {
 		log.Println("no ID provided")
-		writeError(w, http.StatusBadRequest, "invalid_request", "no ID provided")
-		return
+		return nil, newHandlerError(http.StatusBadRequest, "missing_id", "no ID provided")
 	}
 
 	accounts, err := h.accountService.List(ids)
 	if err != nil {
 		log.Printf("error listing accounts: %v", err)
-		writeError(w, http.StatusInternalServerError, "server_error", "error listing accounts")
-		return
+		return nil, newHandlerError(http.StatusInternalServerError, "server_error", "error listing accounts")
 	}
 
 	resp := make([]ListAccountResponse, len(accounts))
@@ -185,12 +176,10 @@ func (h *accountHandler) List(w http.ResponseWriter, r *http.Request) {
 		resp[i] = toListAccountResponse(accounts[i])
 	}
 
-	w.Header().Set("Content-Type", "application/json")
-	if err := json.NewEncoder(w).Encode(resp); err != nil {
-		log.Printf("error encoding response: %v", err)
-		writeError(w, http.StatusInternalServerError, "server_error", "error encoding response")
-		return
-	}
+	return &Response[[]ListAccountResponse]{
+		Code: http.StatusOK,
+		Data: resp,
+	}, nil
 }
 
 type accountService interface {
