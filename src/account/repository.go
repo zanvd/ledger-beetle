@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
 	"math/big"
 
 	beetle "github.com/tigerbeetle/tigerbeetle-go"
@@ -111,7 +110,6 @@ func (r Repository) create(ctx context.Context, accounts []account) ([]account, 
 		if results[i].Status != beetle.AccountCreated {
 			hasErr = true
 			logger.WarnContext(ctx, "error creating account", "id", accounts[i].ID, "result", results[i].Status.String())
-			log.Printf("error creating account %s: %s", accounts[i].ID.String(), results[i].Status.String())
 		}
 	}
 	if hasErr {
