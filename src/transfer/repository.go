@@ -1,12 +1,14 @@
 package transfer
 
 import (
+	"context"
 	"errors"
 	"fmt"
-	"log"
 	"math/big"
 
 	beetle "github.com/tigerbeetle/tigerbeetle-go"
+
+	"ledger-beetle/logging"
 )
 
 var LedgerError = errors.New("ledger error")
@@ -82,7 +84,9 @@ func NewRepository(l ledger) *Repository {
 	return &Repository{ledger: l}
 }
 
-func (r Repository) create(transfers []transfer) ([]transfer, error) {
+func (r Repository) create(ctx context.Context, transfers []transfer) ([]transfer, error) {
+	logger := logging.LoggerFromContext(ctx)
+
 	ledgerTransfers := make([]beetle.Transfer, len(transfers))
 	for i := range transfers {
 		transfers[i].initDefaults()
@@ -91,13 +95,14 @@ func (r Repository) create(transfers []transfer) ([]transfer, error) {
 
 	results, err := r.ledger.CreateTransfers(ledgerTransfers)
 	if err != nil {
+		logger.ErrorContext(ctx, "error creating transfers", "error", err)
 		return nil, fmt.Errorf("error creating transfers: %w: %v", LedgerError, err)
 	}
 	hasErr := false
 	for i := range results {
 		if results[i].Status != beetle.TransferCreated {
 			hasErr = true
-			log.Printf("error creating transfer %s: %s", transfers[i].ID.String(), results[i].Status.String())
+			logger.WarnContext(ctx, "error creating transfer", "id", transfers[i].ID.String(), "result", results[i].Status.String())
 		}
 	}
 	if hasErr {
@@ -107,7 +112,9 @@ func (r Repository) create(transfers []transfer) ([]transfer, error) {
 	return transfers, nil
 }
 
-func (r Repository) list(ids []*big.Int) ([]transfer, error) {
+func (r Repository) list(ctx context.Context, ids []*big.Int) ([]transfer, error) {
+	logger := logging.LoggerFromContext(ctx)
+
 	ledgerIDs := make([]beetle.Uint128, 0, len(ids))
 	for i := range ids {
 		ledgerIDs = append(ledgerIDs, beetle.BigIntToUint128(ids[i]))
@@ -115,6 +122,7 @@ func (r Repository) list(ids []*big.Int) ([]transfer, error) {
 
 	transfers, err := r.ledger.LookupTransfers(ledgerIDs)
 	if err != nil {
+		logger.ErrorContext(ctx, "error listing transfers", "ids", ids, "error", err)
 		return nil, fmt.Errorf("error listing transfers: %w: %v", LedgerError, err)
 	}
 

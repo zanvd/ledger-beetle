@@ -89,7 +89,7 @@ func (h *transferHandler) Create(r *http.Request) (*Response[[]CreateTransferRes
 		}
 		transfers = append(transfers, *t)
 	}
-	transfers, err := h.transferService.Create(transfers)
+	transfers, err := h.transferService.Create(r.Context(), transfers)
 	if err != nil {
 		logger.ErrorContext(r.Context(), "error creating transfers", "error", err)
 		return nil, newHandlerError(http.StatusInternalServerError, "server_error", "error creating transfers")
@@ -244,7 +244,7 @@ func (h *transferHandler) List(r *http.Request) (*Response[[]ListTransferRespons
 		return nil, newHandlerError(http.StatusBadRequest, "missing_id", "no ID provided")
 	}
 
-	transfers, err := h.transferService.List(ids)
+	transfers, err := h.transferService.List(r.Context(), ids)
 	if err != nil {
 		logger.ErrorContext(r.Context(), "error listing transfers", "error", err)
 		return nil, newHandlerError(http.StatusInternalServerError, "server_error", "error listing transfers")
@@ -262,6 +262,6 @@ func (h *transferHandler) List(r *http.Request) (*Response[[]ListTransferRespons
 }
 
 type transferService interface {
-	Create([]transfer.Transfer) ([]transfer.Transfer, error)
-	List([]*big.Int) ([]transfer.Transfer, error)
+	Create(context.Context, []transfer.Transfer) ([]transfer.Transfer, error)
+	List(context.Context, []*big.Int) ([]transfer.Transfer, error)
 }

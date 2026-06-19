@@ -2,10 +2,10 @@ package http
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
-	"ledger-beetle/transfer"
 	"math/big"
 	"net/http"
 	"net/http/httptest"
@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"github.com/google/go-cmp/cmp"
+
+	"ledger-beetle/transfer"
 )
 
 func TestToCreateTransferResponse(t *testing.T) {
@@ -384,10 +386,10 @@ type mockTransferService struct {
 	listMock   func([]*big.Int) ([]transfer.Transfer, error)
 }
 
-func (s mockTransferService) Create(_ []transfer.Transfer) ([]transfer.Transfer, error) {
+func (s mockTransferService) Create(_ context.Context, _ []transfer.Transfer) ([]transfer.Transfer, error) {
 	return s.createMock()
 }
 
-func (s mockTransferService) List(ids []*big.Int) ([]transfer.Transfer, error) {
+func (s mockTransferService) List(_ context.Context, ids []*big.Int) ([]transfer.Transfer, error) {
 	return s.listMock(ids)
 }

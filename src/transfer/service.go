@@ -1,8 +1,11 @@
 package transfer
 
 import (
+	"context"
 	"fmt"
 	"math/big"
+
+	"ledger-beetle/logging"
 )
 
 type Service struct {
@@ -65,14 +68,17 @@ func (t Transfer) toRepo() transfer {
 	}
 }
 
-func (s Service) Create(transfers []Transfer) ([]Transfer, error) {
+func (s Service) Create(ctx context.Context, transfers []Transfer) ([]Transfer, error) {
+	logger := logging.LoggerFromContext(ctx)
+
 	ts := make([]transfer, 0, len(transfers))
 	for i := range transfers {
 		ts = append(ts, transfers[i].toRepo())
 	}
 
-	repoTransfers, err := s.repo.create(ts)
+	repoTransfers, err := s.repo.create(ctx, ts)
 	if err != nil {
+		logger.ErrorContext(ctx, "error creating transfers", "error", err)
 		return nil, fmt.Errorf("error creating transfers: %w", err)
 	}
 
@@ -84,9 +90,12 @@ func (s Service) Create(transfers []Transfer) ([]Transfer, error) {
 	return res, nil
 }
 
-func (s Service) List(ids []*big.Int) ([]Transfer, error) {
-	transfers, err := s.repo.list(ids)
+func (s Service) List(ctx context.Context, ids []*big.Int) ([]Transfer, error) {
+	logger := logging.LoggerFromContext(ctx)
+
+	transfers, err := s.repo.list(ctx, ids)
 	if err != nil {
+		logger.ErrorContext(ctx, "error listing transfers", "error", err)
 		return nil, fmt.Errorf("error listing transfers: %w", err)
 	}
 
@@ -99,6 +108,6 @@ func (s Service) List(ids []*big.Int) ([]Transfer, error) {
 }
 
 type repo interface {
-	create([]transfer) ([]transfer, error)
-	list([]*big.Int) ([]transfer, error)
+	create(context.Context, []transfer) ([]transfer, error)
+	list(context.Context, []*big.Int) ([]transfer, error)
 }

@@ -1,6 +1,7 @@
 package transfer
 
 import (
+	"context"
 	"errors"
 	"math/big"
 	"testing"
@@ -32,6 +33,8 @@ func sampleTransfers() []transfer {
 }
 
 func TestRepository_create(t *testing.T) {
+	ctx := context.Background()
+
 	tests := []struct {
 		name            string
 		mockFn          func() ([]beetle.CreateTransferResult, error)
@@ -82,7 +85,7 @@ func TestRepository_create(t *testing.T) {
 			l := &mockLedger{createTransfersMock: tt.mockFn}
 			r := NewRepository(l)
 
-			got, gotErr := r.create(sampleTransfers())
+			got, gotErr := r.create(ctx, sampleTransfers())
 			if tt.expectedTxCount != len(got) {
 				t.Errorf("expected %d transfers, got %d", tt.expectedTxCount, len(got))
 			}
@@ -94,6 +97,7 @@ func TestRepository_create(t *testing.T) {
 }
 
 func TestRepository_list(t *testing.T) {
+	ctx := context.Background()
 	transfers := sampleTransfers()
 
 	tests := []struct {
@@ -129,7 +133,7 @@ func TestRepository_list(t *testing.T) {
 			l := &mockLedger{listTransfersMock: tt.mockFn}
 			r := NewRepository(l)
 
-			got, gotErr := r.list([]*big.Int{big.NewInt(1), big.NewInt(2), big.NewInt(3)})
+			got, gotErr := r.list(ctx, []*big.Int{big.NewInt(1), big.NewInt(2), big.NewInt(3)})
 			if !errors.Is(gotErr, tt.expectedErr) {
 				t.Errorf("expected error %v, got %v", tt.expectedErr, gotErr)
 			}
