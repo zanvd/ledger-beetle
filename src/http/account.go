@@ -1,6 +1,7 @@
 package http
 
 import (
+	"context"
 	"encoding/json"
 	"math/big"
 	"net/http"
@@ -99,7 +100,7 @@ func (h *accountHandler) Create(r *http.Request) (*Response[[]CreateAccountRespo
 		})
 	}
 
-	accounts, err := h.accountService.Create(accounts)
+	accounts, err := h.accountService.Create(r.Context(), accounts)
 	if err != nil {
 		logger.ErrorContext(r.Context(), "error creating accounts", "error", err)
 		return nil, newHandlerError(http.StatusInternalServerError, "server_error", "error creating accounts")
@@ -170,7 +171,7 @@ func (h *accountHandler) List(r *http.Request) (*Response[[]ListAccountResponse]
 		return nil, newHandlerError(http.StatusBadRequest, "missing_id", "no ID provided")
 	}
 
-	accounts, err := h.accountService.List(ids)
+	accounts, err := h.accountService.List(r.Context(), ids)
 	if err != nil {
 		logger.ErrorContext(r.Context(), "error listing accounts", "error", err)
 		return nil, newHandlerError(http.StatusInternalServerError, "server_error", "error listing accounts")
@@ -188,6 +189,6 @@ func (h *accountHandler) List(r *http.Request) (*Response[[]ListAccountResponse]
 }
 
 type accountService interface {
-	Create([]account.Account) ([]account.Account, error)
-	List([]*big.Int) ([]account.Account, error)
+	Create(context.Context, []account.Account) ([]account.Account, error)
+	List(context.Context, []*big.Int) ([]account.Account, error)
 }

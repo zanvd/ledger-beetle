@@ -1,8 +1,11 @@
 package account
 
 import (
+	"context"
 	"fmt"
 	"math/big"
+
+	"ledger-beetle/logging"
 )
 
 type Service struct {
@@ -62,14 +65,17 @@ func (a Account) toRepo() account {
 	}
 }
 
-func (s Service) Create(accounts []Account) ([]Account, error) {
+func (s Service) Create(ctx context.Context, accounts []Account) ([]Account, error) {
+	logger := logging.LoggerFromContext(ctx)
+
 	repoAccounts := make([]account, 0, len(accounts))
 	for i := range accounts {
 		repoAccounts = append(repoAccounts, accounts[i].toRepo())
 	}
 
-	repoAccounts, err := s.repo.create(repoAccounts)
+	repoAccounts, err := s.repo.create(ctx, repoAccounts)
 	if err != nil {
+		logger.ErrorContext(ctx, "error creating accounts", "error", err)
 		return nil, fmt.Errorf("error creating accounts: %w", err)
 	}
 
@@ -81,9 +87,12 @@ func (s Service) Create(accounts []Account) ([]Account, error) {
 	return res, nil
 }
 
-func (s Service) List(ids []*big.Int) ([]Account, error) {
-	accounts, err := s.repo.list(ids)
+func (s Service) List(ctx context.Context, ids []*big.Int) ([]Account, error) {
+	logger := logging.LoggerFromContext(ctx)
+
+	accounts, err := s.repo.list(ctx, ids)
 	if err != nil {
+		logger.ErrorContext(ctx, "error listing accounts", "error", err)
 		return nil, fmt.Errorf("error listing accounts: %w", err)
 	}
 
@@ -96,6 +105,6 @@ func (s Service) List(ids []*big.Int) ([]Account, error) {
 }
 
 type repo interface {
-	create([]account) ([]account, error)
-	list([]*big.Int) ([]account, error)
+	create(context.Context, []account) ([]account, error)
+	list(context.Context, []*big.Int) ([]account, error)
 }

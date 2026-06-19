@@ -2,10 +2,10 @@ package http
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
-	"ledger-beetle/account"
 	"math/big"
 	"net/http"
 	"net/http/httptest"
@@ -13,6 +13,8 @@ import (
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
+
+	"ledger-beetle/account"
 )
 
 func TestToCreateAccountResponse(t *testing.T) {
@@ -132,7 +134,9 @@ func TestAccountHandler_Create(t *testing.T) {
 				})
 				return bytes.NewBuffer(jb)
 			}(),
-			mockFn:       func() ([]account.Account, error) { return nil, errors.New("service error") },
+			mockFn: func() ([]account.Account, error) {
+				return nil, errors.New("service error")
+			},
 			expectedCode: http.StatusInternalServerError,
 			expectedKey:  "server_error",
 			expectedRes:  nil,
@@ -326,10 +330,10 @@ type mockAccountService struct {
 	listMock   func([]*big.Int) ([]account.Account, error)
 }
 
-func (s mockAccountService) Create(_ []account.Account) ([]account.Account, error) {
+func (s mockAccountService) Create(_ context.Context, _ []account.Account) ([]account.Account, error) {
 	return s.createMock()
 }
 
-func (s mockAccountService) List(ids []*big.Int) ([]account.Account, error) {
+func (s mockAccountService) List(_ context.Context, ids []*big.Int) ([]account.Account, error) {
 	return s.listMock(ids)
 }

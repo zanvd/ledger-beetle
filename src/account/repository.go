@@ -1,12 +1,15 @@
 package account
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log"
 	"math/big"
 
 	beetle "github.com/tigerbeetle/tigerbeetle-go"
+
+	"ledger-beetle/logging"
 )
 
 var LedgerError = errors.New("ledger error")
@@ -90,7 +93,9 @@ func NewRepository(l ledger) *Repository {
 	return &Repository{ledger: l}
 }
 
-func (r Repository) create(accounts []account) ([]account, error) {
+func (r Repository) create(ctx context.Context, accounts []account) ([]account, error) {
+	logger := logging.LoggerFromContext(ctx)
+
 	ledgerAccounts := make([]beetle.Account, 0, len(accounts))
 	for i := range accounts {
 		accounts[i].initDefaults()
@@ -105,6 +110,7 @@ func (r Repository) create(accounts []account) ([]account, error) {
 	for i := range results {
 		if results[i].Status != beetle.AccountCreated {
 			hasErr = true
+			logger.WarnContext(ctx, "error creating account", "id", accounts[i].ID, "result", results[i].Status.String())
 			log.Printf("error creating account %s: %s", accounts[i].ID.String(), results[i].Status.String())
 		}
 	}
@@ -115,7 +121,9 @@ func (r Repository) create(accounts []account) ([]account, error) {
 	return accounts, nil
 }
 
-func (r Repository) list(ids []*big.Int) ([]account, error) {
+func (r Repository) list(ctx context.Context, ids []*big.Int) ([]account, error) {
+	logger := logging.LoggerFromContext(ctx)
+
 	ledgerIDs := make([]beetle.Uint128, 0, len(ids))
 	for i := range ids {
 		ledgerIDs = append(ledgerIDs, beetle.BigIntToUint128(ids[i]))
@@ -123,6 +131,7 @@ func (r Repository) list(ids []*big.Int) ([]account, error) {
 
 	accounts, err := r.ledger.LookupAccounts(ledgerIDs)
 	if err != nil {
+		logger.ErrorContext(ctx, "error listing accounts", "ids", ids, "error", err)
 		return nil, fmt.Errorf("error listing accounts: %w: %v", LedgerError, err)
 	}
 

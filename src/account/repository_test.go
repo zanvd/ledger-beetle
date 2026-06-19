@@ -1,6 +1,7 @@
 package account
 
 import (
+	"context"
 	"errors"
 	"math/big"
 	"testing"
@@ -9,6 +10,7 @@ import (
 )
 
 func TestRepository_create(t *testing.T) {
+	ctx := context.Background()
 	accounts := []account{{Ledger: 1, Code: 1}, {Ledger: 1, Code: 2}, {Ledger: 2, Code: 1}}
 
 	tests := []struct {
@@ -61,7 +63,7 @@ func TestRepository_create(t *testing.T) {
 			l := &mockLedger{createAccountsMock: tt.mockFn}
 			r := NewRepository(l)
 
-			got, gotErr := r.create(accounts)
+			got, gotErr := r.create(ctx, accounts)
 			if tt.expectedAccCount != len(got) {
 				t.Errorf("expected %d accounts, got %d", tt.expectedAccCount, len(got))
 			}
@@ -73,6 +75,7 @@ func TestRepository_create(t *testing.T) {
 }
 
 func TestRepository_list(t *testing.T) {
+	ctx := context.Background()
 	accounts := []account{
 		{
 			ID: big.NewInt(1),
@@ -118,7 +121,7 @@ func TestRepository_list(t *testing.T) {
 			l := &mockLedger{listAccountsMock: tt.mockFn}
 			r := NewRepository(l)
 
-			got, gotErr := r.list([]*big.Int{big.NewInt(1), big.NewInt(2), big.NewInt(3)})
+			got, gotErr := r.list(ctx, []*big.Int{big.NewInt(1), big.NewInt(2), big.NewInt(3)})
 			if !errors.Is(gotErr, tt.expectedErr) {
 				t.Errorf("expected error %v, got %v", tt.expectedErr, gotErr)
 			}

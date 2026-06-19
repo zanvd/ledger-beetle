@@ -1,17 +1,20 @@
 package account
 
 import (
+	"context"
 	"errors"
 	"math/big"
 	"testing"
 )
 
 func TestService_Create(t *testing.T) {
+	ctx := context.Background()
+
 	t.Run("no error is returned", func(t *testing.T) {
 		s := NewService(&mockRepo{createMock: func() ([]account, error) {
 			return []account{{Ledger: 1, Code: 1}}, nil
 		}})
-		got, gotErr := s.Create([]Account{{Ledger: 1, Code: 1}})
+		got, gotErr := s.Create(ctx, []Account{{Ledger: 1, Code: 1}})
 		if len(got) != 1 {
 			t.Errorf("got %d accounts, want 1", len(got))
 		}
@@ -25,7 +28,7 @@ func TestService_Create(t *testing.T) {
 				return nil, errors.New("repo error")
 			},
 		})
-		got, gotErr := s.Create([]Account{})
+		got, gotErr := s.Create(ctx, []Account{})
 		if got != nil {
 			t.Errorf("got %v, want nil", got)
 		}
@@ -36,6 +39,7 @@ func TestService_Create(t *testing.T) {
 }
 
 func TestService_List(t *testing.T) {
+	ctx := context.Background()
 	accounts := []Account{
 		{
 			ID: big.NewInt(1),
@@ -59,7 +63,7 @@ func TestService_List(t *testing.T) {
 		}
 		s := NewService(r)
 
-		got, gotErr := s.List([]*big.Int{big.NewInt(1), big.NewInt(2), big.NewInt(3)})
+		got, gotErr := s.List(ctx, []*big.Int{big.NewInt(1), big.NewInt(2), big.NewInt(3)})
 		if gotErr != nil {
 			t.Errorf("got %v, want nil", gotErr)
 		}
@@ -74,10 +78,10 @@ type mockRepo struct {
 	listMock   func() ([]account, error)
 }
 
-func (r *mockRepo) create(_ []account) ([]account, error) {
+func (r *mockRepo) create(_ context.Context, _ []account) ([]account, error) {
 	return r.createMock()
 }
 
-func (r *mockRepo) list(_ []*big.Int) ([]account, error) {
+func (r *mockRepo) list(_ context.Context, _ []*big.Int) ([]account, error) {
 	return r.listMock()
 }
