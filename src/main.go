@@ -1,7 +1,9 @@
 package main
 
 import (
-	"log"
+	"context"
+	"fmt"
+	"log/slog"
 	"os"
 	"strings"
 
@@ -13,25 +15,45 @@ import (
 )
 
 func main() {
+	if err := run(); err != nil {
+		os.Exit(1)
+	}
+}
+
+func run() error {
+	ctx := context.Background()
+
+	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	slog.SetDefault(logger)
+
 	var tbAddresses []string
 	if envVar := os.Getenv("TB_ADDRESSES"); envVar != "" {
 		tbAddresses = strings.Split(envVar, ",")
 	}
 	if len(tbAddresses) == 0 {
-		log.Fatalln("missing TigerBeetle addresses")
+		logger.ErrorContext(ctx, "missing TigerBeetle addresses")
+		return fmt.Errorf("missing TigerBeetle addresses")
 	}
+	logger.DebugContext(ctx, "parsed TigerBeetle addresses", "addresses", tbAddresses)
+
 	tbClient, err := tb.NewClient(tb.ToUint128(0), tbAddresses)
 	if err != nil {
-		log.Fatalf("failed to create TigerBeetle client: %v", err)
+		logger.ErrorContext(ctx, "failed to create TigerBeetle client", "error", err)
+		return fmt.Errorf("failed to create TigerBeetle client")
 	}
 	defer tbClient.Close()
+	logger.DebugContext(ctx, "TigerBeetle client created")
 
 	accRepo := account.NewRepository(tbClient)
 	accService := account.NewService(accRepo)
 	txRepo := transfer.NewRepository(tbClient)
 	txService := transfer.NewService(txRepo)
 
-	if err := lbHttp.NewServer(accService, txService).Run(); err != nil {
-		log.Fatalf("failed to run the server: %v", err)
+	logger.DebugContext(ctx, "creating an HTTP server")
+	if err := lbHttp.NewServer(logger, accService, txService).Run(ctx); err != nil {
+		logger.ErrorContext(ctx, "failed to run the server", "error", err)
+		return fmt.Errorf("failed to run the server: %v", err)
 	}
+
+	return nil
 }

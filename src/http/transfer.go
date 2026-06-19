@@ -1,12 +1,14 @@
 package http
 
 import (
+	"context"
 	"encoding/json"
-	"ledger-beetle/transfer"
-	"log"
 	"math/big"
 	"net/http"
 	"strings"
+
+	"ledger-beetle/logging"
+	"ledger-beetle/transfer"
 )
 
 type transferHandler struct {
@@ -68,18 +70,20 @@ func toCreateTransferResponse(t transfer.Transfer) CreateTransferResponse {
 }
 
 func (h *transferHandler) Create(r *http.Request) (*Response[[]CreateTransferResponse], error) {
+	logger := logging.LoggerFromContext(r.Context())
+
 	dec := json.NewDecoder(r.Body)
 	dec.DisallowUnknownFields()
 
 	var req []CreateTransferRequest
 	if err := dec.Decode(&req); err != nil {
-		log.Printf("error decoding body: %v", err)
+		logger.WarnContext(r.Context(), "error decoding body", "error", err)
 		return nil, newHandlerError(http.StatusBadRequest, "invalid_request", "invalid request")
 	}
 
 	transfers := make([]transfer.Transfer, 0, len(req))
 	for i := range req {
-		t, err := parseCreateReqToTransfer(req[i])
+		t, err := parseCreateReqToTransfer(r.Context(), req[i])
 		if err != nil {
 			return nil, err
 		}
@@ -87,7 +91,7 @@ func (h *transferHandler) Create(r *http.Request) (*Response[[]CreateTransferRes
 	}
 	transfers, err := h.transferService.Create(transfers)
 	if err != nil {
-		log.Printf("error creating transfers: %v", err)
+		logger.ErrorContext(r.Context(), "error creating transfers", "error", err)
 		return nil, newHandlerError(http.StatusInternalServerError, "server_error", "error creating transfers")
 	}
 
@@ -102,12 +106,14 @@ func (h *transferHandler) Create(r *http.Request) (*Response[[]CreateTransferRes
 	}, nil
 }
 
-func parseCreateReqToTransfer(r CreateTransferRequest) (*transfer.Transfer, error) {
+func parseCreateReqToTransfer(ctx context.Context, r CreateTransferRequest) (*transfer.Transfer, error) {
+	logger := logging.LoggerFromContext(ctx)
+
 	var debAccID *big.Int
 	if r.DebitAccountID != nil {
 		var ok bool
 		if debAccID, ok = new(big.Int).SetString(*r.DebitAccountID, 10); !ok {
-			log.Printf("invalid debit_account_id: %v", r.DebitAccountID)
+			logger.WarnContext(ctx, "invalid debit_account_id", "debit_account_id", r.DebitAccountID)
 			return nil, newHandlerError(http.StatusUnprocessableEntity, "invalid_debit_account_id", "invalid debit_account_id")
 		}
 	}
@@ -115,7 +121,7 @@ func parseCreateReqToTransfer(r CreateTransferRequest) (*transfer.Transfer, erro
 	if r.CreditAccountID != nil {
 		var ok bool
 		if credAccID, ok = new(big.Int).SetString(*r.CreditAccountID, 10); !ok {
-			log.Printf("invalid credit_account_id: %v", r.CreditAccountID)
+			logger.WarnContext(ctx, "invalid credit_account_id", "credit_account_id", r.CreditAccountID)
 			return nil, newHandlerError(http.StatusUnprocessableEntity, "invalid_credit_account_id", "invalid credit_account_id")
 		}
 	}
@@ -123,7 +129,7 @@ func parseCreateReqToTransfer(r CreateTransferRequest) (*transfer.Transfer, erro
 	if r.Amount != nil {
 		var ok bool
 		if amount, ok = new(big.Int).SetString(*r.Amount, 10); !ok {
-			log.Printf("invalid amount: %v", r.Amount)
+			logger.WarnContext(ctx, "invalid amount", "amount", r.Amount)
 			return nil, newHandlerError(http.StatusUnprocessableEntity, "invalid_amount", "invalid amount")
 		}
 	}
@@ -131,7 +137,7 @@ func parseCreateReqToTransfer(r CreateTransferRequest) (*transfer.Transfer, erro
 	if r.PendingID != nil {
 		var ok bool
 		if pendingID, ok = new(big.Int).SetString(*r.PendingID, 10); !ok {
-			log.Printf("invalid pending_id: %v", r.PendingID)
+			logger.WarnContext(ctx, "invalid pending_id", "pending_id", r.PendingID)
 			return nil, newHandlerError(http.StatusUnprocessableEntity, "invalid_pending_id", "invalid pending_id")
 		}
 	}
@@ -139,7 +145,7 @@ func parseCreateReqToTransfer(r CreateTransferRequest) (*transfer.Transfer, erro
 	if r.UserData128 != nil {
 		var ok bool
 		if ud128, ok = new(big.Int).SetString(*r.UserData128, 10); !ok {
-			log.Printf("invalid user_data_128: %v", r.UserData128)
+			logger.WarnContext(ctx, "invalid user_data_128", "user_data_128", r.UserData128)
 			return nil, newHandlerError(http.StatusUnprocessableEntity, "invalid_user_data_128", "invalid user_data_128")
 		}
 	}
@@ -217,6 +223,8 @@ func toListTransferResponse(t transfer.Transfer) ListTransferResponse {
 }
 
 func (h *transferHandler) List(r *http.Request) (*Response[[]ListTransferResponse], error) {
+	logger := logging.LoggerFromContext(r.Context())
+
 	rawId := strings.TrimSpace(r.URL.Query().Get("id"))
 	parts := strings.Split(rawId, ",")
 
@@ -225,20 +233,20 @@ func (h *transferHandler) List(r *http.Request) (*Response[[]ListTransferRespons
 		if idStr := strings.TrimSpace(p); idStr != "" {
 			id, ok := new(big.Int).SetString(idStr, 10)
 			if !ok {
-				log.Printf("invalid id: %v", idStr)
+				logger.WarnContext(r.Context(), "invalid id", "id", idStr)
 				return nil, newHandlerError(http.StatusBadRequest, "invalid_id", "invalid id")
 			}
 			ids = append(ids, id)
 		}
 	}
 	if len(ids) == 0 {
-		log.Println("no ID provided")
+		logger.WarnContext(r.Context(), "no ID provided")
 		return nil, newHandlerError(http.StatusBadRequest, "missing_id", "no ID provided")
 	}
 
 	transfers, err := h.transferService.List(ids)
 	if err != nil {
-		log.Printf("error listing transfers: %v", err)
+		logger.ErrorContext(r.Context(), "error listing transfers", "error", err)
 		return nil, newHandlerError(http.StatusInternalServerError, "server_error", "error listing transfers")
 	}
 

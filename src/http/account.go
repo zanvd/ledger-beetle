@@ -2,11 +2,12 @@ package http
 
 import (
 	"encoding/json"
-	"ledger-beetle/account"
-	"log"
 	"math/big"
 	"net/http"
 	"strings"
+
+	"ledger-beetle/account"
+	"ledger-beetle/logging"
 )
 
 type accountHandler struct {
@@ -60,12 +61,14 @@ func toCrateAccountResponse(acc account.Account) CreateAccountResponse {
 }
 
 func (h *accountHandler) Create(r *http.Request) (*Response[[]CreateAccountResponse], error) {
+	logger := logging.LoggerFromContext(r.Context())
+
 	dec := json.NewDecoder(r.Body)
 	dec.DisallowUnknownFields()
 
 	var req []CreateAccountReq
 	if err := dec.Decode(&req); err != nil {
-		log.Printf("error decoding body: %v", err)
+		logger.WarnContext(r.Context(), "error decoding body", "error", err)
 		return nil, newHandlerError(http.StatusBadRequest, "invalid_request", "invalid request")
 	}
 
@@ -75,7 +78,7 @@ func (h *accountHandler) Create(r *http.Request) (*Response[[]CreateAccountRespo
 		if req[i].UserData128 != nil {
 			var ok bool
 			if ud128, ok = new(big.Int).SetString(*req[i].UserData128, 10); !ok {
-				log.Printf("invalid user_data_128: %v", req[i].UserData128)
+				logger.WarnContext(r.Context(), "invalid user_data_128", "user_data_128", req[i].UserData128)
 				return nil, newHandlerError(http.StatusUnprocessableEntity, "invalid_user_data_128", "invalid user_data_128")
 			}
 		}
@@ -98,7 +101,7 @@ func (h *accountHandler) Create(r *http.Request) (*Response[[]CreateAccountRespo
 
 	accounts, err := h.accountService.Create(accounts)
 	if err != nil {
-		log.Printf("error creating accounts: %v", err)
+		logger.ErrorContext(r.Context(), "error creating accounts", "error", err)
 		return nil, newHandlerError(http.StatusInternalServerError, "server_error", "error creating accounts")
 	}
 
@@ -146,6 +149,8 @@ func toListAccountResponse(acc account.Account) ListAccountResponse {
 }
 
 func (h *accountHandler) List(r *http.Request) (*Response[[]ListAccountResponse], error) {
+	logger := logging.LoggerFromContext(r.Context())
+
 	rawId := strings.TrimSpace(r.URL.Query().Get("id"))
 	parts := strings.Split(rawId, ",")
 
@@ -154,20 +159,20 @@ func (h *accountHandler) List(r *http.Request) (*Response[[]ListAccountResponse]
 		if idStr := strings.TrimSpace(p); idStr != "" {
 			id, ok := new(big.Int).SetString(idStr, 10)
 			if !ok {
-				log.Printf("invalid id: %v", idStr)
+				logger.WarnContext(r.Context(), "invalid id", "id", idStr)
 				return nil, newHandlerError(http.StatusBadRequest, "invalid_id", "invalid id")
 			}
 			ids = append(ids, id)
 		}
 	}
 	if len(ids) == 0 {
-		log.Println("no ID provided")
+		logger.WarnContext(r.Context(), "no ID provided")
 		return nil, newHandlerError(http.StatusBadRequest, "missing_id", "no ID provided")
 	}
 
 	accounts, err := h.accountService.List(ids)
 	if err != nil {
-		log.Printf("error listing accounts: %v", err)
+		logger.ErrorContext(r.Context(), "error listing accounts", "error", err)
 		return nil, newHandlerError(http.StatusInternalServerError, "server_error", "error listing accounts")
 	}
 

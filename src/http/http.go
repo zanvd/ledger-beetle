@@ -2,41 +2,47 @@ package http
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
 	"sync/atomic"
 	"syscall"
 	"time"
+
+	"ledger-beetle/logging"
 )
 
 type Server struct {
 	Mux          *http.ServeMux
+	logger       *slog.Logger
 	shuttingDown atomic.Bool
 }
 
-func NewServer(as accountService, ts transferService) *Server {
+func NewServer(l *slog.Logger, as accountService, ts transferService) *Server {
 	mux := http.NewServeMux()
 	s := &Server{
-		Mux: mux,
+		Mux:    mux,
+		logger: l,
 	}
 
 	ah := newAccountHandler(as)
-	mux.HandleFunc("POST /account", jsonMiddleware(shutdownGuard(s, ah.Create)))
-	mux.HandleFunc("GET /account", jsonMiddleware(shutdownGuard(s, ah.List)))
+	mux.HandleFunc("POST /account", reqLogger(s.logger, jsonMiddleware(shutdownGuard(s, ah.Create))))
+	mux.HandleFunc("GET /account", reqLogger(s.logger, jsonMiddleware(shutdownGuard(s, ah.List))))
 
 	th := newTransferHandler(ts)
-	mux.HandleFunc("POST /transfer", jsonMiddleware(shutdownGuard(s, th.Create)))
-	mux.HandleFunc("GET /transfer", jsonMiddleware(shutdownGuard(s, th.List)))
+	mux.HandleFunc("POST /transfer", reqLogger(s.logger, jsonMiddleware(shutdownGuard(s, th.Create))))
+	mux.HandleFunc("GET /transfer", reqLogger(s.logger, jsonMiddleware(shutdownGuard(s, th.List))))
 
 	return s
 }
 
-func (s *Server) Run() error {
+func (s *Server) Run(ctx context.Context) error {
 	httpSrv := &http.Server{
 		Addr:    ":8080",
 		Handler: s.Mux,
@@ -44,7 +50,7 @@ func (s *Server) Run() error {
 
 	serveErr := make(chan error, 1)
 	go func() {
-		log.Printf("starting HTTP server on port %s", httpSrv.Addr)
+		s.logger.InfoContext(ctx, "starting HTTP server", "port", httpSrv.Addr)
 		serveErr <- httpSrv.ListenAndServe()
 	}()
 
@@ -61,14 +67,15 @@ func (s *Server) Run() error {
 		s.shuttingDown.Store(true)
 		shutCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		log.Println("shutting down HTTP server")
+
+		s.logger.InfoContext(ctx, "shutting down HTTP server")
 		if err := httpSrv.Shutdown(shutCtx); err != nil {
 			if closeErr := httpSrv.Close(); closeErr != nil {
 				return fmt.Errorf("failed to force close HTTP server: %w", errors.Join(err, closeErr))
 			}
 			return fmt.Errorf("failed to gracefully shutdown HTTP server, force closed it: %w", err)
 		}
-		log.Println("HTTP server shut down")
+		s.logger.InfoContext(ctx, "HTTP server shut down")
 	}
 
 	return nil
@@ -83,10 +90,28 @@ func shutdownGuard[T any](s *Server, next jsonHandlerFunc[T]) jsonHandlerFunc[T]
 	}
 }
 
+func generateReqID() string {
+	b := make([]byte, 8)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
+}
+
+func reqLogger(l *slog.Logger, next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		reqID := generateReqID()
+		reqLog := l.With("request_id", reqID, "method", r.Method, "path", r.URL.Path)
+		w.Header().Set("X-Request-ID", reqID)
+
+		next(w, r.WithContext(logging.CtxWithLogger(r.Context(), reqLog)))
+	}
+}
+
 type jsonHandlerFunc[T any] func(r *http.Request) (*Response[T], error)
 
 func jsonMiddleware[T any](next jsonHandlerFunc[T]) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		logger := logging.LoggerFromContext(r.Context())
+
 		res, err := next(r)
 		if err != nil {
 			var he *handlerError
@@ -98,9 +123,12 @@ func jsonMiddleware[T any](next jsonHandlerFunc[T]) http.HandlerFunc {
 					Msg: he.msg,
 				})
 				if encErr == nil {
+					logger.WarnContext(r.Context(), "handled error response", "code", he.code, "key", he.key)
 					return
 				}
-				log.Printf("failed to encode error response: %v", encErr)
+				logger.ErrorContext(r.Context(), "failed to encode error response", "error", encErr)
+			} else {
+				logger.ErrorContext(r.Context(), "unhandled error", "error", err)
 			}
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
@@ -109,9 +137,11 @@ func jsonMiddleware[T any](next jsonHandlerFunc[T]) http.HandlerFunc {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(res.Code)
 		if encErr := json.NewEncoder(w).Encode(res); encErr != nil {
-			log.Printf("failed to encode response: %v", encErr)
+			logger.ErrorContext(r.Context(), "failed to encode response", "error", encErr)
 			http.Error(w, encErr.Error(), http.StatusInternalServerError)
+			return
 		}
+		logger.DebugContext(r.Context(), "handled response", "code", res.Code)
 	}
 }
 
