@@ -9,10 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"os"
-	"os/signal"
 	"sync/atomic"
-	"syscall"
 	"time"
 
 	"ledger-beetle/logging"
@@ -54,16 +51,12 @@ func (s *Server) Run(ctx context.Context) error {
 		serveErr <- httpSrv.ListenAndServe()
 	}()
 
-	sigint := make(chan os.Signal, 1)
-	signal.Notify(sigint, os.Interrupt, syscall.SIGTERM)
-	defer signal.Stop(sigint)
-
 	select {
 	case err := <-serveErr:
 		if !errors.Is(err, http.ErrServerClosed) {
 			return fmt.Errorf("HTTP server error: %w", err)
 		}
-	case <-sigint:
+	case <-ctx.Done():
 		s.shuttingDown.Store(true)
 		shutCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
