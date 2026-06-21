@@ -14,9 +14,9 @@ func TestShutdownGuard_BlocksWhenShuttingDown(t *testing.T) {
 	s.shuttingDown.Store(true)
 
 	called := false
-	next := func(r *http.Request) (*Response[string], error) {
+	next := func(r *http.Request) (*response[string], error) {
 		called = true
-		return &Response[string]{Code: http.StatusOK, Data: "ok"}, nil
+		return &response[string]{Code: http.StatusOK, Data: "ok"}, nil
 	}
 
 	guarded := shutdownGuard(s, next)
@@ -45,8 +45,8 @@ func TestShutdownGuard_BlocksWhenShuttingDown(t *testing.T) {
 func TestShutdownGuard_PassesThroughWhenRunning(t *testing.T) {
 	s := &Server{}
 
-	want := &Response[string]{Code: http.StatusOK, Data: "ok"}
-	next := func(r *http.Request) (*Response[string], error) {
+	want := &response[string]{Code: http.StatusOK, Data: "ok"}
+	next := func(r *http.Request) (*response[string], error) {
 		return want, nil
 	}
 
@@ -66,7 +66,7 @@ func TestShutdownGuard_PropagatesNextHandlerError(t *testing.T) {
 	s := &Server{}
 	wantErr := newHandlerError(http.StatusNotFound, "not_found", "missing")
 
-	next := func(r *http.Request) (*Response[string], error) {
+	next := func(r *http.Request) (*response[string], error) {
 		return nil, wantErr
 	}
 
@@ -80,7 +80,7 @@ func TestShutdownGuard_PropagatesNextHandlerError(t *testing.T) {
 }
 
 func TestJSONMiddleware_HandlerError(t *testing.T) {
-	next := func(r *http.Request) (*Response[string], error) {
+	next := func(r *http.Request) (*response[string], error) {
 		return nil, newHandlerError(http.StatusNotFound, "not_found", "user not found")
 	}
 
@@ -109,7 +109,7 @@ func TestJSONMiddleware_HandlerError(t *testing.T) {
 }
 
 func TestJSONMiddleware_GenericError(t *testing.T) {
-	next := func(r *http.Request) (*Response[string], error) {
+	next := func(r *http.Request) (*response[string], error) {
 		return nil, errors.New("boom")
 	}
 
@@ -131,8 +131,8 @@ func TestJSONMiddleware_Success(t *testing.T) {
 		Name string `json:"name"`
 	}
 
-	next := func(r *http.Request) (*Response[payload], error) {
-		return &Response[payload]{Code: http.StatusCreated, Data: payload{Name: "alice"}}, nil
+	next := func(r *http.Request) (*response[payload], error) {
+		return &response[payload]{Code: http.StatusCreated, Data: payload{Name: "alice"}}, nil
 	}
 
 	handler := jsonMiddleware(next)
@@ -147,7 +147,7 @@ func TestJSONMiddleware_Success(t *testing.T) {
 		t.Errorf("expected Content-Type application/json, got %q", ct)
 	}
 
-	var body Response[payload]
+	var body response[payload]
 	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
 		t.Fatalf("response body is not valid JSON: %v (body: %q)", err, rec.Body.String())
 	}
@@ -160,8 +160,8 @@ func TestJSONMiddleware_Success(t *testing.T) {
 }
 
 func TestJSONMiddleware_Success_EncodeFailure(t *testing.T) {
-	next := func(r *http.Request) (*Response[string], error) {
-		return &Response[string]{Code: http.StatusOK, Data: "ok"}, nil
+	next := func(r *http.Request) (*response[string], error) {
+		return &response[string]{Code: http.StatusOK, Data: "ok"}, nil
 	}
 
 	handler := jsonMiddleware(next)

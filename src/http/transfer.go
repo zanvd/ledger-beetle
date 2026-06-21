@@ -69,7 +69,7 @@ func toCreateTransferResponse(t transfer.Transfer) CreateTransferResponse {
 	}
 }
 
-func (h *transferHandler) Create(r *http.Request) (*Response[[]CreateTransferResponse], error) {
+func (h *transferHandler) Create(r *http.Request) (*response[[]CreateTransferResponse], error) {
 	logger := logging.LoggerFromContext(r.Context())
 
 	dec := json.NewDecoder(r.Body)
@@ -100,7 +100,7 @@ func (h *transferHandler) Create(r *http.Request) (*Response[[]CreateTransferRes
 		resp[i] = toCreateTransferResponse(transfers[i])
 	}
 
-	return &Response[[]CreateTransferResponse]{
+	return &response[[]CreateTransferResponse]{
 		Code: http.StatusCreated,
 		Data: resp,
 	}, nil
@@ -222,7 +222,7 @@ func toListTransferResponse(t transfer.Transfer) ListTransferResponse {
 	}
 }
 
-func (h *transferHandler) List(r *http.Request) (*Response[[]ListTransferResponse], error) {
+func (h *transferHandler) List(r *http.Request) (*response[[]ListTransferResponse], error) {
 	logger := logging.LoggerFromContext(r.Context())
 
 	rawId := strings.TrimSpace(r.URL.Query().Get("id"))
@@ -255,7 +255,7 @@ func (h *transferHandler) List(r *http.Request) (*Response[[]ListTransferRespons
 		resp = append(resp, toListTransferResponse(t))
 	}
 
-	return &Response[[]ListTransferResponse]{
+	return &response[[]ListTransferResponse]{
 		Code: http.StatusOK,
 		Data: resp,
 	}, nil

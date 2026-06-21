@@ -75,7 +75,7 @@ func (s *Server) Run(ctx context.Context) error {
 }
 
 func shutdownGuard[T any](s *Server, next jsonHandlerFunc[T]) jsonHandlerFunc[T] {
-	return func(r *http.Request) (*Response[T], error) {
+	return func(r *http.Request) (*response[T], error) {
 		if s.shuttingDown.Load() {
 			return nil, newHandlerError(http.StatusServiceUnavailable, "server_shut_down", "server is shutting down")
 		}
@@ -99,7 +99,7 @@ func reqLogger(l *slog.Logger, next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
-type jsonHandlerFunc[T any] func(r *http.Request) (*Response[T], error)
+type jsonHandlerFunc[T any] func(r *http.Request) (*response[T], error)
 
 func jsonMiddleware[T any](next jsonHandlerFunc[T]) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -138,7 +138,7 @@ func jsonMiddleware[T any](next jsonHandlerFunc[T]) http.HandlerFunc {
 	}
 }
 
-type Response[T any] struct {
+type response[T any] struct {
 	Code int `json:"code"`
 	Data T   `json:"data"`
 }

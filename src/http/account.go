@@ -61,7 +61,7 @@ func toCrateAccountResponse(acc account.Account) CreateAccountResponse {
 	}
 }
 
-func (h *accountHandler) Create(r *http.Request) (*Response[[]CreateAccountResponse], error) {
+func (h *accountHandler) Create(r *http.Request) (*response[[]CreateAccountResponse], error) {
 	logger := logging.LoggerFromContext(r.Context())
 
 	dec := json.NewDecoder(r.Body)
@@ -111,7 +111,7 @@ func (h *accountHandler) Create(r *http.Request) (*Response[[]CreateAccountRespo
 		resp[i] = toCrateAccountResponse(accounts[i])
 	}
 
-	return &Response[[]CreateAccountResponse]{
+	return &response[[]CreateAccountResponse]{
 		Code: http.StatusCreated,
 		Data: resp,
 	}, nil
@@ -149,7 +149,7 @@ func toListAccountResponse(acc account.Account) ListAccountResponse {
 	}
 }
 
-func (h *accountHandler) List(r *http.Request) (*Response[[]ListAccountResponse], error) {
+func (h *accountHandler) List(r *http.Request) (*response[[]ListAccountResponse], error) {
 	logger := logging.LoggerFromContext(r.Context())
 
 	rawId := strings.TrimSpace(r.URL.Query().Get("id"))
@@ -182,7 +182,7 @@ func (h *accountHandler) List(r *http.Request) (*Response[[]ListAccountResponse]
 		resp[i] = toListAccountResponse(accounts[i])
 	}
 
-	return &Response[[]ListAccountResponse]{
+	return &response[[]ListAccountResponse]{
 		Code: http.StatusOK,
 		Data: resp,
 	}, nil
