@@ -4,3 +4,5 @@ github.com/tigerbeetle/tigerbeetle-go v0.17.6 h1:cNEi56hecbt/6K4TQ+5QD1guYiEDSAT
 github.com/tigerbeetle/tigerbeetle-go v0.17.6/go.mod h1:d6G7n4OlD7GLHd62x0VlWPXeI/L0SoNNTfm/ee24GJI=
 github.com/tigerbeetle/tigerbeetle-go v0.17.7 h1:G9rwUSmIrdEsxabSmnjZnguXoFM5kYyzIGThpEdzjsw=
 github.com/tigerbeetle/tigerbeetle-go v0.17.7/go.mod h1:d6G7n4OlD7GLHd62x0VlWPXeI/L0SoNNTfm/ee24GJI=
+github.com/tigerbeetle/tigerbeetle-go v0.17.8 h1:dBfaReJtZBKivIy1KWUuONrjrQLmsHASryqVE2j9UAc=
+github.com/tigerbeetle/tigerbeetle-go v0.17.8/go.mod h1:d6G7n4OlD7GLHd62x0VlWPXeI/L0SoNNTfm/ee24GJI=
