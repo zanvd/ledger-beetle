@@ -3,6 +3,7 @@ package http
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"math/big"
 	"net/http"
 	"strings"
@@ -33,6 +34,59 @@ type CreateTransferRequest struct {
 	Ledger          *uint32 `json:"ledger,omitempty"`
 	Code            *uint16 `json:"code,omitempty"`
 	Timestamp       *uint64 `json:"timestamp,omitempty"`
+}
+
+func (r CreateTransferRequest) parse() (*transfer.Transfer, []validationErr) {
+	var vErr *validationErr
+	var vErrs []validationErr
+	var debAccID *big.Int
+	if r.DebitAccountID != nil {
+		debAccID, vErr = parseStrToBigInt(*r.DebitAccountID, "debit_account_id", "Debit account ID")
+		if vErr != nil {
+			vErrs = append(vErrs, *vErr)
+		}
+	}
+	var credAccID *big.Int
+	if r.CreditAccountID != nil {
+		credAccID, vErr = parseStrToBigInt(*r.CreditAccountID, "credit_account_id", "Credit account ID")
+		if vErr != nil {
+			vErrs = append(vErrs, *vErr)
+		}
+	}
+	var amount *big.Int
+	if r.Amount != nil {
+		amount, vErr = parseStrToBigInt(*r.Amount, "amount", "Amount")
+		if vErr != nil {
+			vErrs = append(vErrs, *vErr)
+		}
+	}
+	var pendingID *big.Int
+	if r.PendingID != nil {
+		pendingID, vErr = parseStrToBigInt(*r.PendingID, "pending_id", "Pending ID")
+		if vErr != nil {
+			vErrs = append(vErrs, *vErr)
+		}
+	}
+	var ud128 *big.Int
+	if r.UserData128 != nil {
+		ud128, vErr = parseStrToBigInt(*r.UserData128, "user_data_128", "User data 128")
+		if vErr != nil {
+			vErrs = append(vErrs, *vErr)
+		}
+	}
+	return &transfer.Transfer{
+		DebitAccountID:  debAccID,
+		CreditAccountID: credAccID,
+		Amount:          amount,
+		PendingID:       pendingID,
+		UserData128:     ud128,
+		UserData64:      derefOr(r.UserData64, uint64(0)),
+		UserData32:      derefOr(r.UserData32, uint32(0)),
+		Timeout:         derefOr(r.Timeout, uint32(0)),
+		Ledger:          derefOr(r.Ledger, uint32(0)),
+		Code:            derefOr(r.Code, uint16(0)),
+		Timestamp:       derefOr(r.Timestamp, uint64(0)),
+	}, vErrs
 }
 
 type CreateTransferResponse struct {
@@ -81,14 +135,20 @@ func (h *transferHandler) Create(r *http.Request) (*response[[]CreateTransferRes
 		return nil, newHandlerError(http.StatusBadRequest, "invalid_request", "invalid request")
 	}
 
+	var validErrs [][]validationErr
 	transfers := make([]transfer.Transfer, 0, len(req))
 	for i := range req {
-		t, err := parseCreateReqToTransfer(r.Context(), req[i])
-		if err != nil {
-			return nil, err
+		if t, vErrs := req[i].parse(); vErrs != nil {
+			logger.WarnContext(r.Context(), "error parsing transfer", "index", i, "error", vErrs)
+			validErrs = append(validErrs, vErrs)
+		} else {
+			transfers = append(transfers, *t)
 		}
-		transfers = append(transfers, *t)
 	}
+	if validErrs != nil {
+		return nil, newHandlerValidationError("validation_error", "failed to validate request", validErrs...)
+	}
+
 	transfers, err := h.transferService.Create(r.Context(), transfers)
 	if err != nil {
 		logger.ErrorContext(r.Context(), "error creating transfers", "error", err)
@@ -103,88 +163,6 @@ func (h *transferHandler) Create(r *http.Request) (*response[[]CreateTransferRes
 	return &response[[]CreateTransferResponse]{
 		Code: http.StatusCreated,
 		Data: resp,
-	}, nil
-}
-
-func parseCreateReqToTransfer(ctx context.Context, r CreateTransferRequest) (*transfer.Transfer, error) {
-	logger := logging.LoggerFromContext(ctx)
-
-	var debAccID *big.Int
-	if r.DebitAccountID != nil {
-		var ok bool
-		if debAccID, ok = new(big.Int).SetString(*r.DebitAccountID, 10); !ok {
-			logger.WarnContext(ctx, "invalid debit_account_id", "debit_account_id", r.DebitAccountID)
-			return nil, newHandlerError(http.StatusUnprocessableEntity, "invalid_debit_account_id", "invalid debit_account_id")
-		}
-	}
-	var credAccID *big.Int
-	if r.CreditAccountID != nil {
-		var ok bool
-		if credAccID, ok = new(big.Int).SetString(*r.CreditAccountID, 10); !ok {
-			logger.WarnContext(ctx, "invalid credit_account_id", "credit_account_id", r.CreditAccountID)
-			return nil, newHandlerError(http.StatusUnprocessableEntity, "invalid_credit_account_id", "invalid credit_account_id")
-		}
-	}
-	var amount *big.Int
-	if r.Amount != nil {
-		var ok bool
-		if amount, ok = new(big.Int).SetString(*r.Amount, 10); !ok {
-			logger.WarnContext(ctx, "invalid amount", "amount", r.Amount)
-			return nil, newHandlerError(http.StatusUnprocessableEntity, "invalid_amount", "invalid amount")
-		}
-	}
-	var pendingID *big.Int
-	if r.PendingID != nil {
-		var ok bool
-		if pendingID, ok = new(big.Int).SetString(*r.PendingID, 10); !ok {
-			logger.WarnContext(ctx, "invalid pending_id", "pending_id", r.PendingID)
-			return nil, newHandlerError(http.StatusUnprocessableEntity, "invalid_pending_id", "invalid pending_id")
-		}
-	}
-	var ud128 *big.Int
-	if r.UserData128 != nil {
-		var ok bool
-		if ud128, ok = new(big.Int).SetString(*r.UserData128, 10); !ok {
-			logger.WarnContext(ctx, "invalid user_data_128", "user_data_128", r.UserData128)
-			return nil, newHandlerError(http.StatusUnprocessableEntity, "invalid_user_data_128", "invalid user_data_128")
-		}
-	}
-	ud64 := uint64(0)
-	if r.UserData64 != nil {
-		ud64 = *r.UserData64
-	}
-	ud32 := uint32(0)
-	if r.UserData32 != nil {
-		ud32 = *r.UserData32
-	}
-	timeout := uint32(0)
-	if r.Timeout != nil {
-		timeout = *r.Timeout
-	}
-	ledger := uint32(0)
-	if r.Ledger != nil {
-		ledger = *r.Ledger
-	}
-	code := uint16(0)
-	if r.Code != nil {
-		code = *r.Code
-	}
-	timestamp := uint64(0)
-	if r.Timestamp != nil {
-		timestamp = *r.Timestamp
-	}
-	return &transfer.Transfer{
-		DebitAccountID:  debAccID,
-		CreditAccountID: credAccID,
-		Amount:          amount,
-		PendingID:       pendingID,
-		UserData128:     ud128,
-		UserData64:      ud64,
-		UserData32:      ud32,
-		Timeout:         timeout,
-		Ledger:          ledger,
-		Code:            code,
-		Timestamp:       timestamp,
 	}, nil
 }
 
@@ -234,7 +212,11 @@ func (h *transferHandler) List(r *http.Request) (*response[[]ListTransferRespons
 			id, ok := new(big.Int).SetString(idStr, 10)
 			if !ok {
 				logger.WarnContext(r.Context(), "invalid id", "id", idStr)
-				return nil, newHandlerError(http.StatusBadRequest, "invalid_id", "invalid id")
+				return nil, newHandlerError(
+					http.StatusBadRequest,
+					"invalid_id",
+					fmt.Sprintf("invalid id: %q", idStr),
+				)
 			}
 			ids = append(ids, id)
 		}

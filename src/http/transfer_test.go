@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"math/big"
 	"net/http"
@@ -109,86 +110,6 @@ func TestTransferHandler_Create(t *testing.T) {
 			expectedRes:  nil,
 		},
 		{
-			name: "handles a DebitAccountID conversion error",
-			body: func() io.Reader {
-				accID := "abc"
-				jb, _ := json.Marshal([]CreateTransferRequest{
-					{
-						DebitAccountID: &accID,
-					},
-				})
-				return bytes.NewBuffer(jb)
-			}(),
-			mockFn:       nil,
-			expectedCode: http.StatusUnprocessableEntity,
-			expectedKey:  "invalid_debit_account_id",
-			expectedRes:  nil,
-		},
-		{
-			name: "handles a CreditAccountID conversion error",
-			body: func() io.Reader {
-				accID := "abc"
-				jb, _ := json.Marshal([]CreateTransferRequest{
-					{
-						CreditAccountID: &accID,
-					},
-				})
-				return bytes.NewBuffer(jb)
-			}(),
-			mockFn:       nil,
-			expectedCode: http.StatusUnprocessableEntity,
-			expectedKey:  "invalid_credit_account_id",
-			expectedRes:  nil,
-		},
-		{
-			name: "handles an Amount conversion error",
-			body: func() io.Reader {
-				amount := "abc"
-				jb, _ := json.Marshal([]CreateTransferRequest{
-					{
-						Amount: &amount,
-					},
-				})
-				return bytes.NewBuffer(jb)
-			}(),
-			mockFn:       nil,
-			expectedCode: http.StatusUnprocessableEntity,
-			expectedKey:  "invalid_amount",
-			expectedRes:  nil,
-		},
-		{
-			name: "handles a PendingID conversion error",
-			body: func() io.Reader {
-				pendingID := "abc"
-				jb, _ := json.Marshal([]CreateTransferRequest{
-					{
-						PendingID: &pendingID,
-					},
-				})
-				return bytes.NewBuffer(jb)
-			}(),
-			mockFn:       nil,
-			expectedCode: http.StatusUnprocessableEntity,
-			expectedKey:  "invalid_pending_id",
-			expectedRes:  nil,
-		},
-		{
-			name: "handles a UserData128 conversion error",
-			body: func() io.Reader {
-				ud128 := "abc"
-				jb, _ := json.Marshal([]CreateTransferRequest{
-					{
-						UserData128: &ud128,
-					},
-				})
-				return bytes.NewBuffer(jb)
-			}(),
-			mockFn:       nil,
-			expectedCode: http.StatusUnprocessableEntity,
-			expectedKey:  "invalid_user_data_128",
-			expectedRes:  nil,
-		},
-		{
 			name: "handles a service error",
 			body: func() io.Reader {
 				jb, _ := json.Marshal([]CreateTransferRequest{})
@@ -225,10 +146,102 @@ func TestTransferHandler_Create(t *testing.T) {
 					t.Errorf("expected code %d, got %d", tt.expectedCode, he.code)
 				}
 				if he.key != tt.expectedKey {
-					t.Errorf("expected key %s, got %s", tt.expectedKey, he.key)
+					t.Errorf("expected key %q, got %q", tt.expectedKey, he.key)
+				}
+				if he.validationErrors != nil {
+					t.Errorf("expected nil validation errors, got %+v", he.validationErrors)
 				}
 			}
 		})
+	}
+}
+
+func TestTransferHandler_Create_Parsing(t *testing.T) {
+	type fieldCase struct {
+		field  string
+		mutate func(*CreateTransferRequest, *string)
+	}
+	fieldCases := []fieldCase{
+		{"debit_account_id", func(r *CreateTransferRequest, v *string) { r.DebitAccountID = v }},
+		{"credit_account_id", func(r *CreateTransferRequest, v *string) { r.CreditAccountID = v }},
+		{"amount", func(r *CreateTransferRequest, v *string) { r.Amount = v }},
+		{"pending_id", func(r *CreateTransferRequest, v *string) { r.PendingID = v }},
+		{"user_data_128", func(r *CreateTransferRequest, v *string) { r.UserData128 = v }},
+	}
+
+	str := "abc"
+	neg := "-1"
+	bit129 := new(big.Int).Lsh(big.NewInt(1), 128).String()
+	type valueCase struct {
+		errType string
+		value   *string
+	}
+	valueCases := []valueCase{
+		{"invalid", &str},
+		{"negative", &neg},
+		{"out_of_bounds", &bit129},
+	}
+
+	type expectedValidationErr struct {
+		field string
+		key   string
+	}
+
+	for _, fc := range fieldCases {
+		for _, vc := range valueCases {
+			t.Run(fmt.Sprintf("handles %s %s", vc.errType, fc.field), func(t *testing.T) {
+				expectedValidErr := expectedValidationErr{
+					field: fc.field,
+					key:   fmt.Sprintf("%s_%s", vc.errType, fc.field),
+				}
+
+				h := newTransferHandler(mockTransferService{})
+
+				txReq := CreateTransferRequest{}
+				fc.mutate(&txReq, vc.value)
+				jb, _ := json.Marshal([]CreateTransferRequest{txReq})
+				body := bytes.NewBuffer(jb)
+
+				r := httptest.NewRequest(http.MethodPost, "/transfer", body)
+				r.Header.Set("Content-Type", "application/json")
+
+				res, err := h.Create(r)
+
+				if res != nil {
+					t.Errorf("expected nil response, got %+v", res)
+				}
+
+				var he *handlerError
+				if !errors.As(err, &he) {
+					t.Fatalf("error is not a handlerError: %v", err)
+				}
+				if he.code != http.StatusUnprocessableEntity {
+					t.Errorf("expected code %d, got %d", http.StatusUnprocessableEntity, he.code)
+				}
+				if he.key != "validation_error" {
+					t.Errorf("expected key %q, got %q", "validation_error", he.key)
+				}
+				if he.validationErrors == nil {
+					t.Error("expected validation errors, got nil")
+				}
+				var found bool
+				for _, vErrs := range he.validationErrors {
+					for _, vErr := range vErrs {
+						if vErr.Field == expectedValidErr.field && vErr.Key == expectedValidErr.key {
+							found = true
+							break
+						}
+					}
+				}
+				if !found {
+					t.Errorf(
+						"expected validation error %+v not found in errors %+v",
+						expectedValidErr,
+						he.validationErrors,
+					)
+				}
+			})
+		}
 	}
 }
 

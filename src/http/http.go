@@ -112,8 +112,9 @@ func jsonMiddleware[T any](next jsonHandlerFunc[T]) http.HandlerFunc {
 				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(he.code)
 				encErr := json.NewEncoder(w).Encode(errorBody{
-					Key: he.key,
-					Msg: he.msg,
+					Key:              he.key,
+					Msg:              he.msg,
+					ValidationErrors: he.validationErrors,
 				})
 				if encErr == nil {
 					logger.WarnContext(r.Context(), "handled error response", "code", he.code, "key", he.key)
@@ -144,9 +145,10 @@ type response[T any] struct {
 }
 
 type handlerError struct {
-	code int
-	key  string
-	msg  string
+	code             int
+	key              string
+	msg              string
+	validationErrors [][]validationErr
 }
 
 func newHandlerError(code int, key string, msg string) *handlerError {
@@ -157,12 +159,27 @@ func newHandlerError(code int, key string, msg string) *handlerError {
 	}
 }
 
+func newHandlerValidationError(key string, msg string, vErrs ...[]validationErr) *handlerError {
+	return &handlerError{
+		code:             http.StatusUnprocessableEntity,
+		key:              key,
+		msg:              msg,
+		validationErrors: vErrs,
+	}
+}
+
 func (e handlerError) Error() string {
 	return fmt.Sprintf("%s: %s", e.key, e.msg)
 }
 
 type errorBody struct {
-	Key string `json:"key"`
-	Msg string `json:"message"`
-	// TODO: Add validation object
+	Key              string            `json:"key"`
+	Msg              string            `json:"message"`
+	ValidationErrors [][]validationErr `json:"validation_errors"`
+}
+
+type validationErr struct {
+	Field string `json:"field"`
+	Key   string `json:"key"`
+	Msg   string `json:"message"`
 }

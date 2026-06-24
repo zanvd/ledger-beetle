@@ -53,14 +53,20 @@ func TestToCreateAccountResponse(t *testing.T) {
 }
 
 func TestAccountHandler_Create(t *testing.T) {
+	type expectedValidationErr struct {
+		field string
+		key   string
+	}
+
 	accounts := []account.Account{baseAccount(1), baseAccount(2)}
 	tests := []struct {
-		name         string
-		body         io.Reader
-		mockFn       func() ([]account.Account, error)
-		expectedCode int
-		expectedKey  string
-		expectedRes  []CreateAccountResponse
+		name             string
+		body             io.Reader
+		mockFn           func() ([]account.Account, error)
+		expectedCode     int
+		expectedKey      string
+		expectedValidErr *expectedValidationErr
+		expectedRes      []CreateAccountResponse
 	}{
 		{
 			name: "successfully creates accounts",
@@ -98,17 +104,33 @@ func TestAccountHandler_Create(t *testing.T) {
 			},
 		},
 		{
-			name:         "handles an unknown data field error",
-			body:         strings.NewReader("[{\"code\": 1, \"ledger\": 1, \"unknown\": 1}]"),
-			mockFn:       nil,
-			expectedCode: http.StatusBadRequest,
-			expectedKey:  "invalid_request",
-			expectedRes:  nil,
+			name:             "handles an unknown data field error",
+			body:             strings.NewReader("[{\"code\": 1, \"ledger\": 1, \"unknown\": 1}]"),
+			mockFn:           nil,
+			expectedCode:     http.StatusBadRequest,
+			expectedKey:      "invalid_request",
+			expectedValidErr: nil,
+			expectedRes:      nil,
 		},
 		{
 			name: "handles a UserData128 conversion error",
 			body: func() io.Reader {
 				ud128 := "abc"
+				jb, _ := json.Marshal([]CreateAccountReq{
+					{UserData128: &ud128, Ledger: 1, Code: 10},
+				})
+				return bytes.NewBuffer(jb)
+			}(),
+			mockFn:           nil,
+			expectedCode:     http.StatusUnprocessableEntity,
+			expectedKey:      "validation_error",
+			expectedValidErr: &expectedValidationErr{field: "user_data_128", key: "invalid_user_data_128"},
+			expectedRes:      nil,
+		},
+		{
+			name: "handles a negative UserData128",
+			body: func() io.Reader {
+				ud128 := "-1"
 				jb, _ := json.Marshal([]CreateAccountReq{
 					{
 						UserData128: &ud128,
@@ -118,10 +140,30 @@ func TestAccountHandler_Create(t *testing.T) {
 				})
 				return bytes.NewBuffer(jb)
 			}(),
-			mockFn:       nil,
-			expectedCode: http.StatusUnprocessableEntity,
-			expectedKey:  "invalid_user_data_128",
-			expectedRes:  nil,
+			mockFn:           nil,
+			expectedCode:     http.StatusUnprocessableEntity,
+			expectedKey:      "validation_error",
+			expectedValidErr: &expectedValidationErr{field: "user_data_128", key: "negative_user_data_128"},
+			expectedRes:      nil,
+		},
+		{
+			name: "handles a UserData128 exceeding 128 bits",
+			body: func() io.Reader {
+				ud128 := new(big.Int).Lsh(big.NewInt(1), 128).String()
+				jb, _ := json.Marshal([]CreateAccountReq{
+					{
+						UserData128: &ud128,
+						Ledger:      1,
+						Code:        10,
+					},
+				})
+				return bytes.NewBuffer(jb)
+			}(),
+			mockFn:           nil,
+			expectedCode:     http.StatusUnprocessableEntity,
+			expectedKey:      "validation_error",
+			expectedValidErr: &expectedValidationErr{field: "user_data_128", key: "out_of_bounds_user_data_128"},
+			expectedRes:      nil,
 		},
 		{
 			name: "handles a service error",
@@ -137,9 +179,10 @@ func TestAccountHandler_Create(t *testing.T) {
 			mockFn: func() ([]account.Account, error) {
 				return nil, errors.New("service error")
 			},
-			expectedCode: http.StatusInternalServerError,
-			expectedKey:  "server_error",
-			expectedRes:  nil,
+			expectedCode:     http.StatusInternalServerError,
+			expectedKey:      "server_error",
+			expectedValidErr: nil,
+			expectedRes:      nil,
 		},
 	}
 	for _, tt := range tests {
@@ -156,7 +199,7 @@ func TestAccountHandler_Create(t *testing.T) {
 					t.Errorf("expected code %d, got %d", tt.expectedCode, res.Code)
 				}
 				if diff := cmp.Diff(tt.expectedRes, res.Data); diff != "" {
-					t.Errorf("mismatch (-want +got):\n%s", diff)
+					t.Errorf("response mismatch (-want +got):\n%s", diff)
 				}
 			} else {
 				var he *handlerError
@@ -167,7 +210,27 @@ func TestAccountHandler_Create(t *testing.T) {
 					t.Errorf("expected code %d, got %d", tt.expectedCode, he.code)
 				}
 				if he.key != tt.expectedKey {
-					t.Errorf("expected key %s, got %s", tt.expectedKey, he.key)
+					t.Errorf("expected key %q, got %q", tt.expectedKey, he.key)
+				}
+				if tt.expectedValidErr != nil {
+					var found bool
+					for _, vErrs := range he.validationErrors {
+						for _, vErr := range vErrs {
+							if vErr.Field == tt.expectedValidErr.field && vErr.Key == tt.expectedValidErr.key {
+								found = true
+								break
+							}
+						}
+					}
+					if !found {
+						t.Errorf(
+							"expected validation error %+v not found in errors %+v",
+							tt.expectedValidErr,
+							he.validationErrors,
+						)
+					}
+				} else if he.validationErrors != nil {
+					t.Errorf("expected no validation errors, got %+v", he.validationErrors)
 				}
 			}
 		})

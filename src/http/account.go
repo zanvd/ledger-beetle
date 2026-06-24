@@ -3,6 +3,7 @@ package http
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"math/big"
 	"net/http"
 	"strings"
@@ -27,6 +28,26 @@ type CreateAccountReq struct {
 	UserData32  *uint32 `json:"user_data_32,omitempty"`
 	Ledger      uint32  `json:"ledger"`
 	Code        uint16  `json:"code"`
+}
+
+func (r CreateAccountReq) parse() (*account.Account, []validationErr) {
+	var vErr *validationErr
+	var vErrs []validationErr
+	var ud128 *big.Int
+	if r.UserData128 != nil {
+		ud128, vErr = parseStrToBigInt(*r.UserData128, "user_data_128", "User data 128")
+		if vErr != nil {
+			vErrs = append(vErrs, *vErr)
+		}
+	}
+
+	return &account.Account{
+		UserData128: ud128,
+		UserData64:  derefOr(r.UserData64, uint64(0)),
+		UserData32:  derefOr(r.UserData32, uint32(0)),
+		Ledger:      r.Ledger,
+		Code:        r.Code,
+	}, vErrs
 }
 
 type CreateAccountResponse struct {
@@ -73,31 +94,18 @@ func (h *accountHandler) Create(r *http.Request) (*response[[]CreateAccountRespo
 		return nil, newHandlerError(http.StatusBadRequest, "invalid_request", "invalid request")
 	}
 
+	var validErrs [][]validationErr
 	accounts := make([]account.Account, 0, len(req))
 	for i := range req {
-		var ud128 *big.Int
-		if req[i].UserData128 != nil {
-			var ok bool
-			if ud128, ok = new(big.Int).SetString(*req[i].UserData128, 10); !ok {
-				logger.WarnContext(r.Context(), "invalid user_data_128", "user_data_128", req[i].UserData128)
-				return nil, newHandlerError(http.StatusUnprocessableEntity, "invalid_user_data_128", "invalid user_data_128")
-			}
+		if a, vErrs := req[i].parse(); vErrs != nil {
+			logger.WarnContext(r.Context(), "error parsing account", "index", i, "error", vErrs)
+			validErrs = append(validErrs, vErrs)
+		} else {
+			accounts = append(accounts, *a)
 		}
-		ud64 := uint64(0)
-		if req[i].UserData64 != nil {
-			ud64 = *req[i].UserData64
-		}
-		ud32 := uint32(0)
-		if req[i].UserData32 != nil {
-			ud32 = *req[i].UserData32
-		}
-		accounts = append(accounts, account.Account{
-			UserData128: ud128,
-			UserData64:  ud64,
-			UserData32:  ud32,
-			Ledger:      req[i].Ledger,
-			Code:        req[i].Code,
-		})
+	}
+	if validErrs != nil {
+		return nil, newHandlerValidationError("validation_error", "failed to validate request", validErrs...)
 	}
 
 	accounts, err := h.accountService.Create(r.Context(), accounts)
@@ -161,7 +169,11 @@ func (h *accountHandler) List(r *http.Request) (*response[[]ListAccountResponse]
 			id, ok := new(big.Int).SetString(idStr, 10)
 			if !ok {
 				logger.WarnContext(r.Context(), "invalid id", "id", idStr)
-				return nil, newHandlerError(http.StatusBadRequest, "invalid_id", "invalid id")
+				return nil, newHandlerError(
+					http.StatusBadRequest,
+					"invalid_id",
+					fmt.Sprintf("invalid id: %q", idStr),
+				)
 			}
 			ids = append(ids, id)
 		}
