@@ -11,8 +11,8 @@ import (
 	"ledger-beetle/logging"
 )
 
-var LedgerError = errors.New("ledger error")
-var ResultError = errors.New("result error")
+var ledgerError = errors.New("ledger error")
+var resultError = errors.New("result error")
 
 type account struct {
 	ID             *big.Int
@@ -103,7 +103,7 @@ func (r Repository) create(ctx context.Context, accounts []account) ([]account, 
 
 	results, err := r.ledger.CreateAccounts(ledgerAccounts)
 	if err != nil {
-		return nil, fmt.Errorf("error creating accounts: %w: %v", LedgerError, err)
+		return nil, fmt.Errorf("error creating accounts: %w: %v", ledgerError, err)
 	}
 	hasErr := false
 	for i := range results {
@@ -113,7 +113,7 @@ func (r Repository) create(ctx context.Context, accounts []account) ([]account, 
 		}
 	}
 	if hasErr {
-		return nil, fmt.Errorf("%w: creating accounts", ResultError)
+		return nil, fmt.Errorf("%w: creating accounts", resultError)
 	}
 
 	return accounts, nil
@@ -130,7 +130,7 @@ func (r Repository) list(ctx context.Context, ids []*big.Int) ([]account, error)
 	accounts, err := r.ledger.LookupAccounts(ledgerIDs)
 	if err != nil {
 		logger.ErrorContext(ctx, "error listing accounts", "ids", ids, "error", err)
-		return nil, fmt.Errorf("error listing accounts: %w: %v", LedgerError, err)
+		return nil, fmt.Errorf("error listing accounts: %w: %v", ledgerError, err)
 	}
 
 	res := make([]account, 0, len(accounts))
