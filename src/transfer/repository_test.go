@@ -65,7 +65,7 @@ func TestRepository_create(t *testing.T) {
 				return nil, errors.New("ledger error")
 			},
 			expectedTxCount: 0,
-			expectedErr:     LedgerError,
+			expectedErr:     ledgerError,
 		},
 		{
 			name: "a ledger error is handled",
@@ -77,7 +77,7 @@ func TestRepository_create(t *testing.T) {
 				}, nil
 			},
 			expectedTxCount: 0,
-			expectedErr:     ResultError,
+			expectedErr:     resultError,
 		},
 	}
 	for _, tt := range tests {
@@ -125,7 +125,7 @@ func TestRepository_list(t *testing.T) {
 				return nil, errors.New("ledger error")
 			},
 			expectedRes: nil,
-			expectedErr: LedgerError,
+			expectedErr: ledgerError,
 		},
 	}
 	for _, tt := range tests {
