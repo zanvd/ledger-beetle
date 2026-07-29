@@ -82,12 +82,6 @@ func (r CreateAccountReq) parse() (*account.Account, []validationErr) {
 	}, vErrs
 }
 
-type CreateFailure struct {
-	Index   int    `json:"index"`
-	Key     string `json:"key"`
-	Message string `json:"message"`
-}
-
 type CreateAccountResponse struct {
 	Created []Account       `json:"created"`
 	Failed  []CreateFailure `json:"failed"`

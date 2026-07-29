@@ -139,6 +139,12 @@ func jsonMiddleware[T any](next jsonHandlerFunc[T]) http.HandlerFunc {
 	}
 }
 
+type CreateFailure struct {
+	Index   int    `json:"index"`
+	Key     string `json:"key"`
+	Message string `json:"message"`
+}
+
 type response[T any] struct {
 	Code int `json:"code"`
 	Data T   `json:"data"`
