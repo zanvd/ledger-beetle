@@ -12,7 +12,6 @@ import (
 )
 
 var ledgerError = errors.New("ledger error")
-var resultError = errors.New("result error")
 
 type transfer struct {
 	ID              *big.Int
@@ -84,7 +83,102 @@ func NewRepository(l ledger) *Repository {
 	return &Repository{ledger: l}
 }
 
-func (r Repository) create(ctx context.Context, transfers []transfer) ([]transfer, error) {
+type repoCreateFailure struct {
+	index int
+	key   string
+	msg   string
+}
+
+var createTransferErrors = map[beetle.CreateTransferStatus]struct {
+	key string
+	msg string
+}{
+	beetle.TransferLinkedEventFailed:                               {"transfer_linked_event_failed", "a linked event in the same batch failed"},
+	beetle.TransferLinkedEventChainOpen:                            {"transfer_linked_event_chain_open", "the transfer is part of an incomplete linked event chain"},
+	beetle.TransferImportedEventExpected:                           {"transfer_imported_event_expected", "an imported event was expected but not provided"},
+	beetle.TransferImportedEventNotExpected:                        {"transfer_imported_event_not_expected", "an imported event was provided but not expected"},
+	beetle.TransferTimestampMustBeZero:                             {"transfer_timestamp_must_be_zero", "the transfer timestamp must be zero"},
+	beetle.TransferImportedEventTimestampOutOfRange:                {"transfer_imported_event_timestamp_out_of_range", "the imported event timestamp is out of range"},
+	beetle.TransferImportedEventTimestampMustNotAdvance:            {"transfer_imported_event_timestamp_must_not_advance", "the imported event timestamp must not advance"},
+	beetle.TransferReservedFlag:                                    {"transfer_reserved_flag", "the transfer has a reserved flag set"},
+	beetle.TransferIDMustNotBeZero:                                 {"transfer_id_must_not_be_zero", "the transfer id must not be zero"},
+	beetle.TransferIDMustNotBeIntMax:                               {"transfer_id_must_not_be_int_max", "the transfer id must not be the maximum integer value"},
+	beetle.TransferExistsWithDifferentFlags:                        {"transfer_exists", "a transfer already exists with the same id but different flags"},
+	beetle.TransferExistsWithDifferentPendingID:                    {"transfer_exists", "a transfer already exists with the same id but a different pending_id"},
+	beetle.TransferExistsWithDifferentTimeout:                      {"transfer_exists", "a transfer already exists with the same id but a different timeout"},
+	beetle.TransferExistsWithDifferentDebitAccountID:               {"transfer_exists", "a transfer already exists with the same id but a different debit_account_id"},
+	beetle.TransferExistsWithDifferentCreditAccountID:              {"transfer_exists", "a transfer already exists with the same id but a different credit_account_id"},
+	beetle.TransferExistsWithDifferentAmount:                       {"transfer_exists", "a transfer already exists with the same id but a different amount"},
+	beetle.TransferExistsWithDifferentUserData128:                  {"transfer_exists", "a transfer already exists with the same id but different user_data_128"},
+	beetle.TransferExistsWithDifferentUserData64:                   {"transfer_exists", "a transfer already exists with the same id but different user_data_64"},
+	beetle.TransferExistsWithDifferentUserData32:                   {"transfer_exists", "a transfer already exists with the same id but different user_data_32"},
+	beetle.TransferExistsWithDifferentLedger:                       {"transfer_exists", "a transfer already exists with the same id but a different ledger"},
+	beetle.TransferExistsWithDifferentCode:                         {"transfer_exists", "a transfer already exists with the same id but a different code"},
+	beetle.TransferExists:                                          {"transfer_exists", "a transfer already exists with this id"},
+	beetle.TransferIDAlreadyFailed:                                 {"transfer_id_already_failed", "a transfer with this id already failed to be created"},
+	beetle.TransferFlagsAreMutuallyExclusive:                       {"transfer_flags_are_mutually_exclusive", "the provided transfer flags are mutually exclusive"},
+	beetle.TransferDebitAccountIDMustNotBeZero:                     {"transfer_debit_account_id_must_not_be_zero", "the debit account id must not be zero"},
+	beetle.TransferDebitAccountIDMustNotBeIntMax:                   {"transfer_debit_account_id_must_not_be_int_max", "the debit account id must not be the maximum integer value"},
+	beetle.TransferCreditAccountIDMustNotBeZero:                    {"transfer_credit_account_id_must_not_be_zero", "the credit account id must not be zero"},
+	beetle.TransferCreditAccountIDMustNotBeIntMax:                  {"transfer_credit_account_id_must_not_be_int_max", "the credit account id must not be the maximum integer value"},
+	beetle.TransferAccountsMustBeDifferent:                         {"transfer_accounts_must_be_different", "the debit and credit accounts must be different"},
+	beetle.TransferPendingIDMustBeZero:                             {"transfer_pending_id_must_be_zero", "pending_id must be zero for this transfer"},
+	beetle.TransferPendingIDMustNotBeZero:                          {"transfer_pending_id_must_not_be_zero", "pending_id must not be zero for this transfer"},
+	beetle.TransferPendingIDMustNotBeIntMax:                        {"transfer_pending_id_must_not_be_int_max", "pending_id must not be the maximum integer value"},
+	beetle.TransferPendingIDMustBeDifferent:                        {"transfer_pending_id_must_be_different", "pending_id must be different from the transfer id"},
+	beetle.TransferTimeoutReservedForPendingTransfer:               {"transfer_timeout_reserved_for_pending_transfer", "timeout is reserved for pending transfers"},
+	beetle.TransferClosingTransferMustBePending:                    {"transfer_closing_transfer_must_be_pending", "a closing transfer must be pending"},
+	beetle.TransferLedgerMustNotBeZero:                             {"transfer_ledger_must_not_be_zero", "the transfer ledger must not be zero"},
+	beetle.TransferCodeMustNotBeZero:                               {"transfer_code_must_not_be_zero", "the transfer code must not be zero"},
+	beetle.TransferDebitAccountNotFound:                            {"transfer_debit_account_not_found", "the debit account was not found"},
+	beetle.TransferCreditAccountNotFound:                           {"transfer_credit_account_not_found", "the credit account was not found"},
+	beetle.TransferAccountsMustHaveTheSameLedger:                   {"transfer_accounts_must_have_the_same_ledger", "the debit and credit accounts must have the same ledger"},
+	beetle.TransferTransferMustHaveTheSameLedgerAsAccounts:         {"transfer_must_have_the_same_ledger_as_accounts", "the transfer must have the same ledger as its accounts"},
+	beetle.TransferPendingTransferNotFound:                         {"transfer_pending_transfer_not_found", "the pending transfer was not found"},
+	beetle.TransferPendingTransferNotPending:                       {"transfer_pending_transfer_not_pending", "the referenced transfer is not pending"},
+	beetle.TransferPendingTransferHasDifferentDebitAccountID:       {"transfer_pending_transfer_has_different_debit_account_id", "the pending transfer has a different debit_account_id"},
+	beetle.TransferPendingTransferHasDifferentCreditAccountID:      {"transfer_pending_transfer_has_different_credit_account_id", "the pending transfer has a different credit_account_id"},
+	beetle.TransferPendingTransferHasDifferentLedger:               {"transfer_pending_transfer_has_different_ledger", "the pending transfer has a different ledger"},
+	beetle.TransferPendingTransferHasDifferentCode:                 {"transfer_pending_transfer_has_different_code", "the pending transfer has a different code"},
+	beetle.TransferExceedsPendingTransferAmount:                    {"transfer_exceeds_pending_transfer_amount", "the transfer amount exceeds the pending transfer amount"},
+	beetle.TransferPendingTransferHasDifferentAmount:               {"transfer_pending_transfer_has_different_amount", "the voiding transfer's amount must be zero or exactly match the pending transfer's amount"},
+	beetle.TransferPendingTransferAlreadyPosted:                    {"transfer_pending_transfer_already_posted", "the pending transfer was already posted"},
+	beetle.TransferPendingTransferAlreadyVoided:                    {"transfer_pending_transfer_already_voided", "the pending transfer was already voided"},
+	beetle.TransferPendingTransferExpired:                          {"transfer_pending_transfer_expired", "the pending transfer has expired"},
+	beetle.TransferImportedEventTimestampMustNotRegress:            {"transfer_imported_event_timestamp_must_not_regress", "the imported event timestamp must not regress"},
+	beetle.TransferImportedEventTimestampMustPostdateDebitAccount:  {"transfer_imported_event_timestamp_must_postdate_debit_account", "the imported event timestamp must postdate the debit account"},
+	beetle.TransferImportedEventTimestampMustPostdateCreditAccount: {"transfer_imported_event_timestamp_must_postdate_credit_account", "the imported event timestamp must postdate the credit account"},
+	beetle.TransferImportedEventTimeoutMustBeZero:                  {"transfer_imported_event_timeout_must_be_zero", "timeout must be zero for imported events"},
+	beetle.TransferDebitAccountAlreadyClosed:                       {"transfer_debit_account_already_closed", "the debit account is already closed"},
+	beetle.TransferCreditAccountAlreadyClosed:                      {"transfer_credit_account_already_closed", "the credit account is already closed"},
+	beetle.TransferOverflowsDebitsPending:                          {"transfer_overflows_debits_pending", "the transfer overflows the debit account's pending debits"},
+	beetle.TransferOverflowsCreditsPending:                         {"transfer_overflows_credits_pending", "the transfer overflows the credit account's pending credits"},
+	beetle.TransferOverflowsDebitsPosted:                           {"transfer_overflows_debits_posted", "the transfer overflows the debit account's posted debits"},
+	beetle.TransferOverflowsCreditsPosted:                          {"transfer_overflows_credits_posted", "the transfer overflows the credit account's posted credits"},
+	beetle.TransferOverflowsDebits:                                 {"transfer_overflows_debits", "the transfer overflows the debit account's debits"},
+	beetle.TransferOverflowsCredits:                                {"transfer_overflows_credits", "the transfer overflows the credit account's credits"},
+	beetle.TransferOverflowsTimeout:                                {"transfer_overflows_timeout", "the transfer overflows the maximum timeout"},
+	beetle.TransferExceedsCredits:                                  {"transfer_exceeds_credits", "the transfer exceeds the debit account's credits"},
+	beetle.TransferExceedsDebits:                                   {"transfer_exceeds_debits", "the transfer exceeds the credit account's debits"},
+}
+
+func mapCreateTransferError(ix int, s beetle.CreateTransferStatus) repoCreateFailure {
+	if e, ok := createTransferErrors[s]; ok {
+		return repoCreateFailure{index: ix, key: e.key, msg: e.msg}
+	}
+	return repoCreateFailure{
+		index: ix,
+		key:   "transfer_creation_failed",
+		msg:   fmt.Sprintf("transfer creation failed with an unknown status: %s", s),
+	}
+}
+
+type repoCreateResult struct {
+	created []transfer
+	failed  []repoCreateFailure
+}
+
+func (r Repository) create(ctx context.Context, transfers []transfer) (repoCreateResult, error) {
 	logger := logging.LoggerFromContext(ctx)
 
 	ledgerTransfers := make([]beetle.Transfer, len(transfers))
@@ -93,23 +187,33 @@ func (r Repository) create(ctx context.Context, transfers []transfer) ([]transfe
 		ledgerTransfers[i] = transfers[i].toLedger()
 	}
 
-	results, err := r.ledger.CreateTransfers(ledgerTransfers)
+	ledgerRes, err := r.ledger.CreateTransfers(ledgerTransfers)
 	if err != nil {
-		logger.ErrorContext(ctx, "error creating transfers", "error", err)
-		return nil, fmt.Errorf("error creating transfers: %w: %v", ledgerError, err)
+		return repoCreateResult{}, fmt.Errorf("error creating transfers: %v", err)
 	}
-	hasErr := false
-	for i := range results {
-		if results[i].Status != beetle.TransferCreated {
-			hasErr = true
-			logger.WarnContext(ctx, "error creating transfer", "id", transfers[i].ID.String(), "result", results[i].Status.String())
+	res := repoCreateResult{
+		created: make([]transfer, 0),
+		failed:  make([]repoCreateFailure, 0),
+	}
+	for i := range ledgerRes {
+		if ledgerRes[i].Status == beetle.TransferCreated {
+			t := transfers[i]
+			t.Timestamp = ledgerRes[i].Timestamp
+			res.created = append(res.created, t)
+		} else {
+			e := mapCreateTransferError(i, ledgerRes[i].Status)
+			res.failed = append(res.failed, e)
+			logger.WarnContext(
+				ctx,
+				"error creating transfer",
+				"id", transfers[i].ID,
+				"resultError", e,
+				"originalStatus", ledgerRes[i].Status.String(),
+			)
 		}
 	}
-	if hasErr {
-		return nil, fmt.Errorf("%w: creating transfers", resultError)
-	}
 
-	return transfers, nil
+	return res, nil
 }
 
 func (r Repository) list(ctx context.Context, ids []*big.Int) ([]transfer, error) {

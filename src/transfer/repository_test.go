@@ -34,15 +34,17 @@ func sampleTransfers() []transfer {
 
 func TestRepository_create(t *testing.T) {
 	ctx := context.Background()
+	ledgerErr := errors.New("ledger error")
 
 	tests := []struct {
-		name            string
-		mockFn          func() ([]beetle.CreateTransferResult, error)
-		expectedTxCount int
-		expectedErr     error
+		name              string
+		mockFn            func() ([]beetle.CreateTransferResult, error)
+		expectedTxCount   int
+		expectedResErrKey string
+		expectErr         bool
 	}{
 		{
-			name: "a nil is returned",
+			name: "transfers are created",
 			mockFn: func() ([]beetle.CreateTransferResult, error) {
 				return []beetle.CreateTransferResult{
 					{
@@ -57,27 +59,34 @@ func TestRepository_create(t *testing.T) {
 				}, nil
 			},
 			expectedTxCount: 3,
-			expectedErr:     nil,
+			expectErr:       false,
 		},
 		{
 			name: "a ledger error is handled",
 			mockFn: func() ([]beetle.CreateTransferResult, error) {
-				return nil, errors.New("ledger error")
+				return nil, ledgerErr
 			},
 			expectedTxCount: 0,
-			expectedErr:     ledgerError,
+			expectErr:       true,
 		},
 		{
-			name: "a ledger error is handled",
+			name: "a result error is handled",
 			mockFn: func() ([]beetle.CreateTransferResult, error) {
 				return []beetle.CreateTransferResult{
 					{
+						Status: beetle.TransferCreated,
+					},
+					{
 						Status: beetle.TransferExists,
+					},
+					{
+						Status: beetle.TransferCreated,
 					},
 				}, nil
 			},
-			expectedTxCount: 0,
-			expectedErr:     resultError,
+			expectedTxCount:   2,
+			expectedResErrKey: "transfer_exists",
+			expectErr:         false,
 		},
 	}
 	for _, tt := range tests {
@@ -85,12 +94,21 @@ func TestRepository_create(t *testing.T) {
 			l := &mockLedger{createTransfersMock: tt.mockFn}
 			r := NewRepository(l)
 
-			got, gotErr := r.create(ctx, sampleTransfers())
-			if tt.expectedTxCount != len(got) {
-				t.Errorf("expected %d transfers, got %d", tt.expectedTxCount, len(got))
+			res, gotErr := r.create(ctx, sampleTransfers())
+			if tt.expectedTxCount != len(res.created) {
+				t.Errorf("expected %d transfers, got %d", tt.expectedTxCount, len(res.created))
 			}
-			if !errors.Is(gotErr, tt.expectedErr) {
-				t.Errorf("expected error %v, got %v", tt.expectedErr, gotErr)
+			if tt.expectedResErrKey != "" {
+				if len(res.failed) == 0 {
+					t.Errorf("expected result failure, got none")
+				} else if res.failed[0].key != tt.expectedResErrKey {
+					t.Errorf("expected result failure key %q, got %q", tt.expectedResErrKey, res.failed[0].key)
+				}
+			}
+			if tt.expectErr && gotErr == nil {
+				t.Errorf("expected error, got none")
+			} else if !tt.expectErr && gotErr != nil {
+				t.Errorf("expected no error, got %v", gotErr)
 			}
 		})
 	}

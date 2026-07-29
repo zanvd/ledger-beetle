@@ -12,6 +12,40 @@ import (
 	"ledger-beetle/transfer"
 )
 
+type Transfer struct {
+	ID              string `json:"id"`
+	DebitAccountID  string `json:"debit_account_id"`
+	CreditAccountID string `json:"credit_account_id"`
+	Amount          string `json:"amount"`
+	PendingID       string `json:"pending_id"`
+	UserData128     string `json:"user_data_128"`
+	UserData64      uint64 `json:"user_data_64"`
+	UserData32      uint32 `json:"user_data_32"`
+	Timeout         uint32 `json:"timeout"`
+	Ledger          uint32 `json:"ledger"`
+	Code            uint16 `json:"code"`
+	Flags           uint16 `json:"flags"`
+	Timestamp       uint64 `json:"timestamp"`
+}
+
+func newTransferFromService(t transfer.Transfer) Transfer {
+	return Transfer{
+		ID:              t.ID.String(),
+		DebitAccountID:  t.DebitAccountID.String(),
+		CreditAccountID: t.CreditAccountID.String(),
+		Amount:          t.Amount.String(),
+		PendingID:       t.PendingID.String(),
+		UserData128:     t.UserData128.String(),
+		UserData64:      t.UserData64,
+		UserData32:      t.UserData32,
+		Timeout:         t.Timeout,
+		Ledger:          t.Ledger,
+		Code:            t.Code,
+		Flags:           t.Flags,
+		Timestamp:       t.Timestamp,
+	}
+}
+
 type transferHandler struct {
 	transferService transferService
 }
@@ -90,40 +124,11 @@ func (r CreateTransferRequest) parse() (*transfer.Transfer, []validationErr) {
 }
 
 type CreateTransferResponse struct {
-	ID              string `json:"id"`
-	DebitAccountID  string `json:"debit_account_id"`
-	CreditAccountID string `json:"credit_account_id"`
-	Amount          string `json:"amount"`
-	PendingID       string `json:"pending_id"`
-	UserData128     string `json:"user_data_128"`
-	UserData64      uint64 `json:"user_data_64"`
-	UserData32      uint32 `json:"user_data_32"`
-	Timeout         uint32 `json:"timeout"`
-	Ledger          uint32 `json:"ledger"`
-	Code            uint16 `json:"code"`
-	Flags           uint16 `json:"flags"`
-	Timestamp       uint64 `json:"timestamp"`
+	Created []Transfer      `json:"created"`
+	Failed  []CreateFailure `json:"failed"`
 }
 
-func toCreateTransferResponse(t transfer.Transfer) CreateTransferResponse {
-	return CreateTransferResponse{
-		ID:              t.ID.String(),
-		DebitAccountID:  t.DebitAccountID.String(),
-		CreditAccountID: t.CreditAccountID.String(),
-		Amount:          t.Amount.String(),
-		PendingID:       t.PendingID.String(),
-		UserData128:     t.UserData128.String(),
-		UserData64:      t.UserData64,
-		UserData32:      t.UserData32,
-		Timeout:         t.Timeout,
-		Ledger:          t.Ledger,
-		Code:            t.Code,
-		Flags:           t.Flags,
-		Timestamp:       t.Timestamp,
-	}
-}
-
-func (h *transferHandler) Create(r *http.Request) (*response[[]CreateTransferResponse], error) {
+func (h *transferHandler) Create(r *http.Request) (*response[CreateTransferResponse], error) {
 	logger := logging.LoggerFromContext(r.Context())
 
 	dec := json.NewDecoder(r.Body)
@@ -149,18 +154,28 @@ func (h *transferHandler) Create(r *http.Request) (*response[[]CreateTransferRes
 		return nil, newHandlerValidationError("validation_error", "failed to validate request", validErrs...)
 	}
 
-	transfers, err := h.transferService.Create(r.Context(), transfers)
+	res, err := h.transferService.Create(r.Context(), transfers)
 	if err != nil {
 		logger.ErrorContext(r.Context(), "error creating transfers", "error", err)
 		return nil, newHandlerError(http.StatusInternalServerError, "server_error", "error creating transfers")
 	}
 
-	resp := make([]CreateTransferResponse, len(transfers))
-	for i := range transfers {
-		resp[i] = toCreateTransferResponse(transfers[i])
+	resp := CreateTransferResponse{
+		Created: make([]Transfer, 0, len(res.Created)),
+		Failed:  make([]CreateFailure, 0, len(res.Failed)),
+	}
+	for i := range res.Created {
+		resp.Created = append(resp.Created, newTransferFromService(res.Created[i]))
+	}
+	for i := range res.Failed {
+		resp.Failed = append(resp.Failed, CreateFailure{
+			Index:   res.Failed[i].Index,
+			Key:     res.Failed[i].Key,
+			Message: res.Failed[i].Msg,
+		})
 	}
 
-	return &response[[]CreateTransferResponse]{
+	return &response[CreateTransferResponse]{
 		Code: http.StatusCreated,
 		Data: resp,
 	}, nil
@@ -244,6 +259,6 @@ func (h *transferHandler) List(r *http.Request) (*response[[]ListTransferRespons
 }
 
 type transferService interface {
-	Create(context.Context, []transfer.Transfer) ([]transfer.Transfer, error)
+	Create(context.Context, []transfer.Transfer) (transfer.CreateResult, error)
 	List(context.Context, []*big.Int) ([]transfer.Transfer, error)
 }

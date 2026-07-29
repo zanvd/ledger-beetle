@@ -68,7 +68,18 @@ func (t Transfer) toRepo() transfer {
 	}
 }
 
-func (s Service) Create(ctx context.Context, transfers []Transfer) ([]Transfer, error) {
+type CreateResult struct {
+	Created []Transfer
+	Failed  []CreateFailure
+}
+
+type CreateFailure struct {
+	Index int
+	Key   string
+	Msg   string
+}
+
+func (s Service) Create(ctx context.Context, transfers []Transfer) (CreateResult, error) {
 	logger := logging.LoggerFromContext(ctx)
 
 	ts := make([]transfer, 0, len(transfers))
@@ -76,15 +87,25 @@ func (s Service) Create(ctx context.Context, transfers []Transfer) ([]Transfer, 
 		ts = append(ts, transfers[i].toRepo())
 	}
 
-	repoTransfers, err := s.repo.create(ctx, ts)
+	repoRes, err := s.repo.create(ctx, ts)
 	if err != nil {
 		logger.ErrorContext(ctx, "error creating transfers", "error", err)
-		return nil, fmt.Errorf("error creating transfers: %w", err)
+		return CreateResult{}, fmt.Errorf("error creating transfers: %w", err)
 	}
 
-	res := make([]Transfer, len(repoTransfers))
-	for i := range repoTransfers {
-		res[i] = newTransferFromRepo(repoTransfers[i])
+	res := CreateResult{
+		Created: make([]Transfer, 0, len(repoRes.created)),
+		Failed:  make([]CreateFailure, 0, len(repoRes.failed)),
+	}
+	for i := range repoRes.created {
+		res.Created = append(res.Created, newTransferFromRepo(repoRes.created[i]))
+	}
+	for i := range repoRes.failed {
+		res.Failed = append(res.Failed, CreateFailure{
+			Index: repoRes.failed[i].index,
+			Key:   repoRes.failed[i].key,
+			Msg:   repoRes.failed[i].msg,
+		})
 	}
 
 	return res, nil
@@ -108,6 +129,6 @@ func (s Service) List(ctx context.Context, ids []*big.Int) ([]Transfer, error) {
 }
 
 type repo interface {
-	create(context.Context, []transfer) ([]transfer, error)
+	create(context.Context, []transfer) (repoCreateResult, error)
 	list(context.Context, []*big.Int) ([]transfer, error)
 }
