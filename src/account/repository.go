@@ -12,7 +12,6 @@ import (
 )
 
 var ledgerError = errors.New("ledger error")
-var resultError = errors.New("result error")
 
 type account struct {
 	ID             *big.Int
@@ -92,7 +91,61 @@ func NewRepository(l ledger) *Repository {
 	return &Repository{ledger: l}
 }
 
-func (r Repository) create(ctx context.Context, accounts []account) ([]account, error) {
+type repoCreateFailure struct {
+	index int
+	key   string
+	msg   string
+}
+
+var createAccountErrors = map[beetle.CreateAccountStatus]struct {
+	key string
+	msg string
+}{
+	beetle.AccountLinkedEventFailed:                    {"account_linked_event_failed", "a linked event in the same batch failed"},
+	beetle.AccountLinkedEventChainOpen:                 {"account_linked_event_chain_open", "the account is part of an incomplete linked event chain"},
+	beetle.AccountImportedEventExpected:                {"account_imported_event_expected", "an imported event was expected but not provided"},
+	beetle.AccountImportedEventNotExpected:             {"account_imported_event_not_expected", "an imported event was provided but not expected"},
+	beetle.AccountTimestampMustBeZero:                  {"account_timestamp_must_be_zero", "the account timestamp must be zero"},
+	beetle.AccountImportedEventTimestampOutOfRange:     {"account_imported_event_timestamp_out_of_range", "the imported event timestamp is out of range"},
+	beetle.AccountImportedEventTimestampMustNotAdvance: {"account_imported_event_timestamp_must_not_advance", "the imported event timestamp must not advance"},
+	beetle.AccountReservedField:                        {"account_reserved_field", "the account has a non-zero value in a reserved field"},
+	beetle.AccountReservedFlag:                         {"account_reserved_flag", "the account has a reserved flag set"},
+	beetle.AccountIDMustNotBeZero:                      {"account_id_must_not_be_zero", "the account id must not be zero"},
+	beetle.AccountIDMustNotBeIntMax:                    {"account_id_must_not_be_int_max", "the account id must not be the maximum integer value"},
+	beetle.AccountExistsWithDifferentFlags:             {"account_exists", "an account already exists with the same id but different flags"},
+	beetle.AccountExistsWithDifferentUserData128:       {"account_exists", "an account already exists with the same id but different user_data_128"},
+	beetle.AccountExistsWithDifferentUserData64:        {"account_exists", "an account already exists with the same id but different user_data_64"},
+	beetle.AccountExistsWithDifferentUserData32:        {"account_exists", "an account already exists with the same id but different user_data_32"},
+	beetle.AccountExistsWithDifferentLedger:            {"account_exists", "an account already exists with the same id but a different ledger"},
+	beetle.AccountExistsWithDifferentCode:              {"account_exists", "an account already exists with the same id but a different code"},
+	beetle.AccountExists:                               {"account_exists", "an account already exists with this id"},
+	beetle.AccountFlagsAreMutuallyExclusive:            {"account_flags_are_mutually_exclusive", "the provided account flags are mutually exclusive"},
+	beetle.AccountDebitsPendingMustBeZero:              {"account_invalid_field", "debits_pending must be zero on creation"},
+	beetle.AccountDebitsPostedMustBeZero:               {"account_invalid_field", "debits_posted must be zero on creation"},
+	beetle.AccountCreditsPendingMustBeZero:             {"account_invalid_field", "credits_pending must be zero on creation"},
+	beetle.AccountCreditsPostedMustBeZero:              {"account_invalid_field", "credits_posted must be zero on creation"},
+	beetle.AccountLedgerMustNotBeZero:                  {"account_ledger_must_not_be_zero", "the account ledger must not be zero"},
+	beetle.AccountCodeMustNotBeZero:                    {"account_code_must_not_be_zero", "the account code must not be zero"},
+	beetle.AccountImportedEventTimestampMustNotRegress: {"account_imported_event_timestamp_must_not_regress", "the imported event timestamp must not regress"},
+}
+
+func mapCreateAccountError(ix int, s beetle.CreateAccountStatus) repoCreateFailure {
+	if e, ok := createAccountErrors[s]; ok {
+		return repoCreateFailure{index: ix, key: e.key, msg: e.msg}
+	}
+	return repoCreateFailure{
+		index: ix,
+		key:   "account_creation_failed",
+		msg:   fmt.Sprintf("account creation failed with an unknown status: %s", s),
+	}
+}
+
+type repoCreateResult struct {
+	created []account
+	failed  []repoCreateFailure
+}
+
+func (r Repository) create(ctx context.Context, accounts []account) (repoCreateResult, error) {
 	logger := logging.LoggerFromContext(ctx)
 
 	ledgerAccounts := make([]beetle.Account, 0, len(accounts))
@@ -101,22 +154,33 @@ func (r Repository) create(ctx context.Context, accounts []account) ([]account, 
 		ledgerAccounts = append(ledgerAccounts, accounts[i].toLedger())
 	}
 
-	results, err := r.ledger.CreateAccounts(ledgerAccounts)
+	ledgerRes, err := r.ledger.CreateAccounts(ledgerAccounts)
 	if err != nil {
-		return nil, fmt.Errorf("error creating accounts: %w: %v", ledgerError, err)
+		return repoCreateResult{}, fmt.Errorf("error creating accounts: %v", err)
 	}
-	hasErr := false
-	for i := range results {
-		if results[i].Status != beetle.AccountCreated {
-			hasErr = true
-			logger.WarnContext(ctx, "error creating account", "id", accounts[i].ID, "result", results[i].Status.String())
+	res := repoCreateResult{
+		created: make([]account, 0),
+		failed:  make([]repoCreateFailure, 0),
+	}
+	for i := range ledgerRes {
+		if ledgerRes[i].Status == beetle.AccountCreated {
+			a := accounts[i]
+			a.Timestamp = ledgerRes[i].Timestamp
+			res.created = append(res.created, a)
+		} else {
+			e := mapCreateAccountError(i, ledgerRes[i].Status)
+			res.failed = append(res.failed, e)
+			logger.WarnContext(
+				ctx,
+				"error creating account",
+				"id", accounts[i].ID,
+				"resultError", e,
+				"originalStatus", ledgerRes[i].Status.String(),
+			)
 		}
 	}
-	if hasErr {
-		return nil, fmt.Errorf("%w: creating accounts", resultError)
-	}
 
-	return accounts, nil
+	return res, nil
 }
 
 func (r Repository) list(ctx context.Context, ids []*big.Int) ([]account, error) {

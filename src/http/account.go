@@ -12,6 +12,38 @@ import (
 	"ledger-beetle/logging"
 )
 
+type Account struct {
+	ID             string `json:"id"`
+	DebitsPending  string `json:"debits_pending"`
+	DebitsPosted   string `json:"debits_posted"`
+	CreditsPending string `json:"credits_pending"`
+	CreditsPosted  string `json:"credits_posted"`
+	UserData128    string `json:"user_data_128"`
+	UserData64     uint64 `json:"user_data_64"`
+	UserData32     uint32 `json:"user_data_32"`
+	Reserved       uint32 `json:"reserved"`
+	Ledger         uint32 `json:"ledger"`
+	Code           uint16 `json:"code"`
+	Flags          uint16 `json:"flags"`
+}
+
+func newAccountFromService(a account.Account) Account {
+	return Account{
+		ID:             a.ID.String(),
+		DebitsPending:  a.DebitsPending.String(),
+		DebitsPosted:   a.DebitsPosted.String(),
+		CreditsPending: a.CreditsPending.String(),
+		CreditsPosted:  a.CreditsPosted.String(),
+		UserData128:    a.UserData128.String(),
+		UserData64:     a.UserData64,
+		UserData32:     a.UserData32,
+		Reserved:       a.Reserved,
+		Ledger:         a.Ledger,
+		Code:           a.Code,
+		Flags:          a.Flags,
+	}
+}
+
 type accountHandler struct {
 	accountService accountService
 }
@@ -50,39 +82,18 @@ func (r CreateAccountReq) parse() (*account.Account, []validationErr) {
 	}, vErrs
 }
 
+type CreateFailure struct {
+	Index   int    `json:"index"`
+	Key     string `json:"key"`
+	Message string `json:"message"`
+}
+
 type CreateAccountResponse struct {
-	ID             string `json:"id"`
-	DebitsPending  string `json:"debits_pending"`
-	DebitsPosted   string `json:"debits_posted"`
-	CreditsPending string `json:"credits_pending"`
-	CreditsPosted  string `json:"credits_posted"`
-	UserData128    string `json:"user_data_128"`
-	UserData64     uint64 `json:"user_data_64"`
-	UserData32     uint32 `json:"user_data_32"`
-	Reserved       uint32 `json:"reserved"`
-	Ledger         uint32 `json:"ledger"`
-	Code           uint16 `json:"code"`
-	Flags          uint16 `json:"flags"`
+	Created []Account       `json:"created"`
+	Failed  []CreateFailure `json:"failed"`
 }
 
-func toCrateAccountResponse(acc account.Account) CreateAccountResponse {
-	return CreateAccountResponse{
-		ID:             acc.ID.String(),
-		DebitsPending:  acc.DebitsPending.String(),
-		DebitsPosted:   acc.DebitsPosted.String(),
-		CreditsPending: acc.CreditsPending.String(),
-		CreditsPosted:  acc.CreditsPosted.String(),
-		UserData128:    acc.UserData128.String(),
-		UserData64:     acc.UserData64,
-		UserData32:     acc.UserData32,
-		Reserved:       acc.Reserved,
-		Ledger:         acc.Ledger,
-		Code:           acc.Code,
-		Flags:          acc.Flags,
-	}
-}
-
-func (h *accountHandler) Create(r *http.Request) (*response[[]CreateAccountResponse], error) {
+func (h *accountHandler) Create(r *http.Request) (*response[CreateAccountResponse], error) {
 	logger := logging.LoggerFromContext(r.Context())
 
 	dec := json.NewDecoder(r.Body)
@@ -108,18 +119,28 @@ func (h *accountHandler) Create(r *http.Request) (*response[[]CreateAccountRespo
 		return nil, newHandlerValidationError("validation_error", "failed to validate request", validErrs...)
 	}
 
-	accounts, err := h.accountService.Create(r.Context(), accounts)
+	res, err := h.accountService.Create(r.Context(), accounts)
 	if err != nil {
 		logger.ErrorContext(r.Context(), "error creating accounts", "error", err)
 		return nil, newHandlerError(http.StatusInternalServerError, "server_error", "error creating accounts")
 	}
 
-	resp := make([]CreateAccountResponse, len(accounts))
-	for i := range accounts {
-		resp[i] = toCrateAccountResponse(accounts[i])
+	resp := CreateAccountResponse{
+		Created: make([]Account, 0, len(res.Created)),
+		Failed:  make([]CreateFailure, 0, len(res.Failed)),
+	}
+	for i := range res.Created {
+		resp.Created = append(resp.Created, newAccountFromService(res.Created[i]))
+	}
+	for i := range res.Failed {
+		resp.Failed = append(resp.Failed, CreateFailure{
+			Index:   res.Failed[i].Index,
+			Key:     res.Failed[i].Key,
+			Message: res.Failed[i].Msg,
+		})
 	}
 
-	return &response[[]CreateAccountResponse]{
+	return &response[CreateAccountResponse]{
 		Code: http.StatusCreated,
 		Data: resp,
 	}, nil
@@ -201,6 +222,6 @@ func (h *accountHandler) List(r *http.Request) (*response[[]ListAccountResponse]
 }
 
 type accountService interface {
-	Create(context.Context, []account.Account) ([]account.Account, error)
+	Create(context.Context, []account.Account) (account.CreateResult, error)
 	List(context.Context, []*big.Int) ([]account.Account, error)
 }

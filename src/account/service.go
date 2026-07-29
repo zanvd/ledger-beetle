@@ -65,7 +65,18 @@ func (a Account) toRepo() account {
 	}
 }
 
-func (s Service) Create(ctx context.Context, accounts []Account) ([]Account, error) {
+type CreateResult struct {
+	Created []Account
+	Failed  []CreateFailure
+}
+
+type CreateFailure struct {
+	Index int
+	Key   string
+	Msg   string
+}
+
+func (s Service) Create(ctx context.Context, accounts []Account) (CreateResult, error) {
 	logger := logging.LoggerFromContext(ctx)
 
 	repoAccounts := make([]account, 0, len(accounts))
@@ -73,15 +84,25 @@ func (s Service) Create(ctx context.Context, accounts []Account) ([]Account, err
 		repoAccounts = append(repoAccounts, accounts[i].toRepo())
 	}
 
-	repoAccounts, err := s.repo.create(ctx, repoAccounts)
+	repoRes, err := s.repo.create(ctx, repoAccounts)
 	if err != nil {
 		logger.ErrorContext(ctx, "error creating accounts", "error", err)
-		return nil, fmt.Errorf("error creating accounts: %w", err)
+		return CreateResult{}, fmt.Errorf("error creating accounts: %w", err)
 	}
 
-	res := make([]Account, 0, len(repoAccounts))
-	for i := range repoAccounts {
-		res = append(res, newAccountFromRepo(repoAccounts[i]))
+	res := CreateResult{
+		Created: make([]Account, 0, len(repoRes.created)),
+		Failed:  make([]CreateFailure, 0, len(repoRes.failed)),
+	}
+	for i := range repoRes.created {
+		res.Created = append(res.Created, newAccountFromRepo(repoRes.created[i]))
+	}
+	for i := range repoRes.failed {
+		res.Failed = append(res.Failed, CreateFailure{
+			Index: repoRes.failed[i].index,
+			Key:   repoRes.failed[i].key,
+			Msg:   repoRes.failed[i].msg,
+		})
 	}
 
 	return res, nil
@@ -105,6 +126,6 @@ func (s Service) List(ctx context.Context, ids []*big.Int) ([]Account, error) {
 }
 
 type repo interface {
-	create(context.Context, []account) ([]account, error)
+	create(context.Context, []account) (repoCreateResult, error)
 	list(context.Context, []*big.Int) ([]account, error)
 }

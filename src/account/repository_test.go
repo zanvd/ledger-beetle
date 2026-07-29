@@ -12,12 +12,14 @@ import (
 func TestRepository_create(t *testing.T) {
 	ctx := context.Background()
 	accounts := []account{{Ledger: 1, Code: 1}, {Ledger: 1, Code: 2}, {Ledger: 2, Code: 1}}
+	ledgerErr := errors.New("ledger error")
 
 	tests := []struct {
-		name             string
-		mockFn           func() ([]beetle.CreateAccountResult, error)
-		expectedAccCount int
-		expectedErr      error
+		name              string
+		mockFn            func() ([]beetle.CreateAccountResult, error)
+		expectedAccCount  int
+		expectedResErrKey string
+		expectErr         bool
 	}{
 		{
 			name: "accounts are created",
@@ -35,27 +37,31 @@ func TestRepository_create(t *testing.T) {
 				}, nil
 			},
 			expectedAccCount: 3,
-			expectedErr:      nil,
+			expectErr:        false,
 		},
 		{
 			name: "a ledger error is handled",
 			mockFn: func() ([]beetle.CreateAccountResult, error) {
-				return nil, errors.New("ledger error")
+				return nil, ledgerErr
 			},
 			expectedAccCount: 0,
-			expectedErr:      ledgerError,
+			expectErr:        true,
 		},
 		{
 			name: "a result error is handled",
 			mockFn: func() ([]beetle.CreateAccountResult, error) {
 				return []beetle.CreateAccountResult{
 					{
-						Status: beetle.AccountExists,
+						Status: beetle.AccountCreated,
+					},
+					{
+						Status: beetle.AccountCodeMustNotBeZero,
 					},
 				}, nil
 			},
-			expectedAccCount: 0,
-			expectedErr:      resultError,
+			expectedAccCount:  1,
+			expectedResErrKey: "account_code_must_not_be_zero",
+			expectErr:         false,
 		},
 	}
 	for _, tt := range tests {
@@ -63,12 +69,21 @@ func TestRepository_create(t *testing.T) {
 			l := &mockLedger{createAccountsMock: tt.mockFn}
 			r := NewRepository(l)
 
-			got, gotErr := r.create(ctx, accounts)
-			if tt.expectedAccCount != len(got) {
-				t.Errorf("expected %d accounts, got %d", tt.expectedAccCount, len(got))
+			res, gotErr := r.create(ctx, accounts)
+			if len(res.created) != tt.expectedAccCount {
+				t.Errorf("expected %d accounts, got %d", tt.expectedAccCount, len(res.created))
 			}
-			if !errors.Is(gotErr, tt.expectedErr) {
-				t.Errorf("expected error %v, got %v", tt.expectedErr, gotErr)
+			if tt.expectedResErrKey != "" {
+				if len(res.failed) == 0 {
+					t.Errorf("expected result failure, got none")
+				} else if res.failed[0].key != tt.expectedResErrKey {
+					t.Errorf("expected result failure key %q, got %q", tt.expectedResErrKey, res.failed[0].key)
+				}
+			}
+			if tt.expectErr && gotErr == nil {
+				t.Errorf("expected error, got none")
+			} else if !tt.expectErr && gotErr != nil {
+				t.Errorf("expected no error, got %v", gotErr)
 			}
 		})
 	}

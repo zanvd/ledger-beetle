@@ -17,56 +17,21 @@ import (
 	"ledger-beetle/account"
 )
 
-func TestToCreateAccountResponse(t *testing.T) {
-	acc := account.Account{
-		ID:             big.NewInt(1),
-		DebitsPending:  big.NewInt(0),
-		DebitsPosted:   big.NewInt(100),
-		CreditsPending: big.NewInt(0),
-		CreditsPosted:  big.NewInt(200),
-		UserData128:    big.NewInt(0),
-		UserData64:     42,
-		UserData32:     10,
-		Reserved:       0,
-		Ledger:         1,
-		Code:           10,
-		Flags:          0,
-	}
-	got := toCrateAccountResponse(acc)
-	want := CreateAccountResponse{
-		ID:             "1",
-		DebitsPending:  "0",
-		DebitsPosted:   "100",
-		CreditsPending: "0",
-		CreditsPosted:  "200",
-		UserData128:    "0",
-		UserData64:     uint64(42),
-		UserData32:     uint32(10),
-		Reserved:       0,
-		Ledger:         1,
-		Code:           10,
-		Flags:          0,
-	}
-	if diff := cmp.Diff(want, got); diff != "" {
-		t.Errorf("mismatch (-want +got):\n%s", diff)
-	}
-}
-
 func TestAccountHandler_Create(t *testing.T) {
 	type expectedValidationErr struct {
 		field string
 		key   string
 	}
 
-	accounts := []account.Account{baseAccount(1), baseAccount(2)}
+	accounts := []account.Account{baseAccount(1), baseAccount(2), baseAccount(3)}
 	tests := []struct {
 		name             string
 		body             io.Reader
-		mockFn           func() ([]account.Account, error)
+		mockFn           func() (account.CreateResult, error)
 		expectedCode     int
 		expectedKey      string
 		expectedValidErr *expectedValidationErr
-		expectedRes      []CreateAccountResponse
+		expectedRes      *CreateAccountResponse
 	}{
 		{
 			name: "successfully creates accounts",
@@ -77,6 +42,9 @@ func TestAccountHandler_Create(t *testing.T) {
 
 				accounts[1].Ledger = 2
 				accounts[1].Code = 20
+
+				accounts[2].Ledger = 3
+				accounts[2].Code = 30
 
 				jb, _ := json.Marshal([]CreateAccountReq{
 					{
@@ -93,14 +61,44 @@ func TestAccountHandler_Create(t *testing.T) {
 						Ledger:      accounts[1].Ledger,
 						Code:        accounts[1].Code,
 					},
+					{
+						UserData128: &ud128,
+						UserData64:  &ud64,
+						UserData32:  &ud32,
+						Ledger:      accounts[2].Ledger,
+						Code:        accounts[2].Code,
+					},
 				})
 				return bytes.NewBuffer(jb)
 			}(),
-			mockFn:       func() ([]account.Account, error) { return accounts, nil },
+			mockFn: func() (account.CreateResult, error) {
+				return account.CreateResult{
+					Created: []account.Account{
+						accounts[0],
+						accounts[1],
+					},
+					Failed: []account.CreateFailure{
+						{
+							Index: 2,
+							Key:   "account_exists",
+							Msg:   "an account already exists with this id",
+						},
+					},
+				}, nil
+			},
 			expectedCode: http.StatusCreated,
-			expectedRes: []CreateAccountResponse{
-				toCrateAccountResponse(accounts[0]),
-				toCrateAccountResponse(accounts[1]),
+			expectedRes: &CreateAccountResponse{
+				Created: []Account{
+					newAccountFromService(accounts[0]),
+					newAccountFromService(accounts[1]),
+				},
+				Failed: []CreateFailure{
+					{
+						Index:   2,
+						Key:     "account_exists",
+						Message: "an account already exists with this id",
+					},
+				},
 			},
 		},
 		{
@@ -176,8 +174,8 @@ func TestAccountHandler_Create(t *testing.T) {
 				})
 				return bytes.NewBuffer(jb)
 			}(),
-			mockFn: func() ([]account.Account, error) {
-				return nil, errors.New("service error")
+			mockFn: func() (account.CreateResult, error) {
+				return account.CreateResult{}, errors.New("service error")
 			},
 			expectedCode:     http.StatusInternalServerError,
 			expectedKey:      "server_error",
@@ -198,7 +196,7 @@ func TestAccountHandler_Create(t *testing.T) {
 				if res.Code != tt.expectedCode {
 					t.Errorf("expected code %d, got %d", tt.expectedCode, res.Code)
 				}
-				if diff := cmp.Diff(tt.expectedRes, res.Data); diff != "" {
+				if diff := cmp.Diff(*tt.expectedRes, res.Data); diff != "" {
 					t.Errorf("response mismatch (-want +got):\n%s", diff)
 				}
 			} else {
@@ -389,11 +387,11 @@ var baseAccount = func(id int64) account.Account {
 }
 
 type mockAccountService struct {
-	createMock func() ([]account.Account, error)
+	createMock func() (account.CreateResult, error)
 	listMock   func([]*big.Int) ([]account.Account, error)
 }
 
-func (s mockAccountService) Create(_ context.Context, _ []account.Account) ([]account.Account, error) {
+func (s mockAccountService) Create(_ context.Context, _ []account.Account) (account.CreateResult, error) {
 	return s.createMock()
 }
 
