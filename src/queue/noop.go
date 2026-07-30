@@ -2,6 +2,6 @@ package queue
 
 import "context"
 
-type NoOpQueue struct{}
+type NoOp struct{}
 
-func (q NoOpQueue) Publish(context.Context, string, []byte) error { return nil }
+func (q NoOp) Publish(context.Context, string, []byte) error { return nil }

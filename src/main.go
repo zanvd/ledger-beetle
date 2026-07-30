@@ -49,9 +49,9 @@ func run() error {
 	logger.DebugContext(ctx, "TigerBeetle client created")
 
 	accRepo := account.NewRepository(tbClient)
-	accService := account.NewService(queue.NoOpQueue{}, accRepo)
+	accService := account.NewService(queue.NoOp{}, accRepo)
 	txRepo := transfer.NewRepository(tbClient)
-	txService := transfer.NewService(txRepo)
+	txService := transfer.NewService(queue.NoOp{}, txRepo)
 
 	logger.DebugContext(ctx, "creating an HTTP server")
 	if err := lbHttp.NewServer(logger, accService, txService).Run(ctx); err != nil {
