@@ -3,10 +3,14 @@ package event
 import (
 	"context"
 	"errors"
+	"io"
+	"log/slog"
 	"testing"
 
 	"github.com/twmb/franz-go/pkg/kgo"
 )
+
+var kafkaTestLogger = slog.New(slog.NewTextHandler(io.Discard, nil))
 
 type mockKafkaClient struct {
 	produceSyncMock func(ctx context.Context, rs ...*kgo.Record) kgo.ProduceResults
@@ -38,7 +42,7 @@ func TestKafka_Publish(t *testing.T) {
 				return res
 			},
 		}
-		k := &Kafka{client: c}
+		k := &Kafka{client: c, logger: kafkaTestLogger}
 
 		if err := k.Publish(ctx, "account.create", []byte(`{"id":1}`)); err != nil {
 			t.Fatalf("got %v error, want nil error", err)
@@ -59,7 +63,7 @@ func TestKafka_Publish(t *testing.T) {
 				return kgo.ProduceResults{{Record: rs[0], Err: errors.New("kafka error")}}
 			},
 		}
-		k := &Kafka{client: c}
+		k := &Kafka{client: c, logger: kafkaTestLogger}
 
 		if err := k.Publish(ctx, "account.create", []byte(`{}`)); err == nil {
 			t.Error("got nil error, want an error")
@@ -74,7 +78,7 @@ func TestKafka_Close(t *testing.T) {
 			closed = true
 		},
 	}
-	k := &Kafka{client: c}
+	k := &Kafka{client: c, logger: kafkaTestLogger}
 
 	k.Close()
 

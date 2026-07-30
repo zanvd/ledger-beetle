@@ -110,14 +110,14 @@ func newEventPublisher(ctx context.Context, logger *slog.Logger, cfg config.Even
 	switch cfg.Driver {
 	case "kafka":
 		logger.DebugContext(ctx, "creating Kafka publisher", "brokers", cfg.Kafka.Brokers)
-		k, err := event.NewKafka(ctx, cfg.Kafka.Brokers)
+		k, err := event.NewKafka(ctx, logger, cfg.Kafka.Brokers)
 		if err != nil {
 			return nil, nil, fmt.Errorf("error creating Kafka publisher: %w", err)
 		}
 		return k, func() error { k.Close(); return nil }, nil
 	case "rabbitmq":
 		logger.DebugContext(ctx, "creating RabbitMQ publisher", "URL", cfg.RabbitMQ.URL)
-		r, err := event.NewRabbitMQ(ctx, cfg.RabbitMQ.URL)
+		r, err := event.NewRabbitMQ(ctx, logger, cfg.RabbitMQ.URL)
 		if err != nil {
 			return nil, nil, fmt.Errorf("error creating RabbitMQ publisher: %w", err)
 		}

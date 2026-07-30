@@ -3,10 +3,14 @@ package event
 import (
 	"context"
 	"errors"
+	"io"
+	"log/slog"
 	"testing"
 
 	amqp "github.com/rabbitmq/amqp091-go"
 )
+
+var rabbitmqTestLogger = slog.New(slog.NewTextHandler(io.Discard, nil))
 
 type mockRMQChannel struct {
 	queueDeclareMock func(name string) (amqp.Queue, error)
@@ -62,7 +66,7 @@ func TestRabbitMQ_Publish(t *testing.T) {
 				return nil
 			},
 		}
-		r := &RabbitMQ{channel: ch}
+		r := &RabbitMQ{channel: ch, logger: rabbitmqTestLogger}
 
 		if err := r.Publish(ctx, "account.create", []byte(`{"id":1}`)); err != nil {
 			t.Fatalf("got %v error, want nil error", err)
@@ -90,7 +94,7 @@ func TestRabbitMQ_Publish(t *testing.T) {
 				return nil
 			},
 		}
-		r := &RabbitMQ{channel: ch}
+		r := &RabbitMQ{channel: ch, logger: rabbitmqTestLogger}
 
 		if err := r.Publish(ctx, "account.create", []byte(`{}`)); err == nil {
 			t.Error("got nil error, want an error")
@@ -102,7 +106,7 @@ func TestRabbitMQ_Publish(t *testing.T) {
 				return errors.New("publish error")
 			},
 		}
-		r := &RabbitMQ{channel: ch}
+		r := &RabbitMQ{channel: ch, logger: rabbitmqTestLogger}
 
 		if err := r.Publish(ctx, "account.create", []byte(`{}`)); err == nil {
 			t.Error("got nil error, want an error")
@@ -125,6 +129,7 @@ func TestRabbitMQ_Close(t *testing.T) {
 				return nil
 			},
 		},
+		logger: rabbitmqTestLogger,
 	}
 
 	if err := r.Close(); err != nil {
