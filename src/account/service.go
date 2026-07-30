@@ -2,18 +2,22 @@ package account
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
-	"math/big"
-
 	"ledger-beetle/logging"
+	"math/big"
 )
 
 type Service struct {
-	repo repo
+	publisher publisher
+	repo      repo
 }
 
-func NewService(r repo) *Service {
-	return &Service{repo: r}
+func NewService(p publisher, r repo) *Service {
+	return &Service{
+		publisher: p,
+		repo:      r,
+	}
 }
 
 type Account struct {
@@ -76,6 +80,8 @@ type CreateFailure struct {
 	Msg   string
 }
 
+var createAccDest = "account.create"
+
 func (s Service) Create(ctx context.Context, accounts []Account) (CreateResult, error) {
 	logger := logging.LoggerFromContext(ctx)
 
@@ -105,6 +111,25 @@ func (s Service) Create(ctx context.Context, accounts []Account) (CreateResult, 
 		})
 	}
 
+	go func(pubCtx context.Context, createdAccounts []Account) {
+		defer func() {
+			if r := recover(); r != nil {
+				logger.ErrorContext(pubCtx, "panic while publishing accounts", "panic", r)
+			}
+		}()
+
+		for i := range createdAccounts {
+			a, err := json.Marshal(createdAccounts[i])
+			if err != nil {
+				logger.ErrorContext(pubCtx, "error marshaling account", "id", createdAccounts[i].ID, "error", err)
+				continue
+			}
+			if err := s.publisher.Publish(pubCtx, createAccDest, a); err != nil {
+				logger.ErrorContext(pubCtx, "error publishing account", "id", createdAccounts[i].ID, "error", err)
+			}
+		}
+	}(context.WithoutCancel(ctx), res.Created)
+
 	return res, nil
 }
 
@@ -128,4 +153,8 @@ func (s Service) List(ctx context.Context, ids []*big.Int) ([]Account, error) {
 type repo interface {
 	create(context.Context, []account) (repoCreateResult, error)
 	list(context.Context, []*big.Int) ([]account, error)
+}
+
+type publisher interface {
+	Publish(context.Context, string, []byte) error
 }

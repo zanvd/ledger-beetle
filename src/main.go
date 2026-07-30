@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"ledger-beetle/queue"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -48,7 +49,7 @@ func run() error {
 	logger.DebugContext(ctx, "TigerBeetle client created")
 
 	accRepo := account.NewRepository(tbClient)
-	accService := account.NewService(accRepo)
+	accService := account.NewService(queue.NoOpQueue{}, accRepo)
 	txRepo := transfer.NewRepository(tbClient)
 	txService := transfer.NewService(txRepo)
 
