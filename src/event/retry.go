@@ -29,6 +29,16 @@ func retryWithJitter(ctx context.Context, maxAttempts int, initialDelay, maxDela
 			break
 		}
 
+		// Check ctx.Done() non-blockingly first: if it's already closed,
+		// select below could otherwise race it against the timer and,
+		// since select picks uniformly among ready cases, occasionally
+		// choose to wait out the timer instead of honoring cancellation.
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		default:
+		}
+
 		select {
 		case <-time.After(jitter(delay)):
 		case <-ctx.Done():
