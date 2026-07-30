@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"fmt"
-	"ledger-beetle/queue"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -13,6 +12,7 @@ import (
 	tb "github.com/tigerbeetle/tigerbeetle-go"
 
 	"ledger-beetle/account"
+	"ledger-beetle/event"
 	lbHttp "ledger-beetle/http"
 	"ledger-beetle/transfer"
 )
@@ -49,9 +49,9 @@ func run() error {
 	logger.DebugContext(ctx, "TigerBeetle client created")
 
 	accRepo := account.NewRepository(tbClient)
-	accService := account.NewService(queue.NoOp{}, accRepo)
+	accService := account.NewService(event.NoOp{}, accRepo)
 	txRepo := transfer.NewRepository(tbClient)
-	txService := transfer.NewService(queue.NoOp{}, txRepo)
+	txService := transfer.NewService(event.NoOp{}, txRepo)
 
 	logger.DebugContext(ctx, "creating an HTTP server")
 	if err := lbHttp.NewServer(logger, accService, txService).Run(ctx); err != nil {
