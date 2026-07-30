@@ -2,6 +2,7 @@ package transfer
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"math/big"
 
@@ -9,11 +10,15 @@ import (
 )
 
 type Service struct {
-	repo repo
+	publisher publisher
+	repo      repo
 }
 
-func NewService(r repo) *Service {
-	return &Service{repo: r}
+func NewService(p publisher, r repo) *Service {
+	return &Service{
+		publisher: p,
+		repo:      r,
+	}
 }
 
 type Transfer struct {
@@ -79,6 +84,8 @@ type CreateFailure struct {
 	Msg   string
 }
 
+var createTransferDest = "transfer.create"
+
 func (s Service) Create(ctx context.Context, transfers []Transfer) (CreateResult, error) {
 	logger := logging.LoggerFromContext(ctx)
 
@@ -108,6 +115,25 @@ func (s Service) Create(ctx context.Context, transfers []Transfer) (CreateResult
 		})
 	}
 
+	go func(pubCtx context.Context, createdTransfers []Transfer) {
+		defer func() {
+			if r := recover(); r != nil {
+				logger.ErrorContext(pubCtx, "panic while publishing transfers", "panic", r)
+			}
+		}()
+
+		for i := range createdTransfers {
+			t, err := json.Marshal(createdTransfers[i])
+			if err != nil {
+				logger.ErrorContext(pubCtx, "error marshaling transfer", "id", createdTransfers[i].ID, "error", err)
+				continue
+			}
+			if err := s.publisher.Publish(pubCtx, createTransferDest, t); err != nil {
+				logger.ErrorContext(pubCtx, "error publishing transfer", "id", createdTransfers[i].ID, "error", err)
+			}
+		}
+	}(context.WithoutCancel(ctx), res.Created)
+
 	return res, nil
 }
 
@@ -131,4 +157,8 @@ func (s Service) List(ctx context.Context, ids []*big.Int) ([]Transfer, error) {
 type repo interface {
 	create(context.Context, []transfer) (repoCreateResult, error)
 	list(context.Context, []*big.Int) ([]transfer, error)
+}
+
+type publisher interface {
+	Publish(context.Context, string, []byte) error
 }

@@ -2,16 +2,18 @@ package transfer
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"math/big"
 	"testing"
+	"time"
 )
 
 func TestService_Create(t *testing.T) {
 	ctx := context.Background()
 
 	t.Run("result is handled", func(t *testing.T) {
-		s := NewService(&mockRepo{createMock: func() (repoCreateResult, error) {
+		s := NewService(&mockPublisher{}, &mockRepo{createMock: func() (repoCreateResult, error) {
 			return repoCreateResult{
 				created: []transfer{{Ledger: 1, Code: 1}},
 				failed: []repoCreateFailure{
@@ -31,7 +33,7 @@ func TestService_Create(t *testing.T) {
 		}
 	})
 	t.Run("an error is handled", func(t *testing.T) {
-		s := NewService(&mockRepo{
+		s := NewService(&mockPublisher{}, &mockRepo{
 			createMock: func() (repoCreateResult, error) {
 				return repoCreateResult{}, errors.New("repo error")
 			},
@@ -45,6 +47,108 @@ func TestService_Create(t *testing.T) {
 		}
 		if gotErr == nil {
 			t.Error("got nil error, want an error")
+		}
+	})
+	t.Run("created transfers are published", func(t *testing.T) {
+		type call struct {
+			dest    string
+			payload []byte
+		}
+		calls := make(chan call, 2)
+		p := &mockPublisher{
+			publishMock: func(_ context.Context, dest string, payload []byte) error {
+				calls <- call{dest: dest, payload: payload}
+				return nil
+			},
+		}
+		s := NewService(p, &mockRepo{createMock: func() (repoCreateResult, error) {
+			return repoCreateResult{
+				created: []transfer{{Ledger: 1, Code: 1}, {Ledger: 1, Code: 2}},
+			}, nil
+		}})
+
+		got, gotErr := s.Create(ctx, []Transfer{{Ledger: 1, Code: 1}, {Ledger: 1, Code: 2}})
+		if gotErr != nil {
+			t.Fatalf("got %v error, want nil error", gotErr)
+		}
+
+		for i, want := range got.Created {
+			select {
+			case c := <-calls:
+				if c.dest != createTransferDest {
+					t.Errorf("call %d: got dest %q, want %q", i, c.dest, createTransferDest)
+				}
+				var published Transfer
+				if err := json.Unmarshal(c.payload, &published); err != nil {
+					t.Fatalf("call %d: failed to unmarshal payload: %v", i, err)
+				}
+				if published.Ledger != want.Ledger || published.Code != want.Code {
+					t.Errorf("call %d: got published transfer %+v, want %+v", i, published, want)
+				}
+			case <-time.After(time.Second):
+				t.Fatalf("timed out waiting for publish call %d", i)
+			}
+		}
+	})
+	t.Run("publishing does not block Create", func(t *testing.T) {
+		release := make(chan struct{})
+		defer close(release)
+		called := make(chan struct{})
+		p := &mockPublisher{
+			publishMock: func(context.Context, string, []byte) error {
+				close(called)
+				<-release
+				return nil
+			},
+		}
+		s := NewService(p, &mockRepo{createMock: func() (repoCreateResult, error) {
+			return repoCreateResult{created: []transfer{{Ledger: 1, Code: 1}}}, nil
+		}})
+
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			if _, err := s.Create(ctx, []Transfer{{Ledger: 1, Code: 1}}); err != nil {
+				t.Errorf("got %v error, want nil error", err)
+			}
+		}()
+
+		select {
+		case <-done:
+		case <-time.After(time.Second):
+			t.Fatal("Create blocked on publishing")
+		}
+
+		select {
+		case <-called:
+		case <-time.After(time.Second):
+			t.Fatal("timed out waiting for Publish to be called")
+		}
+	})
+	t.Run("a panic while publishing is recovered", func(t *testing.T) {
+		panicked := make(chan struct{})
+		p := &mockPublisher{
+			publishMock: func(context.Context, string, []byte) error {
+				defer close(panicked)
+				panic("boom")
+			},
+		}
+		s := NewService(p, &mockRepo{createMock: func() (repoCreateResult, error) {
+			return repoCreateResult{created: []transfer{{Ledger: 1, Code: 1}}}, nil
+		}})
+
+		got, gotErr := s.Create(ctx, []Transfer{{Ledger: 1, Code: 1}})
+		if gotErr != nil {
+			t.Fatalf("got %v error, want nil error", gotErr)
+		}
+		if len(got.Created) != 1 {
+			t.Fatalf("got %d created transfers, want 1", len(got.Created))
+		}
+
+		select {
+		case <-panicked:
+		case <-time.After(time.Second):
+			t.Fatal("timed out waiting for the publisher to be called")
 		}
 	})
 }
@@ -73,7 +177,7 @@ func TestService_List(t *testing.T) {
 				return repoTransfers, nil
 			},
 		}
-		s := NewService(r)
+		s := NewService(&mockPublisher{}, r)
 
 		got, gotErr := s.List(ctx, []*big.Int{big.NewInt(1), big.NewInt(2), big.NewInt(3)})
 		if gotErr != nil {
@@ -83,6 +187,17 @@ func TestService_List(t *testing.T) {
 			t.Errorf("number of transfers doesn't match, got %d, want %d", len(got), len(transfers))
 		}
 	})
+}
+
+type mockPublisher struct {
+	publishMock func(ctx context.Context, dest string, payload []byte) error
+}
+
+func (p *mockPublisher) Publish(ctx context.Context, dest string, payload []byte) error {
+	if p.publishMock == nil {
+		return nil
+	}
+	return p.publishMock(ctx, dest, payload)
 }
 
 type mockRepo struct {
