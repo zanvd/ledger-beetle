@@ -16,16 +16,20 @@ import (
 )
 
 type Server struct {
-	Mux          *http.ServeMux
-	logger       *slog.Logger
-	shuttingDown atomic.Bool
+	Mux             *http.ServeMux
+	logger          *slog.Logger
+	address         string
+	shutdownTimeout time.Duration
+	shuttingDown    atomic.Bool
 }
 
-func NewServer(l *slog.Logger, as accountService, ts transferService) *Server {
+func NewServer(l *slog.Logger, as accountService, ts transferService, address string, shutdownTimeout time.Duration) *Server {
 	mux := http.NewServeMux()
 	s := &Server{
-		Mux:    mux,
-		logger: l,
+		Mux:             mux,
+		logger:          l,
+		address:         address,
+		shutdownTimeout: shutdownTimeout,
 	}
 
 	ah := newAccountHandler(as)
@@ -41,7 +45,7 @@ func NewServer(l *slog.Logger, as accountService, ts transferService) *Server {
 
 func (s *Server) Run(ctx context.Context) error {
 	httpSrv := &http.Server{
-		Addr:    ":8080",
+		Addr:    s.address,
 		Handler: s.Mux,
 	}
 
@@ -58,7 +62,7 @@ func (s *Server) Run(ctx context.Context) error {
 		}
 	case <-ctx.Done():
 		s.shuttingDown.Store(true)
-		shutCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		shutCtx, cancel := context.WithTimeout(context.Background(), s.shutdownTimeout)
 		defer cancel()
 
 		s.logger.InfoContext(ctx, "shutting down HTTP server")

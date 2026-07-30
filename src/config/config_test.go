@@ -1,0 +1,152 @@
+package config
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/go-cmp/cmp"
+)
+
+func TestDecode(t *testing.T) {
+	t.Run("an empty file falls back to defaults", func(t *testing.T) {
+		cfg, err := decode(strings.NewReader(""))
+		if err != nil {
+			t.Fatalf("got %v error, want nil error", err)
+		}
+
+		want := defaults()
+		if diff := cmp.Diff(&want, cfg); diff != "" {
+			t.Errorf("config mismatch (-want +got):\n%s", diff)
+		}
+	})
+
+	t.Run("a partial file merges with defaults", func(t *testing.T) {
+		cfg, err := decode(strings.NewReader(`
+logging:
+  level: info
+`))
+		if err != nil {
+			t.Fatalf("got %v error, want nil error", err)
+		}
+
+		if cfg.Logging.Level != "info" {
+			t.Errorf("got logging.level %q, want %q", cfg.Logging.Level, "info")
+		}
+		if cfg.HTTP.Address != ":8080" {
+			t.Errorf("got http.address %q, want default %q", cfg.HTTP.Address, ":8080")
+		}
+		if got := len(cfg.TigerBeetle.Addresses); got != 3 {
+			t.Errorf("got %d default tigerbeetle addresses, want 3", got)
+		}
+	})
+
+	t.Run("a fully specified file overrides every default", func(t *testing.T) {
+		cfg, err := decode(strings.NewReader(`
+tigerbeetle:
+  cluster_id: 7
+  addresses: ["10.0.0.1:3001"]
+http:
+  address: ":9090"
+  shutdown_timeout: 10s
+logging:
+  level: warn
+  format: text
+event:
+  driver: kafka
+  kafka:
+    brokers: ["broker-1:9092", "broker-2:9092"]
+`))
+		if err != nil {
+			t.Fatalf("got %v error, want nil error", err)
+		}
+
+		want := &Config{
+			TigerBeetle: TigerBeetle{ClusterID: 7, Addresses: []string{"10.0.0.1:3001"}},
+			HTTP:        HTTP{Address: ":9090", ShutdownTimeout: Duration(10 * time.Second)},
+			Logging:     Logging{Level: "warn", Format: "text"},
+			Event: Event{
+				Driver: "kafka",
+				Kafka:  KafkaConfig{Brokers: []string{"broker-1:9092", "broker-2:9092"}},
+			},
+		}
+		if diff := cmp.Diff(want, cfg); diff != "" {
+			t.Errorf("config mismatch (-want +got):\n%s", diff)
+		}
+	})
+
+	tests := []struct {
+		name   string
+		yaml   string
+		errSub string
+	}{
+		{
+			name:   "malformed YAML",
+			yaml:   "logging: [this is not a mapping",
+			errSub: "error parsing config file",
+		},
+		{
+			name:   "invalid duration",
+			yaml:   "http:\n  shutdown_timeout: \"not a duration\"\n",
+			errSub: "invalid duration",
+		},
+		{
+			name:   "unknown field",
+			yaml:   "tigerbeetle:\n  adresses: [\"3001\"]\n",
+			errSub: "adresses",
+		},
+		{
+			name:   "unknown logging level",
+			yaml:   "logging:\n  level: verbose\n",
+			errSub: "logging.level",
+		},
+		{
+			name:   "unknown logging format",
+			yaml:   "logging:\n  format: xml\n",
+			errSub: "logging.format",
+		},
+		{
+			name:   "empty tigerbeetle addresses",
+			yaml:   "tigerbeetle:\n  addresses: []\n",
+			errSub: "tigerbeetle.addresses",
+		},
+		{
+			name:   "unknown event driver",
+			yaml:   "event:\n  driver: sqs\n",
+			errSub: "event.driver",
+		},
+		{
+			name:   "kafka driver without brokers",
+			yaml:   "event:\n  driver: kafka\n",
+			errSub: "event.kafka.brokers",
+		},
+		{
+			name:   "rabbitmq driver without url",
+			yaml:   "event:\n  driver: rabbitmq\n",
+			errSub: "event.rabbitmq.url",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := decode(strings.NewReader(tt.yaml))
+			if err == nil {
+				t.Fatal("got nil error, want a validation error")
+			}
+			if !strings.Contains(err.Error(), tt.errSub) {
+				t.Errorf("got error %q, want it to contain %q", err.Error(), tt.errSub)
+			}
+		})
+	}
+}
+
+func TestLoad(t *testing.T) {
+	t.Run("a missing file returns an error", func(t *testing.T) {
+		_, err := Load("does-not-exist.yaml")
+		if err == nil {
+			t.Fatal("got nil error, want an error")
+		}
+		if !strings.Contains(err.Error(), "error opening config file") {
+			t.Errorf("got error %q, want it to contain %q", err.Error(), "error opening config file")
+		}
+	})
+}

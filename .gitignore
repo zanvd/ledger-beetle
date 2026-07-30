@@ -2,3 +2,6 @@
 
 # TigerBeetle local files.
 data
+
+# Local config, copied from config.example.yaml.
+config.yaml

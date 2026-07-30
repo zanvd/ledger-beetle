@@ -3,8 +3,8 @@ services:
     build: .
     image: ledger-beetle-http
     container_name: ledger-beetle-http
-    environment:
-      - TB_ADDRESSES=3001,3002,3003
+    volumes:
+      - ./config.yaml:/app/bin/config.yaml:ro
     network_mode: host
     restart: unless-stopped
     security_opt:

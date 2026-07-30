@@ -1,0 +1,150 @@
+package config
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"time"
+
+	"gopkg.in/yaml.v3"
+)
+
+type Config struct {
+	TigerBeetle TigerBeetle `yaml:"tigerbeetle"`
+	HTTP        HTTP        `yaml:"http"`
+	Logging     Logging     `yaml:"logging"`
+	Event       Event       `yaml:"event"`
+}
+
+type TigerBeetle struct {
+	ClusterID uint64   `yaml:"cluster_id"`
+	Addresses []string `yaml:"addresses"`
+}
+
+type HTTP struct {
+	Address         string   `yaml:"address"`
+	ShutdownTimeout Duration `yaml:"shutdown_timeout"`
+}
+
+type Logging struct {
+	Level  string `yaml:"level"`
+	Format string `yaml:"format"`
+}
+
+type Event struct {
+	Driver   string         `yaml:"driver"`
+	Kafka    KafkaConfig    `yaml:"kafka"`
+	RabbitMQ RabbitMQConfig `yaml:"rabbitmq"`
+}
+
+type KafkaConfig struct {
+	Brokers []string `yaml:"brokers"`
+}
+
+type RabbitMQConfig struct {
+	URL string `yaml:"url"`
+}
+
+func defaults() Config {
+	return Config{
+		TigerBeetle: TigerBeetle{
+			ClusterID: 0,
+			Addresses: []string{"3001", "3002", "3003"},
+		},
+		HTTP: HTTP{
+			Address:         ":8080",
+			ShutdownTimeout: Duration(5 * time.Second),
+		},
+		Logging: Logging{
+			Level:  "debug",
+			Format: "json",
+		},
+		Event: Event{
+			Driver: "noop",
+		},
+	}
+}
+
+func Load(path string) (*Config, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, fmt.Errorf("error opening config file: %w", err)
+	}
+	defer f.Close()
+
+	return decode(f)
+}
+
+func decode(r io.Reader) (*Config, error) {
+	cfg := defaults()
+
+	dec := yaml.NewDecoder(r)
+	dec.KnownFields(true)
+	if err := dec.Decode(&cfg); err != nil && !errors.Is(err, io.EOF) {
+		return nil, fmt.Errorf("error parsing config file: %w", err)
+	}
+
+	if err := cfg.validate(); err != nil {
+		return nil, fmt.Errorf("invalid config: %w", err)
+	}
+
+	return &cfg, nil
+}
+
+func (c Config) validate() error {
+	switch c.Logging.Level {
+	case "debug", "info", "warn", "error":
+	default:
+		return fmt.Errorf("logging.level: unknown level %q", c.Logging.Level)
+	}
+
+	switch c.Logging.Format {
+	case "json", "text":
+	default:
+		return fmt.Errorf("logging.format: unknown format %q", c.Logging.Format)
+	}
+
+	if len(c.TigerBeetle.Addresses) == 0 {
+		return errors.New("tigerbeetle.addresses: at least one address is required")
+	}
+
+	switch c.Event.Driver {
+	case "noop":
+	case "kafka":
+		if len(c.Event.Kafka.Brokers) == 0 {
+			return errors.New(`event.kafka.brokers: at least one broker is required when event.driver is "kafka"`)
+		}
+	case "rabbitmq":
+		if c.Event.RabbitMQ.URL == "" {
+			return errors.New(`event.rabbitmq.url: required when event.driver is "rabbitmq"`)
+		}
+	default:
+		return fmt.Errorf("event.driver: unknown driver %q", c.Event.Driver)
+	}
+
+	return nil
+}
+
+// Duration wraps time.Duration so it can be unmarshaled from YAML strings
+// like "5s", since time.Duration has no built-in YAML decoding.
+type Duration time.Duration
+
+func (d *Duration) Duration() time.Duration {
+	return time.Duration(*d)
+}
+
+func (d *Duration) UnmarshalYAML(value *yaml.Node) error {
+	var s string
+	if err := value.Decode(&s); err != nil {
+		return err
+	}
+
+	parsed, err := time.ParseDuration(s)
+	if err != nil {
+		return fmt.Errorf("invalid duration %q: %w", s, err)
+	}
+
+	*d = Duration(parsed)
+	return nil
+}

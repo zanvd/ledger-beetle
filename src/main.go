@@ -6,16 +6,18 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
-	"strings"
 	"syscall"
 
 	tb "github.com/tigerbeetle/tigerbeetle-go"
 
 	"ledger-beetle/account"
+	"ledger-beetle/config"
 	"ledger-beetle/event"
 	lbHttp "ledger-beetle/http"
 	"ledger-beetle/transfer"
 )
+
+const configPath = "config.yaml"
 
 func main() {
 	if err := run(); err != nil {
@@ -27,20 +29,23 @@ func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	cfg, err := config.Load(configPath)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "failed to load config: %v\n", err)
+		return err
+	}
+
+	logger := newLogger(cfg.Logging)
 	slog.SetDefault(logger)
 
-	var tbAddresses []string
-	if envVar := os.Getenv("TB_ADDRESSES"); envVar != "" {
-		tbAddresses = strings.Split(envVar, ",")
-	}
-	if len(tbAddresses) == 0 {
-		logger.ErrorContext(ctx, "missing TigerBeetle addresses")
-		return fmt.Errorf("missing TigerBeetle addresses")
-	}
-	logger.DebugContext(ctx, "parsed TigerBeetle addresses", "addresses", tbAddresses)
+	logger.DebugContext(
+		ctx,
+		"config loaded",
+		"tigerbeetle_addresses", cfg.TigerBeetle.Addresses,
+		"event_driver", cfg.Event.Driver,
+	)
 
-	tbClient, err := tb.NewClient(tb.ToUint128(0), tbAddresses)
+	tbClient, err := tb.NewClient(tb.ToUint128(cfg.TigerBeetle.ClusterID), cfg.TigerBeetle.Addresses)
 	if err != nil {
 		logger.ErrorContext(ctx, "failed to create TigerBeetle client", "error", err)
 		return fmt.Errorf("failed to create TigerBeetle client")
@@ -48,16 +53,76 @@ func run() error {
 	defer tbClient.Close()
 	logger.DebugContext(ctx, "TigerBeetle client created")
 
+	pub, closePub, err := newEventPublisher(ctx, logger, cfg.Event)
+	if err != nil {
+		logger.ErrorContext(ctx, "failed to create event publisher", "error", err, "driver", cfg.Event.Driver)
+		return fmt.Errorf("failed to create event publisher: %w", err)
+	}
+	defer func() {
+		if err := closePub(); err != nil {
+			logger.ErrorContext(ctx, "failed to close event publisher", "error", err)
+		}
+	}()
+
 	accRepo := account.NewRepository(tbClient)
-	accService := account.NewService(event.NoOp{}, accRepo)
+	accService := account.NewService(pub, accRepo)
 	txRepo := transfer.NewRepository(tbClient)
-	txService := transfer.NewService(event.NoOp{}, txRepo)
+	txService := transfer.NewService(pub, txRepo)
 
 	logger.DebugContext(ctx, "creating an HTTP server")
-	if err := lbHttp.NewServer(logger, accService, txService).Run(ctx); err != nil {
+	srv := lbHttp.NewServer(logger, accService, txService, cfg.HTTP.Address, cfg.HTTP.ShutdownTimeout.Duration())
+	if err := srv.Run(ctx); err != nil {
 		logger.ErrorContext(ctx, "failed to run the server", "error", err)
 		return fmt.Errorf("failed to run the server: %v", err)
 	}
 
 	return nil
+}
+
+func newLogger(cfg config.Logging) *slog.Logger {
+	var level slog.Level
+	switch cfg.Level {
+	case "debug":
+		level = slog.LevelDebug
+	case "info":
+		level = slog.LevelInfo
+	case "warn":
+		level = slog.LevelWarn
+	case "error":
+		level = slog.LevelError
+	}
+
+	opts := &slog.HandlerOptions{Level: level}
+	if cfg.Format == "text" {
+		return slog.New(slog.NewTextHandler(os.Stdout, opts))
+	}
+	return slog.New(slog.NewJSONHandler(os.Stdout, opts))
+}
+
+type eventPublisher interface {
+	Publish(context.Context, string, []byte) error
+}
+
+// newEventPublisher constructs the configured event driver and a close
+// func that shuts it down cleanly, normalizing Kafka's and RabbitMQ's
+// differing Close signatures into one.
+func newEventPublisher(ctx context.Context, logger *slog.Logger, cfg config.Event) (eventPublisher, func() error, error) {
+	switch cfg.Driver {
+	case "kafka":
+		logger.DebugContext(ctx, "creating Kafka publisher", "brokers", cfg.Kafka.Brokers)
+		k, err := event.NewKafka(ctx, cfg.Kafka.Brokers)
+		if err != nil {
+			return nil, nil, fmt.Errorf("error creating Kafka publisher: %w", err)
+		}
+		return k, func() error { k.Close(); return nil }, nil
+	case "rabbitmq":
+		logger.DebugContext(ctx, "creating RabbitMQ publisher", "URL", cfg.RabbitMQ.URL)
+		r, err := event.NewRabbitMQ(ctx, cfg.RabbitMQ.URL)
+		if err != nil {
+			return nil, nil, fmt.Errorf("error creating RabbitMQ publisher: %w", err)
+		}
+		return r, r.Close, nil
+	default:
+		return event.NoOp{}, func() error { return nil }, nil
+	}
 }

@@ -1,0 +1,26 @@
+# Copy this file to config.yaml and adjust as needed.
+# Every key below is optional; omitted keys fall back to the defaults
+# shown here (see src/config/config.go).
+
+tigerbeetle:
+  cluster_id: 0
+  addresses:
+    - "3001"
+    - "3002"
+    - "3003"
+
+http:
+  address: ":8080"
+  shutdown_timeout: 5s
+
+logging:
+  level: debug     # debug | info | warn | error
+  format: json     # json | text
+
+event:
+  driver: noop     # noop | kafka | rabbitmq
+  kafka:
+    brokers:
+      - "localhost:9092"
+  rabbitmq:
+    url: "amqp://guest:guest@localhost:5672/"

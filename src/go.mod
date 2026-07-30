@@ -8,6 +8,7 @@ require (
 	github.com/google/go-cmp v0.7.0
 	github.com/rabbitmq/amqp091-go v1.13.0
 	github.com/twmb/franz-go v1.21.5
+	gopkg.in/yaml.v3 v3.0.1
 )
 
 require (
