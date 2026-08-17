@@ -9,6 +9,7 @@ import (
 	"math/big"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -399,6 +400,24 @@ func TestTransferHandler_Create(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestTransferFlags_RoundTrip guards against toUint16 and
+// transferFlagsFromUint16 drifting apart (e.g. a bit position changed in one
+// but not the other) by checking every possible TransferFlags value survives
+// an encode/decode round trip.
+func TestTransferFlags_RoundTrip(t *testing.T) {
+	n := reflect.TypeOf(TransferFlags{}).NumField()
+	for i := range 1 << n {
+		var f TransferFlags
+		v := reflect.ValueOf(&f).Elem()
+		for j := range n {
+			v.Field(j).SetBool(i&(1<<j) != 0)
+		}
+		if got := transferFlagsFromUint16(f.toUint16()); got != f {
+			t.Errorf("round trip mismatch for %+v: got %+v", f, got)
+		}
 	}
 }
 

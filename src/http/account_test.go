@@ -9,6 +9,7 @@ import (
 	"math/big"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -341,6 +342,24 @@ func TestAccountFlagsFromUint16(t *testing.T) {
 				t.Errorf("got %+v, want %+v", got, tt.want)
 			}
 		})
+	}
+}
+
+// TestAccountFlags_RoundTrip guards against toUint16 and accountFlagsFromUint16
+// drifting apart (e.g. a bit position changed in one but not the other) by
+// checking every possible AccountFlags value survives an encode/decode
+// round trip.
+func TestAccountFlags_RoundTrip(t *testing.T) {
+	n := reflect.TypeOf(AccountFlags{}).NumField()
+	for i := range 1 << n {
+		var f AccountFlags
+		v := reflect.ValueOf(&f).Elem()
+		for j := range n {
+			v.Field(j).SetBool(i&(1<<j) != 0)
+		}
+		if got := accountFlagsFromUint16(f.toUint16()); got != f {
+			t.Errorf("round trip mismatch for %+v: got %+v", f, got)
+		}
 	}
 }
 
