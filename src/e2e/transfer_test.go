@@ -50,7 +50,7 @@ func TestTransferCreateAndList(t *testing.T) {
 			t.Fatalf("got %d listed accounts, want 2", len(accs))
 		}
 
-		balances := make(map[string]lbhttp.ListAccountResponse, len(accs))
+		balances := make(map[string]lbhttp.Account, len(accs))
 		for _, a := range accs {
 			balances[a.ID] = a
 		}
@@ -226,7 +226,7 @@ func TestTransferPendingLifecycle(t *testing.T) {
 		}
 
 		accs := c.listAccounts(ctx, t, debitID, creditID)
-		balances := make(map[string]lbhttp.ListAccountResponse, len(accs))
+		balances := make(map[string]lbhttp.Account, len(accs))
 		for _, a := range accs {
 			balances[a.ID] = a
 		}
@@ -270,7 +270,7 @@ func TestTransferPendingLifecycle(t *testing.T) {
 
 	t.Run("voiding a pending transfer without repeating the account IDs succeeds", func(t *testing.T) {
 		accsBefore := c.listAccounts(ctx, t, debitID, creditID)
-		balancesBefore := make(map[string]lbhttp.ListAccountResponse, len(accsBefore))
+		balancesBefore := make(map[string]lbhttp.Account, len(accsBefore))
 		for _, a := range accsBefore {
 			balancesBefore[a.ID] = a
 		}
@@ -322,7 +322,7 @@ func TestTransferPendingLifecycle(t *testing.T) {
 		}
 
 		accs := c.listAccounts(ctx, t, debitID, creditID)
-		balances := make(map[string]lbhttp.ListAccountResponse, len(accs))
+		balances := make(map[string]lbhttp.Account, len(accs))
 		for _, a := range accs {
 			balances[a.ID] = a
 		}

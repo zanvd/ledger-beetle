@@ -185,39 +185,7 @@ func (h *accountHandler) Create(r *http.Request) (*response[CreateAccountRespons
 	}, nil
 }
 
-type ListAccountResponse struct {
-	ID             string       `json:"id"`
-	DebitsPending  string       `json:"debits_pending"`
-	DebitsPosted   string       `json:"debits_posted"`
-	CreditsPending string       `json:"credits_pending"`
-	CreditsPosted  string       `json:"credits_posted"`
-	UserData128    string       `json:"user_data_128"`
-	UserData64     uint64       `json:"user_data_64"`
-	UserData32     uint32       `json:"user_data_32"`
-	Reserved       uint32       `json:"reserved"`
-	Ledger         uint32       `json:"ledger"`
-	Code           uint16       `json:"code"`
-	Flags          AccountFlags `json:"flags"`
-}
-
-func toListAccountResponse(acc account.Account) ListAccountResponse {
-	return ListAccountResponse{
-		ID:             acc.ID.String(),
-		DebitsPending:  acc.DebitsPending.String(),
-		DebitsPosted:   acc.DebitsPosted.String(),
-		CreditsPending: acc.CreditsPending.String(),
-		CreditsPosted:  acc.CreditsPosted.String(),
-		UserData128:    acc.UserData128.String(),
-		UserData64:     acc.UserData64,
-		UserData32:     acc.UserData32,
-		Reserved:       acc.Reserved,
-		Ledger:         acc.Ledger,
-		Code:           acc.Code,
-		Flags:          accountFlagsFromUint16(acc.Flags),
-	}
-}
-
-func (h *accountHandler) List(r *http.Request) (*response[[]ListAccountResponse], error) {
+func (h *accountHandler) List(r *http.Request) (*response[[]Account], error) {
 	logger := logging.LoggerFromContext(r.Context())
 
 	ids, vErr := parseIDListQuery(r.URL.Query().Get("id"))
@@ -236,12 +204,12 @@ func (h *accountHandler) List(r *http.Request) (*response[[]ListAccountResponse]
 		return nil, newHandlerError(http.StatusInternalServerError, "server_error", "error listing accounts")
 	}
 
-	resp := make([]ListAccountResponse, len(accounts))
+	resp := make([]Account, len(accounts))
 	for i := range accounts {
-		resp[i] = toListAccountResponse(accounts[i])
+		resp[i] = newAccountFromService(accounts[i])
 	}
 
-	return &response[[]ListAccountResponse]{
+	return &response[[]Account]{
 		Code: http.StatusOK,
 		Data: resp,
 	}, nil

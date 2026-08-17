@@ -106,9 +106,9 @@ func (c *client) createAccounts(ctx context.Context, t *testing.T, reqs []lbhttp
 	return out
 }
 
-func (c *client) listAccounts(ctx context.Context, t *testing.T, ids ...string) []lbhttp.ListAccountResponse {
+func (c *client) listAccounts(ctx context.Context, t *testing.T, ids ...string) []lbhttp.Account {
 	t.Helper()
-	var out []lbhttp.ListAccountResponse
+	var out []lbhttp.Account
 	c.decode(ctx, t, http.MethodGet, "/account?id="+strings.Join(ids, ","), nil, &out)
 	return out
 }
@@ -120,9 +120,9 @@ func (c *client) createTransfers(ctx context.Context, t *testing.T, reqs []lbhtt
 	return out
 }
 
-func (c *client) listTransfers(ctx context.Context, t *testing.T, ids ...string) []lbhttp.ListTransferResponse {
+func (c *client) listTransfers(ctx context.Context, t *testing.T, ids ...string) []lbhttp.Transfer {
 	t.Helper()
-	var out []lbhttp.ListTransferResponse
+	var out []lbhttp.Transfer
 	c.decode(ctx, t, http.MethodGet, "/transfer?id="+strings.Join(ids, ","), nil, &out)
 	return out
 }

@@ -402,7 +402,7 @@ func TestTransferHandler_Create(t *testing.T) {
 	}
 }
 
-func TestToListTransferResponse(t *testing.T) {
+func TestNewTransferFromService(t *testing.T) {
 	now := uint64(time.Now().Unix())
 	tx := transfer.Transfer{
 		ID:              big.NewInt(1),
@@ -419,8 +419,8 @@ func TestToListTransferResponse(t *testing.T) {
 		Flags:           uint16(2),
 		Timestamp:       now,
 	}
-	got := toListTransferResponse(tx)
-	want := ListTransferResponse{
+	got := newTransferFromService(tx)
+	want := Transfer{
 		ID:              "1",
 		DebitAccountID:  "2",
 		CreditAccountID: "3",
@@ -576,7 +576,7 @@ func TestTransferHandler_List(t *testing.T) {
 		mockFn       func([]*big.Int) ([]transfer.Transfer, error)
 		expectedCode int
 		expectedKey  string
-		expectedRes  []ListTransferResponse
+		expectedRes  []Transfer
 	}{
 		{
 			name:     "returns transfers",
@@ -585,9 +585,9 @@ func TestTransferHandler_List(t *testing.T) {
 				return []transfer.Transfer{baseTransfer(1), baseTransfer(2)}, nil
 			},
 			expectedCode: http.StatusOK,
-			expectedRes: []ListTransferResponse{
-				toListTransferResponse(baseTransfer(1)),
-				toListTransferResponse(baseTransfer(2)),
+			expectedRes: []Transfer{
+				newTransferFromService(baseTransfer(1)),
+				newTransferFromService(baseTransfer(2)),
 			},
 		},
 		{
@@ -595,7 +595,7 @@ func TestTransferHandler_List(t *testing.T) {
 			queryIDs:     []string{"1"},
 			mockFn:       func(_ []*big.Int) ([]transfer.Transfer, error) { return []transfer.Transfer{}, nil },
 			expectedCode: http.StatusOK,
-			expectedRes:  []ListTransferResponse{},
+			expectedRes:  []Transfer{},
 		},
 		{
 			name:         "returns a bad request for no ids",

@@ -344,7 +344,7 @@ func TestAccountFlagsFromUint16(t *testing.T) {
 	}
 }
 
-func TestToListAccountResponse(t *testing.T) {
+func TestNewAccountFromService(t *testing.T) {
 	acc := account.Account{
 		ID:             big.NewInt(1),
 		DebitsPending:  big.NewInt(0),
@@ -359,8 +359,8 @@ func TestToListAccountResponse(t *testing.T) {
 		Code:           10,
 		Flags:          0,
 	}
-	got := toListAccountResponse(acc)
-	want := ListAccountResponse{
+	got := newAccountFromService(acc)
+	want := Account{
 		ID:             "1",
 		DebitsPending:  "0",
 		DebitsPosted:   "100",
@@ -386,7 +386,7 @@ func TestAccountHandler_List(t *testing.T) {
 		mockFn       func([]*big.Int) ([]account.Account, error)
 		expectedCode int
 		expectedKey  string
-		expectedRes  []ListAccountResponse
+		expectedRes  []Account
 	}{
 		{
 			name:     "returns accounts",
@@ -395,9 +395,9 @@ func TestAccountHandler_List(t *testing.T) {
 				return []account.Account{baseAccount(1), baseAccount(2)}, nil
 			},
 			expectedCode: http.StatusOK,
-			expectedRes: []ListAccountResponse{
-				toListAccountResponse(baseAccount(1)),
-				toListAccountResponse(baseAccount(2)),
+			expectedRes: []Account{
+				newAccountFromService(baseAccount(1)),
+				newAccountFromService(baseAccount(2)),
 			},
 		},
 		{
@@ -407,7 +407,7 @@ func TestAccountHandler_List(t *testing.T) {
 				return []account.Account{}, nil
 			},
 			expectedCode: http.StatusOK,
-			expectedRes:  []ListAccountResponse{},
+			expectedRes:  []Account{},
 		},
 		{
 			name:         "returns a bad request for no ids",

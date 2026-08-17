@@ -241,41 +241,7 @@ func (h *transferHandler) Create(r *http.Request) (*response[CreateTransferRespo
 	}, nil
 }
 
-type ListTransferResponse struct {
-	ID              string        `json:"id"`
-	DebitAccountID  string        `json:"debit_account_id"`
-	CreditAccountID string        `json:"credit_account_id"`
-	Amount          string        `json:"amount"`
-	PendingID       string        `json:"pending_id"`
-	UserData128     string        `json:"user_data_128"`
-	UserData64      uint64        `json:"user_data_64"`
-	UserData32      uint32        `json:"user_data_32"`
-	Timeout         uint32        `json:"timeout"`
-	Ledger          uint32        `json:"ledger"`
-	Code            uint16        `json:"code"`
-	Flags           TransferFlags `json:"flags"`
-	Timestamp       uint64        `json:"timestamp"`
-}
-
-func toListTransferResponse(t transfer.Transfer) ListTransferResponse {
-	return ListTransferResponse{
-		ID:              t.ID.String(),
-		DebitAccountID:  t.DebitAccountID.String(),
-		CreditAccountID: t.CreditAccountID.String(),
-		Amount:          t.Amount.String(),
-		PendingID:       t.PendingID.String(),
-		UserData128:     t.UserData128.String(),
-		UserData64:      t.UserData64,
-		UserData32:      t.UserData32,
-		Timeout:         t.Timeout,
-		Ledger:          t.Ledger,
-		Code:            t.Code,
-		Flags:           transferFlagsFromUint16(t.Flags),
-		Timestamp:       t.Timestamp,
-	}
-}
-
-func (h *transferHandler) List(r *http.Request) (*response[[]ListTransferResponse], error) {
+func (h *transferHandler) List(r *http.Request) (*response[[]Transfer], error) {
 	logger := logging.LoggerFromContext(r.Context())
 
 	ids, vErr := parseIDListQuery(r.URL.Query().Get("id"))
@@ -294,12 +260,12 @@ func (h *transferHandler) List(r *http.Request) (*response[[]ListTransferRespons
 		return nil, newHandlerError(http.StatusInternalServerError, "server_error", "error listing transfers")
 	}
 
-	resp := make([]ListTransferResponse, 0, len(transfers))
+	resp := make([]Transfer, 0, len(transfers))
 	for _, t := range transfers {
-		resp = append(resp, toListTransferResponse(t))
+		resp = append(resp, newTransferFromService(t))
 	}
 
-	return &response[[]ListTransferResponse]{
+	return &response[[]Transfer]{
 		Code: http.StatusOK,
 		Data: resp,
 	}, nil
