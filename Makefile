@@ -29,3 +29,11 @@ up:
 .PHONY: test
 test:
 	cd src && go test -race ./...
+
+.PHONY: test-e2e
+test-e2e:
+	@$(COMPOSE_CMD) up -d --build
+	(cd src && go test -tags e2e ./e2e/...); \
+	status=$$?; \
+	$(COMPOSE_CMD) down; \
+	exit $$status

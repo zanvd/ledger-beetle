@@ -1,0 +1,160 @@
+//go:build e2e
+
+package e2e
+
+import (
+	"context"
+	"testing"
+
+	lbhttp "ledger-beetle/http"
+)
+
+func TestTransferCreateAndList(t *testing.T) {
+	ctx := context.Background()
+	c := newClient(baseURL)
+
+	accRes := c.createAccounts(ctx, t, []lbhttp.CreateAccountReq{
+		{Ledger: testLedger, Code: 1},
+		{Ledger: testLedger, Code: 1},
+	})
+	if len(accRes.Created) != 2 {
+		t.Fatalf("got %d created accounts, want 2 (failed: %+v)", len(accRes.Created), accRes.Failed)
+	}
+	debitID, creditID := accRes.Created[0].ID, accRes.Created[1].ID
+
+	t.Run("a transfer moves balance between two accounts and can be listed", func(t *testing.T) {
+		amount := "100"
+		txRes := c.createTransfers(ctx, t, []lbhttp.CreateTransferRequest{
+			{
+				DebitAccountID:  &debitID,
+				CreditAccountID: &creditID,
+				Amount:          &amount,
+				Ledger:          ptr(uint32(testLedger)),
+				Code:            ptr(uint16(1)),
+			},
+		})
+		if len(txRes.Created) != 1 {
+			t.Fatalf("got %d created transfers, want 1 (failed: %+v)", len(txRes.Created), txRes.Failed)
+		}
+
+		listed := c.listTransfers(ctx, t, txRes.Created[0].ID)
+		if len(listed) != 1 {
+			t.Fatalf("got %d listed transfers, want 1", len(listed))
+		}
+		if listed[0].Amount != amount {
+			t.Errorf("got amount %q, want %q", listed[0].Amount, amount)
+		}
+
+		accs := c.listAccounts(ctx, t, debitID, creditID)
+		if len(accs) != 2 {
+			t.Fatalf("got %d listed accounts, want 2", len(accs))
+		}
+
+		balances := make(map[string]lbhttp.ListAccountResponse, len(accs))
+		for _, a := range accs {
+			balances[a.ID] = a
+		}
+		if got := balances[debitID].DebitsPosted; got != amount {
+			t.Errorf("got debit account debits_posted %q, want %q", got, amount)
+		}
+		if got := balances[creditID].CreditsPosted; got != amount {
+			t.Errorf("got credit account credits_posted %q, want %q", got, amount)
+		}
+	})
+}
+
+func TestTransferFailureCases(t *testing.T) {
+	ctx := context.Background()
+	c := newClient(baseURL)
+
+	t.Run("a transfer to a non-existent debit account fails", func(t *testing.T) {
+		accRes := c.createAccounts(ctx, t, []lbhttp.CreateAccountReq{{Ledger: testLedger, Code: 1}})
+		if len(accRes.Created) != 1 {
+			t.Fatalf("got %d created accounts, want 1 (failed: %+v)", len(accRes.Created), accRes.Failed)
+		}
+		creditID := accRes.Created[0].ID
+		debitID := randomID()
+		amount := "10"
+
+		txRes := c.createTransfers(ctx, t, []lbhttp.CreateTransferRequest{
+			{
+				DebitAccountID:  &debitID,
+				CreditAccountID: &creditID,
+				Amount:          &amount,
+				Ledger:          ptr(uint32(testLedger)),
+				Code:            ptr(uint16(1)),
+			},
+		})
+		if len(txRes.Created) != 0 {
+			t.Fatalf("got %d created transfers, want 0", len(txRes.Created))
+		}
+		if len(txRes.Failed) != 1 {
+			t.Fatalf("got %d failures, want 1", len(txRes.Failed))
+		}
+		if txRes.Failed[0].Key != "transfer_debit_account_not_found" {
+			t.Errorf("got failure key %q, want %q", txRes.Failed[0].Key, "transfer_debit_account_not_found")
+		}
+	})
+
+	t.Run("a transfer between accounts on different ledgers fails", func(t *testing.T) {
+		accRes := c.createAccounts(ctx, t, []lbhttp.CreateAccountReq{
+			{Ledger: testLedger, Code: 1},
+			{Ledger: testLedger + 1, Code: 1},
+		})
+		if len(accRes.Created) != 2 {
+			t.Fatalf("got %d created accounts, want 2 (failed: %+v)", len(accRes.Created), accRes.Failed)
+		}
+		debitID, creditID := accRes.Created[0].ID, accRes.Created[1].ID
+		amount := "10"
+
+		txRes := c.createTransfers(ctx, t, []lbhttp.CreateTransferRequest{
+			{
+				DebitAccountID:  &debitID,
+				CreditAccountID: &creditID,
+				Amount:          &amount,
+				Ledger:          ptr(uint32(testLedger)),
+				Code:            ptr(uint16(1)),
+			},
+		})
+		if len(txRes.Created) != 0 {
+			t.Fatalf("got %d created transfers, want 0", len(txRes.Created))
+		}
+		if len(txRes.Failed) != 1 {
+			t.Fatalf("got %d failures, want 1", len(txRes.Failed))
+		}
+		if txRes.Failed[0].Key != "transfer_accounts_must_have_the_same_ledger" {
+			t.Errorf("got failure key %q, want %q", txRes.Failed[0].Key, "transfer_accounts_must_have_the_same_ledger")
+		}
+	})
+}
+
+func TestTransferBatchCreateAndList(t *testing.T) {
+	ctx := context.Background()
+	c := newClient(baseURL)
+
+	accRes := c.createAccounts(ctx, t, []lbhttp.CreateAccountReq{
+		{Ledger: testLedger, Code: 1},
+		{Ledger: testLedger, Code: 1},
+		{Ledger: testLedger, Code: 1},
+		{Ledger: testLedger, Code: 1},
+	})
+	if len(accRes.Created) != 4 {
+		t.Fatalf("got %d created accounts, want 4 (failed: %+v)", len(accRes.Created), accRes.Failed)
+	}
+	debit1, credit1 := accRes.Created[0].ID, accRes.Created[1].ID
+	debit2, credit2 := accRes.Created[2].ID, accRes.Created[3].ID
+	amount1, amount2 := "10", "20"
+
+	txRes := c.createTransfers(ctx, t, []lbhttp.CreateTransferRequest{
+		{DebitAccountID: &debit1, CreditAccountID: &credit1, Amount: &amount1, Ledger: ptr(uint32(testLedger)), Code: ptr(uint16(1))},
+		{DebitAccountID: &debit2, CreditAccountID: &credit2, Amount: &amount2, Ledger: ptr(uint32(testLedger)), Code: ptr(uint16(1))},
+	})
+	if len(txRes.Created) != 2 {
+		t.Fatalf("got %d created transfers, want 2 (failed: %+v)", len(txRes.Created), txRes.Failed)
+	}
+
+	listed := c.listTransfers(ctx, t, txRes.Created[0].ID, txRes.Created[1].ID)
+	if len(listed) != 2 {
+		t.Fatalf("got %d listed transfers, want 2", len(listed))
+	}
+}
