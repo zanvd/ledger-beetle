@@ -84,4 +84,48 @@ func TestAccountCreateAndList(t *testing.T) {
 			t.Errorf("got listed account id %q, want %q", listed[0].ID, res.Created[0].ID)
 		}
 	})
+
+	t.Run("account flags round-trip through create and list", func(t *testing.T) {
+		res := c.createAccounts(ctx, t, []lbhttp.CreateAccountReq{
+			{
+				Ledger: testLedger,
+				Code:   1,
+				Flags:  lbhttp.AccountFlags{DebitsMustNotExceedCredits: true, History: true},
+			},
+		})
+		if len(res.Created) != 1 {
+			t.Fatalf("got %d created accounts, want 1 (failed: %+v)", len(res.Created), res.Failed)
+		}
+		want := lbhttp.AccountFlags{DebitsMustNotExceedCredits: true, History: true}
+		if res.Created[0].Flags != want {
+			t.Errorf("got created flags %+v, want %+v", res.Created[0].Flags, want)
+		}
+
+		listed := c.listAccounts(ctx, t, res.Created[0].ID)
+		if len(listed) != 1 {
+			t.Fatalf("got %d listed accounts, want 1", len(listed))
+		}
+		if listed[0].Flags != want {
+			t.Errorf("got listed flags %+v, want %+v", listed[0].Flags, want)
+		}
+	})
+
+	t.Run("mutually exclusive flags are rejected by TigerBeetle", func(t *testing.T) {
+		res := c.createAccounts(ctx, t, []lbhttp.CreateAccountReq{
+			{
+				Ledger: testLedger,
+				Code:   1,
+				Flags:  lbhttp.AccountFlags{DebitsMustNotExceedCredits: true, CreditsMustNotExceedDebits: true},
+			},
+		})
+		if len(res.Created) != 0 {
+			t.Fatalf("got %d created accounts, want 0", len(res.Created))
+		}
+		if len(res.Failed) != 1 {
+			t.Fatalf("got %d failures, want 1", len(res.Failed))
+		}
+		if res.Failed[0].Key != "account_flags_are_mutually_exclusive" {
+			t.Errorf("got failure key %q, want %q", res.Failed[0].Key, "account_flags_are_mutually_exclusive")
+		}
+	})
 }

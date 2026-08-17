@@ -13,18 +13,18 @@ import (
 )
 
 type Account struct {
-	ID             string `json:"id"`
-	DebitsPending  string `json:"debits_pending"`
-	DebitsPosted   string `json:"debits_posted"`
-	CreditsPending string `json:"credits_pending"`
-	CreditsPosted  string `json:"credits_posted"`
-	UserData128    string `json:"user_data_128"`
-	UserData64     uint64 `json:"user_data_64"`
-	UserData32     uint32 `json:"user_data_32"`
-	Reserved       uint32 `json:"reserved"`
-	Ledger         uint32 `json:"ledger"`
-	Code           uint16 `json:"code"`
-	Flags          uint16 `json:"flags"`
+	ID             string       `json:"id"`
+	DebitsPending  string       `json:"debits_pending"`
+	DebitsPosted   string       `json:"debits_posted"`
+	CreditsPending string       `json:"credits_pending"`
+	CreditsPosted  string       `json:"credits_posted"`
+	UserData128    string       `json:"user_data_128"`
+	UserData64     uint64       `json:"user_data_64"`
+	UserData32     uint32       `json:"user_data_32"`
+	Reserved       uint32       `json:"reserved"`
+	Ledger         uint32       `json:"ledger"`
+	Code           uint16       `json:"code"`
+	Flags          AccountFlags `json:"flags"`
 }
 
 func newAccountFromService(a account.Account) Account {
@@ -40,7 +40,49 @@ func newAccountFromService(a account.Account) Account {
 		Reserved:       a.Reserved,
 		Ledger:         a.Ledger,
 		Code:           a.Code,
-		Flags:          a.Flags,
+		Flags:          accountFlagsFromUint16(a.Flags),
+	}
+}
+
+// AccountFlags mirrors TigerBeetle's account flags bitmask
+// (see https://docs.tigerbeetle.com/reference/account/#flags), except for
+// "imported", which requires caller-supplied timestamps and batch-ordering
+// guarantees this API doesn't yet support.
+type AccountFlags struct {
+	Linked                     bool `json:"linked"`
+	DebitsMustNotExceedCredits bool `json:"debits_must_not_exceed_credits"`
+	CreditsMustNotExceedDebits bool `json:"credits_must_not_exceed_debits"`
+	History                    bool `json:"history"`
+	Closed                     bool `json:"closed"`
+}
+
+func (f AccountFlags) toUint16() uint16 {
+	var flags uint16
+	if f.Linked {
+		flags |= 1 << 0
+	}
+	if f.DebitsMustNotExceedCredits {
+		flags |= 1 << 1
+	}
+	if f.CreditsMustNotExceedDebits {
+		flags |= 1 << 2
+	}
+	if f.History {
+		flags |= 1 << 3
+	}
+	if f.Closed {
+		flags |= 1 << 5
+	}
+	return flags
+}
+
+func accountFlagsFromUint16(flags uint16) AccountFlags {
+	return AccountFlags{
+		Linked:                     flags&(1<<0) != 0,
+		DebitsMustNotExceedCredits: flags&(1<<1) != 0,
+		CreditsMustNotExceedDebits: flags&(1<<2) != 0,
+		History:                    flags&(1<<3) != 0,
+		Closed:                     flags&(1<<5) != 0,
 	}
 }
 
@@ -55,11 +97,12 @@ func newAccountHandler(as accountService) *accountHandler {
 }
 
 type CreateAccountReq struct {
-	UserData128 *string `json:"user_data_128,omitempty"`
-	UserData64  *uint64 `json:"user_data_64,omitempty"`
-	UserData32  *uint32 `json:"user_data_32,omitempty"`
-	Ledger      uint32  `json:"ledger"`
-	Code        uint16  `json:"code"`
+	UserData128 *string      `json:"user_data_128,omitempty"`
+	UserData64  *uint64      `json:"user_data_64,omitempty"`
+	UserData32  *uint32      `json:"user_data_32,omitempty"`
+	Ledger      uint32       `json:"ledger"`
+	Code        uint16       `json:"code"`
+	Flags       AccountFlags `json:"flags,omitempty"`
 }
 
 func (r CreateAccountReq) parse() (*account.Account, []validationErr) {
@@ -79,6 +122,7 @@ func (r CreateAccountReq) parse() (*account.Account, []validationErr) {
 		UserData32:  derefOr(r.UserData32, uint32(0)),
 		Ledger:      r.Ledger,
 		Code:        r.Code,
+		Flags:       r.Flags.toUint16(),
 	}, vErrs
 }
 
@@ -141,18 +185,18 @@ func (h *accountHandler) Create(r *http.Request) (*response[CreateAccountRespons
 }
 
 type ListAccountResponse struct {
-	ID             string `json:"id"`
-	DebitsPending  string `json:"debits_pending"`
-	DebitsPosted   string `json:"debits_posted"`
-	CreditsPending string `json:"credits_pending"`
-	CreditsPosted  string `json:"credits_posted"`
-	UserData128    string `json:"user_data_128"`
-	UserData64     uint64 `json:"user_data_64"`
-	UserData32     uint32 `json:"user_data_32"`
-	Reserved       uint32 `json:"reserved"`
-	Ledger         uint32 `json:"ledger"`
-	Code           uint16 `json:"code"`
-	Flags          uint16 `json:"flags"`
+	ID             string       `json:"id"`
+	DebitsPending  string       `json:"debits_pending"`
+	DebitsPosted   string       `json:"debits_posted"`
+	CreditsPending string       `json:"credits_pending"`
+	CreditsPosted  string       `json:"credits_posted"`
+	UserData128    string       `json:"user_data_128"`
+	UserData64     uint64       `json:"user_data_64"`
+	UserData32     uint32       `json:"user_data_32"`
+	Reserved       uint32       `json:"reserved"`
+	Ledger         uint32       `json:"ledger"`
+	Code           uint16       `json:"code"`
+	Flags          AccountFlags `json:"flags"`
 }
 
 func toListAccountResponse(acc account.Account) ListAccountResponse {
@@ -168,7 +212,7 @@ func toListAccountResponse(acc account.Account) ListAccountResponse {
 		Reserved:       acc.Reserved,
 		Ledger:         acc.Ledger,
 		Code:           acc.Code,
-		Flags:          acc.Flags,
+		Flags:          accountFlagsFromUint16(acc.Flags),
 	}
 }
 

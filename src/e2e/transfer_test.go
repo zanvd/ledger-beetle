@@ -126,6 +126,37 @@ func TestTransferFailureCases(t *testing.T) {
 			t.Errorf("got failure key %q, want %q", txRes.Failed[0].Key, "transfer_accounts_must_have_the_same_ledger")
 		}
 	})
+
+	t.Run("a transfer from a closed account fails", func(t *testing.T) {
+		accRes := c.createAccounts(ctx, t, []lbhttp.CreateAccountReq{
+			{Ledger: testLedger, Code: 1, Flags: lbhttp.AccountFlags{Closed: true}},
+			{Ledger: testLedger, Code: 1},
+		})
+		if len(accRes.Created) != 2 {
+			t.Fatalf("got %d created accounts, want 2 (failed: %+v)", len(accRes.Created), accRes.Failed)
+		}
+		debitID, creditID := accRes.Created[0].ID, accRes.Created[1].ID
+		amount := "10"
+
+		txRes := c.createTransfers(ctx, t, []lbhttp.CreateTransferRequest{
+			{
+				DebitAccountID:  &debitID,
+				CreditAccountID: &creditID,
+				Amount:          &amount,
+				Ledger:          ptr(uint32(testLedger)),
+				Code:            ptr(uint16(1)),
+			},
+		})
+		if len(txRes.Created) != 0 {
+			t.Fatalf("got %d created transfers, want 0", len(txRes.Created))
+		}
+		if len(txRes.Failed) != 1 {
+			t.Fatalf("got %d failures, want 1", len(txRes.Failed))
+		}
+		if txRes.Failed[0].Key != "transfer_debit_account_already_closed" {
+			t.Errorf("got failure key %q, want %q", txRes.Failed[0].Key, "transfer_debit_account_already_closed")
+		}
+	})
 }
 
 func TestTransferBatchCreateAndList(t *testing.T) {

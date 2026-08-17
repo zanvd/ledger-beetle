@@ -235,6 +235,97 @@ func TestAccountHandler_Create(t *testing.T) {
 	}
 }
 
+func TestCreateAccountReq_Parse(t *testing.T) {
+	req := CreateAccountReq{
+		Ledger: 7,
+		Code:   3,
+		Flags:  AccountFlags{DebitsMustNotExceedCredits: true, History: true},
+	}
+
+	got, vErrs := req.parse()
+	if vErrs != nil {
+		t.Fatalf("got validation errors %+v, want none", vErrs)
+	}
+	if got.Ledger != 7 {
+		t.Errorf("got ledger %d, want 7", got.Ledger)
+	}
+	if got.Code != 3 {
+		t.Errorf("got code %d, want 3", got.Code)
+	}
+
+	wantFlags := AccountFlags{DebitsMustNotExceedCredits: true, History: true}.toUint16()
+	if got.Flags != wantFlags {
+		t.Errorf("got flags %016b, want %016b", got.Flags, wantFlags)
+	}
+}
+
+func TestAccountFlags_ToUint16(t *testing.T) {
+	tests := []struct {
+		name  string
+		flags AccountFlags
+		want  uint16
+	}{
+		{name: "no flags", flags: AccountFlags{}, want: 0},
+		{name: "linked", flags: AccountFlags{Linked: true}, want: 1 << 0},
+		{name: "debits must not exceed credits", flags: AccountFlags{DebitsMustNotExceedCredits: true}, want: 1 << 1},
+		{name: "credits must not exceed debits", flags: AccountFlags{CreditsMustNotExceedDebits: true}, want: 1 << 2},
+		{name: "history", flags: AccountFlags{History: true}, want: 1 << 3},
+		{name: "closed", flags: AccountFlags{Closed: true}, want: 1 << 5},
+		{
+			name: "all flags combined",
+			flags: AccountFlags{
+				Linked:                     true,
+				DebitsMustNotExceedCredits: true,
+				CreditsMustNotExceedDebits: true,
+				History:                    true,
+				Closed:                     true,
+			},
+			want: 1<<0 | 1<<1 | 1<<2 | 1<<3 | 1<<5,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := tt.flags.toUint16(); got != tt.want {
+				t.Errorf("got %016b, want %016b", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestAccountFlagsFromUint16(t *testing.T) {
+	tests := []struct {
+		name  string
+		flags uint16
+		want  AccountFlags
+	}{
+		{name: "no flags", flags: 0, want: AccountFlags{}},
+		{name: "linked", flags: 1 << 0, want: AccountFlags{Linked: true}},
+		{name: "debits must not exceed credits", flags: 1 << 1, want: AccountFlags{DebitsMustNotExceedCredits: true}},
+		{name: "credits must not exceed debits", flags: 1 << 2, want: AccountFlags{CreditsMustNotExceedDebits: true}},
+		{name: "history", flags: 1 << 3, want: AccountFlags{History: true}},
+		{name: "closed", flags: 1 << 5, want: AccountFlags{Closed: true}},
+		{name: "the imported bit is ignored", flags: 1 << 4, want: AccountFlags{}},
+		{
+			name:  "all supported flags combined",
+			flags: 1<<0 | 1<<1 | 1<<2 | 1<<3 | 1<<5,
+			want: AccountFlags{
+				Linked:                     true,
+				DebitsMustNotExceedCredits: true,
+				CreditsMustNotExceedDebits: true,
+				History:                    true,
+				Closed:                     true,
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := accountFlagsFromUint16(tt.flags); got != tt.want {
+				t.Errorf("got %+v, want %+v", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestToListAccountResponse(t *testing.T) {
 	acc := account.Account{
 		ID:             big.NewInt(1),
@@ -263,7 +354,7 @@ func TestToListAccountResponse(t *testing.T) {
 		Reserved:       0,
 		Ledger:         1,
 		Code:           10,
-		Flags:          0,
+		Flags:          AccountFlags{},
 	}
 	if diff := cmp.Diff(want, got); diff != "" {
 		t.Errorf("mismatch (-want +got):\n%s", diff)
