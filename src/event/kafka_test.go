@@ -57,9 +57,11 @@ func TestKafka_Publish(t *testing.T) {
 			t.Errorf("got value %q, want %q", gotRecords[0].Value, `{"id":1}`)
 		}
 	})
-	t.Run("a produce error is handled", func(t *testing.T) {
+	t.Run("a produce error is retried and eventually returned", func(t *testing.T) {
+		calls := 0
 		c := &mockKafkaClient{
 			produceSyncMock: func(_ context.Context, rs ...*kgo.Record) kgo.ProduceResults {
+				calls++
 				return kgo.ProduceResults{{Record: rs[0], Err: errors.New("kafka error")}}
 			},
 		}
@@ -67,6 +69,29 @@ func TestKafka_Publish(t *testing.T) {
 
 		if err := k.Publish(ctx, "account.create", []byte(`{}`)); err == nil {
 			t.Error("got nil error, want an error")
+		}
+		if calls != defaultPublishMaxAttempts {
+			t.Errorf("got %d produce attempts, want %d", calls, defaultPublishMaxAttempts)
+		}
+	})
+	t.Run("a transient produce error is retried and recovers", func(t *testing.T) {
+		calls := 0
+		c := &mockKafkaClient{
+			produceSyncMock: func(_ context.Context, rs ...*kgo.Record) kgo.ProduceResults {
+				calls++
+				if calls < defaultPublishMaxAttempts {
+					return kgo.ProduceResults{{Record: rs[0], Err: errors.New("kafka error")}}
+				}
+				return kgo.ProduceResults{{Record: rs[0]}}
+			},
+		}
+		k := &Kafka{client: c, logger: kafkaTestLogger}
+
+		if err := k.Publish(ctx, "account.create", []byte(`{}`)); err != nil {
+			t.Fatalf("got %v error, want nil error", err)
+		}
+		if calls != defaultPublishMaxAttempts {
+			t.Errorf("got %d produce attempts, want %d", calls, defaultPublishMaxAttempts)
 		}
 	})
 }

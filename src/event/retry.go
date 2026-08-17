@@ -11,6 +11,10 @@ const (
 	defaultConnectMaxAttempts  = 5
 	defaultConnectInitialDelay = 250 * time.Millisecond
 	defaultConnectMaxDelay     = 5 * time.Second
+
+	defaultPublishMaxAttempts  = 3
+	defaultPublishInitialDelay = 100 * time.Millisecond
+	defaultPublishMaxDelay     = 2 * time.Second
 )
 
 // retryWithJitter calls fn until it succeeds or maxAttempts is reached,

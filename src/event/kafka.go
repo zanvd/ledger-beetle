@@ -42,8 +42,16 @@ func NewKafka(ctx context.Context, logger *slog.Logger, brokers []string) (*Kafk
 }
 
 func (k *Kafka) Publish(ctx context.Context, dest string, payload []byte) error {
-	res := k.client.ProduceSync(ctx, &kgo.Record{Topic: dest, Value: payload})
-	if err := res.FirstErr(); err != nil {
+	attempt := 0
+	if err := retryWithJitter(ctx, defaultPublishMaxAttempts, defaultPublishInitialDelay, defaultPublishMaxDelay, func() error {
+		attempt++
+		res := k.client.ProduceSync(ctx, &kgo.Record{Topic: dest, Value: payload})
+		if err := res.FirstErr(); err != nil {
+			k.logger.WarnContext(ctx, "failed to produce Kafka message, retrying", "topic", dest, "attempt", attempt, "error", err)
+			return err
+		}
+		return nil
+	}); err != nil {
 		k.logger.ErrorContext(ctx, "failed to produce Kafka message", "topic", dest, "error", err)
 		return fmt.Errorf("error producing Kafka message to topic %q: %w", dest, err)
 	}
