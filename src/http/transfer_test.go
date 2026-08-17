@@ -411,11 +411,116 @@ func TestToListTransferResponse(t *testing.T) {
 		Timeout:         1000,
 		Ledger:          5,
 		Code:            1,
-		Flags:           2,
+		Flags:           TransferFlags{Pending: true},
 		Timestamp:       now,
 	}
 	if diff := cmp.Diff(want, got); diff != "" {
 		t.Errorf("mismatch (-want +got):\n%s", diff)
+	}
+}
+
+func TestCreateTransferRequest_Parse(t *testing.T) {
+	ledger := uint32(7)
+	code := uint16(3)
+	req := CreateTransferRequest{
+		Ledger: &ledger,
+		Code:   &code,
+		Flags:  TransferFlags{Pending: true, BalancingCredit: true},
+	}
+
+	got, vErrs := req.parse()
+	if vErrs != nil {
+		t.Fatalf("got validation errors %+v, want none", vErrs)
+	}
+	if got.Ledger != 7 {
+		t.Errorf("got ledger %d, want 7", got.Ledger)
+	}
+	if got.Code != 3 {
+		t.Errorf("got code %d, want 3", got.Code)
+	}
+
+	wantFlags := TransferFlags{Pending: true, BalancingCredit: true}.toUint16()
+	if got.Flags != wantFlags {
+		t.Errorf("got flags %016b, want %016b", got.Flags, wantFlags)
+	}
+}
+
+func TestTransferFlags_ToUint16(t *testing.T) {
+	tests := []struct {
+		name  string
+		flags TransferFlags
+		want  uint16
+	}{
+		{name: "no flags", flags: TransferFlags{}, want: 0},
+		{name: "linked", flags: TransferFlags{Linked: true}, want: 1 << 0},
+		{name: "pending", flags: TransferFlags{Pending: true}, want: 1 << 1},
+		{name: "post pending transfer", flags: TransferFlags{PostPendingTransfer: true}, want: 1 << 2},
+		{name: "void pending transfer", flags: TransferFlags{VoidPendingTransfer: true}, want: 1 << 3},
+		{name: "balancing debit", flags: TransferFlags{BalancingDebit: true}, want: 1 << 4},
+		{name: "balancing credit", flags: TransferFlags{BalancingCredit: true}, want: 1 << 5},
+		{name: "closing debit", flags: TransferFlags{ClosingDebit: true}, want: 1 << 6},
+		{name: "closing credit", flags: TransferFlags{ClosingCredit: true}, want: 1 << 7},
+		{
+			name: "all flags combined",
+			flags: TransferFlags{
+				Linked:              true,
+				Pending:             true,
+				PostPendingTransfer: true,
+				VoidPendingTransfer: true,
+				BalancingDebit:      true,
+				BalancingCredit:     true,
+				ClosingDebit:        true,
+				ClosingCredit:       true,
+			},
+			want: 1<<0 | 1<<1 | 1<<2 | 1<<3 | 1<<4 | 1<<5 | 1<<6 | 1<<7,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := tt.flags.toUint16(); got != tt.want {
+				t.Errorf("got %016b, want %016b", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestTransferFlagsFromUint16(t *testing.T) {
+	tests := []struct {
+		name  string
+		flags uint16
+		want  TransferFlags
+	}{
+		{name: "no flags", flags: 0, want: TransferFlags{}},
+		{name: "linked", flags: 1 << 0, want: TransferFlags{Linked: true}},
+		{name: "pending", flags: 1 << 1, want: TransferFlags{Pending: true}},
+		{name: "post pending transfer", flags: 1 << 2, want: TransferFlags{PostPendingTransfer: true}},
+		{name: "void pending transfer", flags: 1 << 3, want: TransferFlags{VoidPendingTransfer: true}},
+		{name: "balancing debit", flags: 1 << 4, want: TransferFlags{BalancingDebit: true}},
+		{name: "balancing credit", flags: 1 << 5, want: TransferFlags{BalancingCredit: true}},
+		{name: "closing debit", flags: 1 << 6, want: TransferFlags{ClosingDebit: true}},
+		{name: "closing credit", flags: 1 << 7, want: TransferFlags{ClosingCredit: true}},
+		{name: "the imported bit is ignored", flags: 1 << 8, want: TransferFlags{}},
+		{
+			name:  "all supported flags combined",
+			flags: 1<<0 | 1<<1 | 1<<2 | 1<<3 | 1<<4 | 1<<5 | 1<<6 | 1<<7,
+			want: TransferFlags{
+				Linked:              true,
+				Pending:             true,
+				PostPendingTransfer: true,
+				VoidPendingTransfer: true,
+				BalancingDebit:      true,
+				BalancingCredit:     true,
+				ClosingDebit:        true,
+				ClosingCredit:       true,
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := transferFlagsFromUint16(tt.flags); got != tt.want {
+				t.Errorf("got %+v, want %+v", got, tt.want)
+			}
+		})
 	}
 }
 

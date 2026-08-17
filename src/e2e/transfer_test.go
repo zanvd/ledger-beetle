@@ -157,6 +157,116 @@ func TestTransferFailureCases(t *testing.T) {
 			t.Errorf("got failure key %q, want %q", txRes.Failed[0].Key, "transfer_debit_account_already_closed")
 		}
 	})
+
+	t.Run("mutually exclusive flags are rejected by TigerBeetle", func(t *testing.T) {
+		accRes := c.createAccounts(ctx, t, []lbhttp.CreateAccountReq{
+			{Ledger: testLedger, Code: 1},
+			{Ledger: testLedger, Code: 1},
+		})
+		if len(accRes.Created) != 2 {
+			t.Fatalf("got %d created accounts, want 2 (failed: %+v)", len(accRes.Created), accRes.Failed)
+		}
+		debitID, creditID := accRes.Created[0].ID, accRes.Created[1].ID
+		amount := "10"
+
+		txRes := c.createTransfers(ctx, t, []lbhttp.CreateTransferRequest{
+			{
+				DebitAccountID:  &debitID,
+				CreditAccountID: &creditID,
+				Amount:          &amount,
+				Ledger:          ptr(uint32(testLedger)),
+				Code:            ptr(uint16(1)),
+				Flags:           lbhttp.TransferFlags{PostPendingTransfer: true, VoidPendingTransfer: true},
+			},
+		})
+		if len(txRes.Created) != 0 {
+			t.Fatalf("got %d created transfers, want 0", len(txRes.Created))
+		}
+		if len(txRes.Failed) != 1 {
+			t.Fatalf("got %d failures, want 1", len(txRes.Failed))
+		}
+		if txRes.Failed[0].Key != "transfer_flags_are_mutually_exclusive" {
+			t.Errorf("got failure key %q, want %q", txRes.Failed[0].Key, "transfer_flags_are_mutually_exclusive")
+		}
+	})
+}
+
+func TestTransferPendingLifecycle(t *testing.T) {
+	ctx := context.Background()
+	c := newClient(baseURL)
+
+	accRes := c.createAccounts(ctx, t, []lbhttp.CreateAccountReq{
+		{Ledger: testLedger, Code: 1},
+		{Ledger: testLedger, Code: 1},
+	})
+	if len(accRes.Created) != 2 {
+		t.Fatalf("got %d created accounts, want 2 (failed: %+v)", len(accRes.Created), accRes.Failed)
+	}
+	debitID, creditID := accRes.Created[0].ID, accRes.Created[1].ID
+
+	t.Run("a pending transfer reserves funds until it is posted", func(t *testing.T) {
+		amount := "50"
+		pendingRes := c.createTransfers(ctx, t, []lbhttp.CreateTransferRequest{
+			{
+				DebitAccountID:  &debitID,
+				CreditAccountID: &creditID,
+				Amount:          &amount,
+				Ledger:          ptr(uint32(testLedger)),
+				Code:            ptr(uint16(1)),
+				Timeout:         ptr(uint32(60)),
+				Flags:           lbhttp.TransferFlags{Pending: true},
+			},
+		})
+		if len(pendingRes.Created) != 1 {
+			t.Fatalf("got %d created transfers, want 1 (failed: %+v)", len(pendingRes.Created), pendingRes.Failed)
+		}
+		pending := pendingRes.Created[0]
+		if !pending.Flags.Pending {
+			t.Errorf("got flags %+v, want Pending set", pending.Flags)
+		}
+
+		accs := c.listAccounts(ctx, t, debitID, creditID)
+		balances := make(map[string]lbhttp.ListAccountResponse, len(accs))
+		for _, a := range accs {
+			balances[a.ID] = a
+		}
+		if got := balances[debitID].DebitsPending; got != amount {
+			t.Errorf("got debit account debits_pending %q, want %q", got, amount)
+		}
+
+		postRes := c.createTransfers(ctx, t, []lbhttp.CreateTransferRequest{
+			{
+				DebitAccountID:  &debitID,
+				CreditAccountID: &creditID,
+				PendingID:       &pending.ID,
+				// TigerBeetle posts this amount against the pending
+				// reservation; only AMOUNT_MAX means "the full pending
+				// amount" here (unlike void_pending_transfer, where 0
+				// does), so match the original amount explicitly.
+				Amount: &amount,
+				Ledger: ptr(uint32(testLedger)),
+				Code:   ptr(uint16(1)),
+				Flags:  lbhttp.TransferFlags{PostPendingTransfer: true},
+			},
+		})
+		if len(postRes.Created) != 1 {
+			t.Fatalf("got %d created transfers, want 1 (failed: %+v)", len(postRes.Created), postRes.Failed)
+		}
+		if !postRes.Created[0].Flags.PostPendingTransfer {
+			t.Errorf("got flags %+v, want PostPendingTransfer set", postRes.Created[0].Flags)
+		}
+
+		accs = c.listAccounts(ctx, t, debitID, creditID)
+		for _, a := range accs {
+			balances[a.ID] = a
+		}
+		if got := balances[debitID].DebitsPending; got != "0" {
+			t.Errorf("got debit account debits_pending %q, want %q", got, "0")
+		}
+		if got := balances[debitID].DebitsPosted; got != amount {
+			t.Errorf("got debit account debits_posted %q, want %q", got, amount)
+		}
+	})
 }
 
 func TestTransferBatchCreateAndList(t *testing.T) {

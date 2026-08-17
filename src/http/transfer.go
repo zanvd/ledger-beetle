@@ -13,19 +13,19 @@ import (
 )
 
 type Transfer struct {
-	ID              string `json:"id"`
-	DebitAccountID  string `json:"debit_account_id"`
-	CreditAccountID string `json:"credit_account_id"`
-	Amount          string `json:"amount"`
-	PendingID       string `json:"pending_id"`
-	UserData128     string `json:"user_data_128"`
-	UserData64      uint64 `json:"user_data_64"`
-	UserData32      uint32 `json:"user_data_32"`
-	Timeout         uint32 `json:"timeout"`
-	Ledger          uint32 `json:"ledger"`
-	Code            uint16 `json:"code"`
-	Flags           uint16 `json:"flags"`
-	Timestamp       uint64 `json:"timestamp"`
+	ID              string        `json:"id"`
+	DebitAccountID  string        `json:"debit_account_id"`
+	CreditAccountID string        `json:"credit_account_id"`
+	Amount          string        `json:"amount"`
+	PendingID       string        `json:"pending_id"`
+	UserData128     string        `json:"user_data_128"`
+	UserData64      uint64        `json:"user_data_64"`
+	UserData32      uint32        `json:"user_data_32"`
+	Timeout         uint32        `json:"timeout"`
+	Ledger          uint32        `json:"ledger"`
+	Code            uint16        `json:"code"`
+	Flags           TransferFlags `json:"flags"`
+	Timestamp       uint64        `json:"timestamp"`
 }
 
 func newTransferFromService(t transfer.Transfer) Transfer {
@@ -41,8 +41,65 @@ func newTransferFromService(t transfer.Transfer) Transfer {
 		Timeout:         t.Timeout,
 		Ledger:          t.Ledger,
 		Code:            t.Code,
-		Flags:           t.Flags,
+		Flags:           transferFlagsFromUint16(t.Flags),
 		Timestamp:       t.Timestamp,
+	}
+}
+
+// TransferFlags mirrors TigerBeetle's transfer flags bitmask
+// (see https://docs.tigerbeetle.com/reference/transfer/#flags), except for
+// "imported", which requires caller-supplied timestamps and batch-ordering
+// guarantees this API doesn't yet support.
+type TransferFlags struct {
+	Linked              bool `json:"linked"`
+	Pending             bool `json:"pending"`
+	PostPendingTransfer bool `json:"post_pending_transfer"`
+	VoidPendingTransfer bool `json:"void_pending_transfer"`
+	BalancingDebit      bool `json:"balancing_debit"`
+	BalancingCredit     bool `json:"balancing_credit"`
+	ClosingDebit        bool `json:"closing_debit"`
+	ClosingCredit       bool `json:"closing_credit"`
+}
+
+func (f TransferFlags) toUint16() uint16 {
+	var flags uint16
+	if f.Linked {
+		flags |= 1 << 0
+	}
+	if f.Pending {
+		flags |= 1 << 1
+	}
+	if f.PostPendingTransfer {
+		flags |= 1 << 2
+	}
+	if f.VoidPendingTransfer {
+		flags |= 1 << 3
+	}
+	if f.BalancingDebit {
+		flags |= 1 << 4
+	}
+	if f.BalancingCredit {
+		flags |= 1 << 5
+	}
+	if f.ClosingDebit {
+		flags |= 1 << 6
+	}
+	if f.ClosingCredit {
+		flags |= 1 << 7
+	}
+	return flags
+}
+
+func transferFlagsFromUint16(flags uint16) TransferFlags {
+	return TransferFlags{
+		Linked:              flags&(1<<0) != 0,
+		Pending:             flags&(1<<1) != 0,
+		PostPendingTransfer: flags&(1<<2) != 0,
+		VoidPendingTransfer: flags&(1<<3) != 0,
+		BalancingDebit:      flags&(1<<4) != 0,
+		BalancingCredit:     flags&(1<<5) != 0,
+		ClosingDebit:        flags&(1<<6) != 0,
+		ClosingCredit:       flags&(1<<7) != 0,
 	}
 }
 
@@ -57,17 +114,18 @@ func newTransferHandler(ts transferService) *transferHandler {
 }
 
 type CreateTransferRequest struct {
-	DebitAccountID  *string `json:"debit_account_id,omitempty"`
-	CreditAccountID *string `json:"credit_account_id,omitempty"`
-	Amount          *string `json:"amount,omitempty"`
-	PendingID       *string `json:"pending_id,omitempty"`
-	UserData128     *string `json:"user_data_128,omitempty"`
-	UserData64      *uint64 `json:"user_data_64,omitempty"`
-	UserData32      *uint32 `json:"user_data_32,omitempty"`
-	Timeout         *uint32 `json:"timeout,omitempty"`
-	Ledger          *uint32 `json:"ledger,omitempty"`
-	Code            *uint16 `json:"code,omitempty"`
-	Timestamp       *uint64 `json:"timestamp,omitempty"`
+	DebitAccountID  *string       `json:"debit_account_id,omitempty"`
+	CreditAccountID *string       `json:"credit_account_id,omitempty"`
+	Amount          *string       `json:"amount,omitempty"`
+	PendingID       *string       `json:"pending_id,omitempty"`
+	UserData128     *string       `json:"user_data_128,omitempty"`
+	UserData64      *uint64       `json:"user_data_64,omitempty"`
+	UserData32      *uint32       `json:"user_data_32,omitempty"`
+	Timeout         *uint32       `json:"timeout,omitempty"`
+	Ledger          *uint32       `json:"ledger,omitempty"`
+	Code            *uint16       `json:"code,omitempty"`
+	Flags           TransferFlags `json:"flags,omitempty"`
+	Timestamp       *uint64       `json:"timestamp,omitempty"`
 }
 
 func (r CreateTransferRequest) parse() (*transfer.Transfer, []validationErr) {
@@ -119,6 +177,7 @@ func (r CreateTransferRequest) parse() (*transfer.Transfer, []validationErr) {
 		Timeout:         derefOr(r.Timeout, uint32(0)),
 		Ledger:          derefOr(r.Ledger, uint32(0)),
 		Code:            derefOr(r.Code, uint16(0)),
+		Flags:           r.Flags.toUint16(),
 		Timestamp:       derefOr(r.Timestamp, uint64(0)),
 	}, vErrs
 }
@@ -182,19 +241,19 @@ func (h *transferHandler) Create(r *http.Request) (*response[CreateTransferRespo
 }
 
 type ListTransferResponse struct {
-	ID              string `json:"id"`
-	DebitAccountID  string `json:"debit_account_id"`
-	CreditAccountID string `json:"credit_account_id"`
-	Amount          string `json:"amount"`
-	PendingID       string `json:"pending_id"`
-	UserData128     string `json:"user_data_128"`
-	UserData64      uint64 `json:"user_data_64"`
-	UserData32      uint32 `json:"user_data_32"`
-	Timeout         uint32 `json:"timeout"`
-	Ledger          uint32 `json:"ledger"`
-	Code            uint16 `json:"code"`
-	Flags           uint16 `json:"flags"`
-	Timestamp       uint64 `json:"timestamp"`
+	ID              string        `json:"id"`
+	DebitAccountID  string        `json:"debit_account_id"`
+	CreditAccountID string        `json:"credit_account_id"`
+	Amount          string        `json:"amount"`
+	PendingID       string        `json:"pending_id"`
+	UserData128     string        `json:"user_data_128"`
+	UserData64      uint64        `json:"user_data_64"`
+	UserData32      uint32        `json:"user_data_32"`
+	Timeout         uint32        `json:"timeout"`
+	Ledger          uint32        `json:"ledger"`
+	Code            uint16        `json:"code"`
+	Flags           TransferFlags `json:"flags"`
+	Timestamp       uint64        `json:"timestamp"`
 }
 
 func toListTransferResponse(t transfer.Transfer) ListTransferResponse {
@@ -210,7 +269,7 @@ func toListTransferResponse(t transfer.Transfer) ListTransferResponse {
 		Timeout:         t.Timeout,
 		Ledger:          t.Ledger,
 		Code:            t.Code,
-		Flags:           t.Flags,
+		Flags:           transferFlagsFromUint16(t.Flags),
 		Timestamp:       t.Timestamp,
 	}
 }
