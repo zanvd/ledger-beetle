@@ -3,10 +3,8 @@ package http
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"math/big"
 	"net/http"
-	"strings"
 
 	"ledger-beetle/logging"
 	"ledger-beetle/transfer"
@@ -277,23 +275,10 @@ func toListTransferResponse(t transfer.Transfer) ListTransferResponse {
 func (h *transferHandler) List(r *http.Request) (*response[[]ListTransferResponse], error) {
 	logger := logging.LoggerFromContext(r.Context())
 
-	rawId := strings.TrimSpace(r.URL.Query().Get("id"))
-	parts := strings.Split(rawId, ",")
-
-	ids := make([]*big.Int, 0, len(parts))
-	for _, p := range parts {
-		if idStr := strings.TrimSpace(p); idStr != "" {
-			id, ok := new(big.Int).SetString(idStr, 10)
-			if !ok {
-				logger.WarnContext(r.Context(), "invalid id", "id", idStr)
-				return nil, newHandlerError(
-					http.StatusBadRequest,
-					"invalid_id",
-					fmt.Sprintf("invalid id: %q", idStr),
-				)
-			}
-			ids = append(ids, id)
-		}
+	ids, vErr := parseIDListQuery(r.URL.Query().Get("id"))
+	if vErr != nil {
+		logger.WarnContext(r.Context(), "invalid id", "field", vErr.Field, "key", vErr.Key)
+		return nil, newHandlerError(http.StatusBadRequest, vErr.Key, vErr.Msg)
 	}
 	if len(ids) == 0 {
 		logger.WarnContext(r.Context(), "no ID provided")

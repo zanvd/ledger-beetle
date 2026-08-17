@@ -413,6 +413,20 @@ func TestAccountHandler_List(t *testing.T) {
 			expectedKey:  "invalid_id",
 		},
 		{
+			name:         "returns a bad request for a negative id",
+			queryIDs:     []string{"-1"},
+			mockFn:       nil,
+			expectedCode: http.StatusBadRequest,
+			expectedKey:  "negative_id",
+		},
+		{
+			name:         "returns a bad request for an id exceeding 128 bits",
+			queryIDs:     []string{new(big.Int).Lsh(big.NewInt(1), 128).String()},
+			mockFn:       nil,
+			expectedCode: http.StatusBadRequest,
+			expectedKey:  "out_of_bounds_id",
+		},
+		{
 			name:     "returns an internal server error on a service error",
 			queryIDs: []string{"1"},
 			mockFn: func(_ []*big.Int) ([]account.Account, error) {
