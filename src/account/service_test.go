@@ -75,8 +75,8 @@ func TestService_Create(t *testing.T) {
 		for i, want := range got.Created {
 			select {
 			case c := <-calls:
-				if c.dest != createAccDest {
-					t.Errorf("call %d: got dest %q, want %q", i, c.dest, createAccDest)
+				if c.dest != CreateAccDest {
+					t.Errorf("call %d: got dest %q, want %q", i, c.dest, CreateAccDest)
 				}
 				var published Account
 				if err := json.Unmarshal(c.payload, &published); err != nil {

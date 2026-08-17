@@ -75,8 +75,8 @@ func TestService_Create(t *testing.T) {
 		for i, want := range got.Created {
 			select {
 			case c := <-calls:
-				if c.dest != createTransferDest {
-					t.Errorf("call %d: got dest %q, want %q", i, c.dest, createTransferDest)
+				if c.dest != CreateTransferDest {
+					t.Errorf("call %d: got dest %q, want %q", i, c.dest, CreateTransferDest)
 				}
 				var published Transfer
 				if err := json.Unmarshal(c.payload, &published); err != nil {

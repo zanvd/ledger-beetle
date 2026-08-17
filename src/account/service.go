@@ -80,7 +80,10 @@ type CreateFailure struct {
 	Msg   string
 }
 
-var createAccDest = "account.create"
+// CreateAccDest is the event destination (Kafka topic / RabbitMQ queue)
+// account creation events are published to. Exported so callers wiring up
+// the event publisher (e.g. main.go) can declare it upfront.
+var CreateAccDest = "account.create"
 
 func (s Service) Create(ctx context.Context, accounts []Account) (CreateResult, error) {
 	logger := logging.LoggerFromContext(ctx)
@@ -124,7 +127,7 @@ func (s Service) Create(ctx context.Context, accounts []Account) (CreateResult, 
 				logger.ErrorContext(pubCtx, "error marshaling account", "id", createdAccounts[i].ID, "error", err)
 				continue
 			}
-			if err := s.publisher.Publish(pubCtx, createAccDest, a); err != nil {
+			if err := s.publisher.Publish(pubCtx, CreateAccDest, a); err != nil {
 				logger.ErrorContext(pubCtx, "error publishing account", "id", createdAccounts[i].ID, "error", err)
 			}
 		}

@@ -51,14 +51,9 @@ func TestRabbitMQ_Publish(t *testing.T) {
 	ctx := context.Background()
 
 	t.Run("message is published to the given queue", func(t *testing.T) {
-		var declaredQueue string
 		var gotExchange, gotKey string
 		var gotMsg amqp.Publishing
 		ch := &mockRMQChannel{
-			queueDeclareMock: func(name string) (amqp.Queue, error) {
-				declaredQueue = name
-				return amqp.Queue{Name: name}, nil
-			},
 			publishMock: func(_ context.Context, exchange, key string, _, _ bool, msg amqp.Publishing) error {
 				gotExchange = exchange
 				gotKey = key
@@ -71,9 +66,6 @@ func TestRabbitMQ_Publish(t *testing.T) {
 		if err := r.Publish(ctx, "account.create", []byte(`{"id":1}`)); err != nil {
 			t.Fatalf("got %v error, want nil error", err)
 		}
-		if declaredQueue != "account.create" {
-			t.Errorf("got declared queue %q, want %q", declaredQueue, "account.create")
-		}
 		if gotExchange != "" {
 			t.Errorf("got exchange %q, want the default exchange", gotExchange)
 		}
@@ -82,27 +74,6 @@ func TestRabbitMQ_Publish(t *testing.T) {
 		}
 		if string(gotMsg.Body) != `{"id":1}` {
 			t.Errorf("got body %q, want %q", gotMsg.Body, `{"id":1}`)
-		}
-	})
-	t.Run("a queue declare error is retried and eventually returned", func(t *testing.T) {
-		calls := 0
-		ch := &mockRMQChannel{
-			queueDeclareMock: func(string) (amqp.Queue, error) {
-				calls++
-				return amqp.Queue{}, errors.New("declare error")
-			},
-			publishMock: func(context.Context, string, string, bool, bool, amqp.Publishing) error {
-				t.Fatal("publish should not be called when declare fails")
-				return nil
-			},
-		}
-		r := &RabbitMQ{channel: ch, logger: rabbitmqTestLogger}
-
-		if err := r.Publish(ctx, "account.create", []byte(`{}`)); err == nil {
-			t.Error("got nil error, want an error")
-		}
-		if calls != defaultPublishMaxAttempts {
-			t.Errorf("got %d declare attempts, want %d", calls, defaultPublishMaxAttempts)
 		}
 	})
 	t.Run("a publish error is retried and eventually returned", func(t *testing.T) {
@@ -140,6 +111,39 @@ func TestRabbitMQ_Publish(t *testing.T) {
 		}
 		if calls != defaultPublishMaxAttempts {
 			t.Errorf("got %d publish attempts, want %d", calls, defaultPublishMaxAttempts)
+		}
+	})
+}
+
+// TestDeclareQueues exercises the queue declaration that happens once,
+// at RabbitMQ connection setup (see NewRabbitMQ).
+func TestDeclareQueues(t *testing.T) {
+	t.Run("each queue is declared once", func(t *testing.T) {
+		var declared []string
+		ch := &mockRMQChannel{
+			queueDeclareMock: func(name string) (amqp.Queue, error) {
+				declared = append(declared, name)
+				return amqp.Queue{Name: name}, nil
+			},
+		}
+
+		if err := declareQueues(ch, []string{"account.create", "transfer.create"}); err != nil {
+			t.Fatalf("got %v error, want nil error", err)
+		}
+		want := []string{"account.create", "transfer.create"}
+		if len(declared) != len(want) || declared[0] != want[0] || declared[1] != want[1] {
+			t.Errorf("got declared queues %v, want %v", declared, want)
+		}
+	})
+	t.Run("a declare error is returned", func(t *testing.T) {
+		ch := &mockRMQChannel{
+			queueDeclareMock: func(string) (amqp.Queue, error) {
+				return amqp.Queue{}, errors.New("declare error")
+			},
+		}
+
+		if err := declareQueues(ch, []string{"account.create"}); err == nil {
+			t.Error("got nil error, want an error")
 		}
 	})
 }

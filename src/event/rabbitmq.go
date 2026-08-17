@@ -24,7 +24,7 @@ type RabbitMQ struct {
 	logger  *slog.Logger
 }
 
-func NewRabbitMQ(ctx context.Context, logger *slog.Logger, url string) (*RabbitMQ, error) {
+func NewRabbitMQ(ctx context.Context, logger *slog.Logger, url string, queues []string) (*RabbitMQ, error) {
 	var conn *amqp.Connection
 	var ch *amqp.Channel
 
@@ -45,27 +45,40 @@ func NewRabbitMQ(ctx context.Context, logger *slog.Logger, url string) (*RabbitM
 			return fmt.Errorf("error opening RabbitMQ channel: %w", err)
 		}
 
+		if err := declareQueues(channel, queues); err != nil {
+			_ = channel.Close()
+			_ = c.Close()
+			logger.WarnContext(ctx, "failed to declare RabbitMQ queues, retrying", "attempt", attempt, "error", err)
+			return err
+		}
+
 		conn, ch = c, channel
 		return nil
 	}); err != nil {
 		return nil, err
 	}
 
-	logger.DebugContext(ctx, "connected to RabbitMQ")
+	logger.DebugContext(ctx, "connected to RabbitMQ", "url", url, "queues", queues)
 	return &RabbitMQ{conn: conn, channel: ch, logger: logger}, nil
 }
 
-// Publish routes payload to a queue named dest via the default exchange,
-// declaring the queue if it doesn't already exist.
+// declareQueues declares each destination queue once. Called only from
+// NewRabbitMQ, at connection setup.
+func declareQueues(ch rmqChannel, queues []string) error {
+	for _, q := range queues {
+		if _, err := ch.QueueDeclare(q, true, false, false, false, nil); err != nil {
+			return fmt.Errorf("error declaring RabbitMQ queue %q: %w", q, err)
+		}
+	}
+	return nil
+}
+
+// Publish routes payload to a queue named dest via the default exchange.
+// dest must already have been declared at setup (see NewRabbitMQ).
 func (r *RabbitMQ) Publish(ctx context.Context, dest string, payload []byte) error {
 	attempt := 0
 	if err := retryWithJitter(ctx, defaultPublishMaxAttempts, defaultPublishInitialDelay, defaultPublishMaxDelay, func() error {
 		attempt++
-
-		if _, err := r.channel.QueueDeclare(dest, true, false, false, false, nil); err != nil {
-			r.logger.WarnContext(ctx, "failed to declare RabbitMQ queue, retrying", "queue", dest, "attempt", attempt, "error", err)
-			return fmt.Errorf("error declaring RabbitMQ queue %q: %w", dest, err)
-		}
 
 		if err := r.channel.PublishWithContext(ctx, "", dest, false, false, amqp.Publishing{
 			ContentType: "application/json",

@@ -84,7 +84,10 @@ type CreateFailure struct {
 	Msg   string
 }
 
-var createTransferDest = "transfer.create"
+// CreateTransferDest is the event destination (Kafka topic / RabbitMQ
+// queue) transfer creation events are published to. Exported so callers
+// wiring up the event publisher (e.g. main.go) can declare it upfront.
+var CreateTransferDest = "transfer.create"
 
 func (s Service) Create(ctx context.Context, transfers []Transfer) (CreateResult, error) {
 	logger := logging.LoggerFromContext(ctx)
@@ -128,7 +131,7 @@ func (s Service) Create(ctx context.Context, transfers []Transfer) (CreateResult
 				logger.ErrorContext(pubCtx, "error marshaling transfer", "id", createdTransfers[i].ID, "error", err)
 				continue
 			}
-			if err := s.publisher.Publish(pubCtx, createTransferDest, t); err != nil {
+			if err := s.publisher.Publish(pubCtx, CreateTransferDest, t); err != nil {
 				logger.ErrorContext(pubCtx, "error publishing transfer", "id", createdTransfers[i].ID, "error", err)
 			}
 		}
