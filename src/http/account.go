@@ -141,18 +141,21 @@ func (h *accountHandler) Create(r *http.Request) (*response[CreateAccountRespons
 		return nil, newHandlerError(http.StatusBadRequest, "invalid_request", "invalid request")
 	}
 
-	var validErrs [][]validationErr
+	var validErrs []validationErr
 	accounts := make([]account.Account, 0, len(req))
 	for i := range req {
 		if a, vErrs := req[i].parse(); vErrs != nil {
 			logger.WarnContext(r.Context(), "error parsing account", "index", i, "error", vErrs)
-			validErrs = append(validErrs, vErrs)
+			for _, vErr := range vErrs {
+				vErr.Index = i
+				validErrs = append(validErrs, vErr)
+			}
 		} else {
 			accounts = append(accounts, *a)
 		}
 	}
 	if validErrs != nil {
-		return nil, newHandlerValidationError("validation_error", "failed to validate request", validErrs...)
+		return nil, newHandlerValidationError("validation_error", "failed to validate request", validErrs)
 	}
 
 	res, err := h.accountService.Create(r.Context(), accounts)

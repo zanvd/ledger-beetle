@@ -158,7 +158,7 @@ type handlerError struct {
 	code             int
 	key              string
 	msg              string
-	validationErrors [][]validationErr
+	validationErrors []validationErr
 }
 
 func newHandlerError(code int, key string, msg string) *handlerError {
@@ -169,7 +169,7 @@ func newHandlerError(code int, key string, msg string) *handlerError {
 	}
 }
 
-func newHandlerValidationError(key string, msg string, vErrs ...[]validationErr) *handlerError {
+func newHandlerValidationError(key string, msg string, vErrs []validationErr) *handlerError {
 	return &handlerError{
 		code:             http.StatusUnprocessableEntity,
 		key:              key,
@@ -183,12 +183,17 @@ func (e handlerError) Error() string {
 }
 
 type errorBody struct {
-	Key              string            `json:"key"`
-	Msg              string            `json:"message"`
-	ValidationErrors [][]validationErr `json:"validation_errors"`
+	Key              string          `json:"key"`
+	Msg              string          `json:"message"`
+	ValidationErrors []validationErr `json:"validation_errors"`
 }
 
+// validationErr describes a single field failing validation. Index
+// identifies which item of a batch request (e.g. []CreateAccountReq) it
+// belongs to, so a client can attribute the error to the right item even
+// when other items in the same batch are valid.
 type validationErr struct {
+	Index int    `json:"index"`
 	Field string `json:"field"`
 	Key   string `json:"key"`
 	Msg   string `json:"message"`

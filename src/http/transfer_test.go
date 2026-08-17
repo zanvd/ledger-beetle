@@ -20,6 +20,7 @@ import (
 
 func TestTransferHandler_Create(t *testing.T) {
 	type expectedValidationErr struct {
+		index int
 		field string
 		key   string
 	}
@@ -101,7 +102,7 @@ func TestTransferHandler_Create(t *testing.T) {
 			mockFn:           nil,
 			expectedCode:     http.StatusUnprocessableEntity,
 			expectedKey:      "validation_error",
-			expectedValidErr: &expectedValidationErr{field: "debit_account_id", key: "invalid_debit_account_id"},
+			expectedValidErr: &expectedValidationErr{index: 0, field: "debit_account_id", key: "invalid_debit_account_id"},
 			expectedRes:      nil,
 		},
 		{
@@ -116,7 +117,7 @@ func TestTransferHandler_Create(t *testing.T) {
 			mockFn:           nil,
 			expectedCode:     http.StatusUnprocessableEntity,
 			expectedKey:      "validation_error",
-			expectedValidErr: &expectedValidationErr{field: "debit_account_id", key: "negative_debit_account_id"},
+			expectedValidErr: &expectedValidationErr{index: 0, field: "debit_account_id", key: "negative_debit_account_id"},
 			expectedRes:      nil,
 		},
 		{
@@ -131,7 +132,7 @@ func TestTransferHandler_Create(t *testing.T) {
 			mockFn:           nil,
 			expectedCode:     http.StatusUnprocessableEntity,
 			expectedKey:      "validation_error",
-			expectedValidErr: &expectedValidationErr{field: "debit_account_id", key: "out_of_bounds_debit_account_id"},
+			expectedValidErr: &expectedValidationErr{index: 0, field: "debit_account_id", key: "out_of_bounds_debit_account_id"},
 			expectedRes:      nil,
 		},
 		{
@@ -146,7 +147,7 @@ func TestTransferHandler_Create(t *testing.T) {
 			mockFn:           nil,
 			expectedCode:     http.StatusUnprocessableEntity,
 			expectedKey:      "validation_error",
-			expectedValidErr: &expectedValidationErr{field: "credit_account_id", key: "invalid_credit_account_id"},
+			expectedValidErr: &expectedValidationErr{index: 0, field: "credit_account_id", key: "invalid_credit_account_id"},
 			expectedRes:      nil,
 		},
 		{
@@ -161,7 +162,7 @@ func TestTransferHandler_Create(t *testing.T) {
 			mockFn:           nil,
 			expectedCode:     http.StatusUnprocessableEntity,
 			expectedKey:      "validation_error",
-			expectedValidErr: &expectedValidationErr{field: "credit_account_id", key: "negative_credit_account_id"},
+			expectedValidErr: &expectedValidationErr{index: 0, field: "credit_account_id", key: "negative_credit_account_id"},
 			expectedRes:      nil,
 		},
 		{
@@ -176,7 +177,7 @@ func TestTransferHandler_Create(t *testing.T) {
 			mockFn:           nil,
 			expectedCode:     http.StatusUnprocessableEntity,
 			expectedKey:      "validation_error",
-			expectedValidErr: &expectedValidationErr{field: "credit_account_id", key: "out_of_bounds_credit_account_id"},
+			expectedValidErr: &expectedValidationErr{index: 0, field: "credit_account_id", key: "out_of_bounds_credit_account_id"},
 			expectedRes:      nil,
 		},
 		{
@@ -191,7 +192,7 @@ func TestTransferHandler_Create(t *testing.T) {
 			mockFn:           nil,
 			expectedCode:     http.StatusUnprocessableEntity,
 			expectedKey:      "validation_error",
-			expectedValidErr: &expectedValidationErr{field: "amount", key: "invalid_amount"},
+			expectedValidErr: &expectedValidationErr{index: 0, field: "amount", key: "invalid_amount"},
 			expectedRes:      nil,
 		},
 		{
@@ -206,7 +207,7 @@ func TestTransferHandler_Create(t *testing.T) {
 			mockFn:           nil,
 			expectedCode:     http.StatusUnprocessableEntity,
 			expectedKey:      "validation_error",
-			expectedValidErr: &expectedValidationErr{field: "amount", key: "negative_amount"},
+			expectedValidErr: &expectedValidationErr{index: 0, field: "amount", key: "negative_amount"},
 			expectedRes:      nil,
 		},
 		{
@@ -221,7 +222,7 @@ func TestTransferHandler_Create(t *testing.T) {
 			mockFn:           nil,
 			expectedCode:     http.StatusUnprocessableEntity,
 			expectedKey:      "validation_error",
-			expectedValidErr: &expectedValidationErr{field: "amount", key: "out_of_bounds_amount"},
+			expectedValidErr: &expectedValidationErr{index: 0, field: "amount", key: "out_of_bounds_amount"},
 			expectedRes:      nil,
 		},
 		{
@@ -236,7 +237,7 @@ func TestTransferHandler_Create(t *testing.T) {
 			mockFn:           nil,
 			expectedCode:     http.StatusUnprocessableEntity,
 			expectedKey:      "validation_error",
-			expectedValidErr: &expectedValidationErr{field: "pending_id", key: "invalid_pending_id"},
+			expectedValidErr: &expectedValidationErr{index: 0, field: "pending_id", key: "invalid_pending_id"},
 			expectedRes:      nil,
 		},
 		{
@@ -251,7 +252,7 @@ func TestTransferHandler_Create(t *testing.T) {
 			mockFn:           nil,
 			expectedCode:     http.StatusUnprocessableEntity,
 			expectedKey:      "validation_error",
-			expectedValidErr: &expectedValidationErr{field: "pending_id", key: "negative_pending_id"},
+			expectedValidErr: &expectedValidationErr{index: 0, field: "pending_id", key: "negative_pending_id"},
 			expectedRes:      nil,
 		},
 		{
@@ -266,7 +267,7 @@ func TestTransferHandler_Create(t *testing.T) {
 			mockFn:           nil,
 			expectedCode:     http.StatusUnprocessableEntity,
 			expectedKey:      "validation_error",
-			expectedValidErr: &expectedValidationErr{field: "pending_id", key: "out_of_bounds_pending_id"},
+			expectedValidErr: &expectedValidationErr{index: 0, field: "pending_id", key: "out_of_bounds_pending_id"},
 			expectedRes:      nil,
 		},
 		{
@@ -281,7 +282,7 @@ func TestTransferHandler_Create(t *testing.T) {
 			mockFn:           nil,
 			expectedCode:     http.StatusUnprocessableEntity,
 			expectedKey:      "validation_error",
-			expectedValidErr: &expectedValidationErr{field: "user_data_128", key: "invalid_user_data_128"},
+			expectedValidErr: &expectedValidationErr{index: 0, field: "user_data_128", key: "invalid_user_data_128"},
 			expectedRes:      nil,
 		},
 		{
@@ -296,7 +297,7 @@ func TestTransferHandler_Create(t *testing.T) {
 			mockFn:           nil,
 			expectedCode:     http.StatusUnprocessableEntity,
 			expectedKey:      "validation_error",
-			expectedValidErr: &expectedValidationErr{field: "user_data_128", key: "negative_user_data_128"},
+			expectedValidErr: &expectedValidationErr{index: 0, field: "user_data_128", key: "negative_user_data_128"},
 			expectedRes:      nil,
 		},
 		{
@@ -311,7 +312,27 @@ func TestTransferHandler_Create(t *testing.T) {
 			mockFn:           nil,
 			expectedCode:     http.StatusUnprocessableEntity,
 			expectedKey:      "validation_error",
-			expectedValidErr: &expectedValidationErr{field: "user_data_128", key: "out_of_bounds_user_data_128"},
+			expectedValidErr: &expectedValidationErr{index: 0, field: "user_data_128", key: "out_of_bounds_user_data_128"},
+			expectedRes:      nil,
+		},
+		{
+			name: "a validation error in a later batch item reports its original index",
+			body: func() io.Reader {
+				ledger := uint32(1)
+				code := uint16(1)
+				amount := "10"
+				badAmount := "not-a-number"
+				jb, _ := json.Marshal([]CreateTransferRequest{
+					{Amount: &amount, Ledger: &ledger, Code: &code},
+					{Amount: &amount, Ledger: &ledger, Code: &code},
+					{Amount: &badAmount, Ledger: &ledger, Code: &code},
+				})
+				return bytes.NewBuffer(jb)
+			}(),
+			mockFn:           nil,
+			expectedCode:     http.StatusUnprocessableEntity,
+			expectedKey:      "validation_error",
+			expectedValidErr: &expectedValidationErr{index: 2, field: "amount", key: "invalid_amount"},
 			expectedRes:      nil,
 		},
 		{
@@ -358,12 +379,12 @@ func TestTransferHandler_Create(t *testing.T) {
 				}
 				if tt.expectedValidErr != nil {
 					var found bool
-					for _, vErrs := range he.validationErrors {
-						for _, vErr := range vErrs {
-							if vErr.Field == tt.expectedValidErr.field && vErr.Key == tt.expectedValidErr.key {
-								found = true
-								break
-							}
+					for _, vErr := range he.validationErrors {
+						if vErr.Index == tt.expectedValidErr.index &&
+							vErr.Field == tt.expectedValidErr.field &&
+							vErr.Key == tt.expectedValidErr.key {
+							found = true
+							break
 						}
 					}
 					if !found {

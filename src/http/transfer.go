@@ -197,18 +197,21 @@ func (h *transferHandler) Create(r *http.Request) (*response[CreateTransferRespo
 		return nil, newHandlerError(http.StatusBadRequest, "invalid_request", "invalid request")
 	}
 
-	var validErrs [][]validationErr
+	var validErrs []validationErr
 	transfers := make([]transfer.Transfer, 0, len(req))
 	for i := range req {
 		if t, vErrs := req[i].parse(); vErrs != nil {
 			logger.WarnContext(r.Context(), "error parsing transfer", "index", i, "error", vErrs)
-			validErrs = append(validErrs, vErrs)
+			for _, vErr := range vErrs {
+				vErr.Index = i
+				validErrs = append(validErrs, vErr)
+			}
 		} else {
 			transfers = append(transfers, *t)
 		}
 	}
 	if validErrs != nil {
-		return nil, newHandlerValidationError("validation_error", "failed to validate request", validErrs...)
+		return nil, newHandlerValidationError("validation_error", "failed to validate request", validErrs)
 	}
 
 	res, err := h.transferService.Create(r.Context(), transfers)

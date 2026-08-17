@@ -19,6 +19,7 @@ import (
 
 func TestAccountHandler_Create(t *testing.T) {
 	type expectedValidationErr struct {
+		index int
 		field string
 		key   string
 	}
@@ -122,7 +123,7 @@ func TestAccountHandler_Create(t *testing.T) {
 			mockFn:           nil,
 			expectedCode:     http.StatusUnprocessableEntity,
 			expectedKey:      "validation_error",
-			expectedValidErr: &expectedValidationErr{field: "user_data_128", key: "invalid_user_data_128"},
+			expectedValidErr: &expectedValidationErr{index: 0, field: "user_data_128", key: "invalid_user_data_128"},
 			expectedRes:      nil,
 		},
 		{
@@ -141,7 +142,7 @@ func TestAccountHandler_Create(t *testing.T) {
 			mockFn:           nil,
 			expectedCode:     http.StatusUnprocessableEntity,
 			expectedKey:      "validation_error",
-			expectedValidErr: &expectedValidationErr{field: "user_data_128", key: "negative_user_data_128"},
+			expectedValidErr: &expectedValidationErr{index: 0, field: "user_data_128", key: "negative_user_data_128"},
 			expectedRes:      nil,
 		},
 		{
@@ -160,7 +161,24 @@ func TestAccountHandler_Create(t *testing.T) {
 			mockFn:           nil,
 			expectedCode:     http.StatusUnprocessableEntity,
 			expectedKey:      "validation_error",
-			expectedValidErr: &expectedValidationErr{field: "user_data_128", key: "out_of_bounds_user_data_128"},
+			expectedValidErr: &expectedValidationErr{index: 0, field: "user_data_128", key: "out_of_bounds_user_data_128"},
+			expectedRes:      nil,
+		},
+		{
+			name: "a validation error in a later batch item reports its original index",
+			body: func() io.Reader {
+				badUD128 := "not-a-number"
+				jb, _ := json.Marshal([]CreateAccountReq{
+					{Ledger: 1, Code: 10},
+					{Ledger: 1, Code: 10},
+					{UserData128: &badUD128, Ledger: 1, Code: 10},
+				})
+				return bytes.NewBuffer(jb)
+			}(),
+			mockFn:           nil,
+			expectedCode:     http.StatusUnprocessableEntity,
+			expectedKey:      "validation_error",
+			expectedValidErr: &expectedValidationErr{index: 2, field: "user_data_128", key: "invalid_user_data_128"},
 			expectedRes:      nil,
 		},
 		{
@@ -212,12 +230,12 @@ func TestAccountHandler_Create(t *testing.T) {
 				}
 				if tt.expectedValidErr != nil {
 					var found bool
-					for _, vErrs := range he.validationErrors {
-						for _, vErr := range vErrs {
-							if vErr.Field == tt.expectedValidErr.field && vErr.Key == tt.expectedValidErr.key {
-								found = true
-								break
-							}
+					for _, vErr := range he.validationErrors {
+						if vErr.Index == tt.expectedValidErr.index &&
+							vErr.Field == tt.expectedValidErr.field &&
+							vErr.Key == tt.expectedValidErr.key {
+							found = true
+							break
 						}
 					}
 					if !found {
