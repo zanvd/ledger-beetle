@@ -58,17 +58,27 @@ func NewRabbitMQ(ctx context.Context, logger *slog.Logger, url string) (*RabbitM
 // Publish routes payload to a queue named dest via the default exchange,
 // declaring the queue if it doesn't already exist.
 func (r *RabbitMQ) Publish(ctx context.Context, dest string, payload []byte) error {
-	if _, err := r.channel.QueueDeclare(dest, true, false, false, false, nil); err != nil {
-		r.logger.ErrorContext(ctx, "failed to declare RabbitMQ queue", "queue", dest, "error", err)
-		return fmt.Errorf("error declaring RabbitMQ queue %q: %w", dest, err)
-	}
+	attempt := 0
+	if err := retryWithJitter(ctx, defaultPublishMaxAttempts, defaultPublishInitialDelay, defaultPublishMaxDelay, func() error {
+		attempt++
 
-	if err := r.channel.PublishWithContext(ctx, "", dest, false, false, amqp.Publishing{
-		ContentType: "application/json",
-		Body:        payload,
+		if _, err := r.channel.QueueDeclare(dest, true, false, false, false, nil); err != nil {
+			r.logger.WarnContext(ctx, "failed to declare RabbitMQ queue, retrying", "queue", dest, "attempt", attempt, "error", err)
+			return fmt.Errorf("error declaring RabbitMQ queue %q: %w", dest, err)
+		}
+
+		if err := r.channel.PublishWithContext(ctx, "", dest, false, false, amqp.Publishing{
+			ContentType: "application/json",
+			Body:        payload,
+		}); err != nil {
+			r.logger.WarnContext(ctx, "failed to publish RabbitMQ message, retrying", "queue", dest, "attempt", attempt, "error", err)
+			return fmt.Errorf("error publishing RabbitMQ message to queue %q: %w", dest, err)
+		}
+
+		return nil
 	}); err != nil {
 		r.logger.ErrorContext(ctx, "failed to publish RabbitMQ message", "queue", dest, "error", err)
-		return fmt.Errorf("error publishing RabbitMQ message to queue %q: %w", dest, err)
+		return err
 	}
 
 	r.logger.DebugContext(ctx, "published RabbitMQ message", "queue", dest)

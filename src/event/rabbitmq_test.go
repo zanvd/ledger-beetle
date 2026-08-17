@@ -84,9 +84,11 @@ func TestRabbitMQ_Publish(t *testing.T) {
 			t.Errorf("got body %q, want %q", gotMsg.Body, `{"id":1}`)
 		}
 	})
-	t.Run("a queue declare error is handled", func(t *testing.T) {
+	t.Run("a queue declare error is retried and eventually returned", func(t *testing.T) {
+		calls := 0
 		ch := &mockRMQChannel{
 			queueDeclareMock: func(string) (amqp.Queue, error) {
+				calls++
 				return amqp.Queue{}, errors.New("declare error")
 			},
 			publishMock: func(context.Context, string, string, bool, bool, amqp.Publishing) error {
@@ -99,10 +101,15 @@ func TestRabbitMQ_Publish(t *testing.T) {
 		if err := r.Publish(ctx, "account.create", []byte(`{}`)); err == nil {
 			t.Error("got nil error, want an error")
 		}
+		if calls != defaultPublishMaxAttempts {
+			t.Errorf("got %d declare attempts, want %d", calls, defaultPublishMaxAttempts)
+		}
 	})
-	t.Run("a publish error is handled", func(t *testing.T) {
+	t.Run("a publish error is retried and eventually returned", func(t *testing.T) {
+		calls := 0
 		ch := &mockRMQChannel{
 			publishMock: func(context.Context, string, string, bool, bool, amqp.Publishing) error {
+				calls++
 				return errors.New("publish error")
 			},
 		}
@@ -110,6 +117,29 @@ func TestRabbitMQ_Publish(t *testing.T) {
 
 		if err := r.Publish(ctx, "account.create", []byte(`{}`)); err == nil {
 			t.Error("got nil error, want an error")
+		}
+		if calls != defaultPublishMaxAttempts {
+			t.Errorf("got %d publish attempts, want %d", calls, defaultPublishMaxAttempts)
+		}
+	})
+	t.Run("a transient publish error is retried and recovers", func(t *testing.T) {
+		calls := 0
+		ch := &mockRMQChannel{
+			publishMock: func(context.Context, string, string, bool, bool, amqp.Publishing) error {
+				calls++
+				if calls < defaultPublishMaxAttempts {
+					return errors.New("publish error")
+				}
+				return nil
+			},
+		}
+		r := &RabbitMQ{channel: ch, logger: rabbitmqTestLogger}
+
+		if err := r.Publish(ctx, "account.create", []byte(`{}`)); err != nil {
+			t.Fatalf("got %v error, want nil error", err)
+		}
+		if calls != defaultPublishMaxAttempts {
+			t.Errorf("got %d publish attempts, want %d", calls, defaultPublishMaxAttempts)
 		}
 	})
 }
