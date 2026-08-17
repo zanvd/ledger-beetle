@@ -61,6 +61,16 @@ func (t *transfer) initDefaults() {
 		// full amount of the referenced pending transfer".
 		t.Amount = new(big.Int)
 	}
+	if t.DebitAccountID == nil {
+		// A zero debit account is meaningful, not just a default: for
+		// post_pending_transfer/void_pending_transfer it means "use the
+		// debit account of the referenced pending transfer".
+		t.DebitAccountID = new(big.Int)
+	}
+	if t.CreditAccountID == nil {
+		// Same as above, but for the credit account.
+		t.CreditAccountID = new(big.Int)
+	}
 }
 
 func (t *transfer) toLedger() beetle.Transfer {

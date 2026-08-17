@@ -267,6 +267,74 @@ func TestTransferPendingLifecycle(t *testing.T) {
 			t.Errorf("got debit account debits_posted %q, want %q", got, amount)
 		}
 	})
+
+	t.Run("voiding a pending transfer without repeating the account IDs succeeds", func(t *testing.T) {
+		accsBefore := c.listAccounts(ctx, t, debitID, creditID)
+		balancesBefore := make(map[string]lbhttp.ListAccountResponse, len(accsBefore))
+		for _, a := range accsBefore {
+			balancesBefore[a.ID] = a
+		}
+		debitsPostedBefore := balancesBefore[debitID].DebitsPosted
+
+		amount := "30"
+		pendingRes := c.createTransfers(ctx, t, []lbhttp.CreateTransferRequest{
+			{
+				DebitAccountID:  &debitID,
+				CreditAccountID: &creditID,
+				Amount:          &amount,
+				Ledger:          ptr(uint32(testLedger)),
+				Code:            ptr(uint16(1)),
+				Timeout:         ptr(uint32(60)),
+				Flags:           lbhttp.TransferFlags{Pending: true},
+			},
+		})
+		if len(pendingRes.Created) != 1 {
+			t.Fatalf("got %d created transfers, want 1 (failed: %+v)", len(pendingRes.Created), pendingRes.Failed)
+		}
+		pending := pendingRes.Created[0]
+
+		// debit_account_id/credit_account_id are intentionally omitted:
+		// TigerBeetle inherits them from the referenced pending transfer.
+		voidRes := c.createTransfers(ctx, t, []lbhttp.CreateTransferRequest{
+			{
+				PendingID: &pending.ID,
+				Ledger:    ptr(uint32(testLedger)),
+				Code:      ptr(uint16(1)),
+				Flags:     lbhttp.TransferFlags{VoidPendingTransfer: true},
+			},
+		})
+		if len(voidRes.Created) != 1 {
+			t.Fatalf("got %d created transfers, want 1 (failed: %+v)", len(voidRes.Created), voidRes.Failed)
+		}
+		void := voidRes.Created[0]
+		if !void.Flags.VoidPendingTransfer {
+			t.Errorf("got flags %+v, want VoidPendingTransfer set", void.Flags)
+		}
+		// TigerBeetle echoes back what was submitted, not the resolved
+		// accounts, so the created record still reports "0" here; the
+		// account IDs are only resolved internally for the balance update,
+		// which the assertions below verify actually happened.
+		if void.DebitAccountID != "0" {
+			t.Errorf("got void debit_account_id %q, want %q (as submitted)", void.DebitAccountID, "0")
+		}
+		if void.CreditAccountID != "0" {
+			t.Errorf("got void credit_account_id %q, want %q (as submitted)", void.CreditAccountID, "0")
+		}
+
+		accs := c.listAccounts(ctx, t, debitID, creditID)
+		balances := make(map[string]lbhttp.ListAccountResponse, len(accs))
+		for _, a := range accs {
+			balances[a.ID] = a
+		}
+		// Voiding releases the pending reservation without posting it, so
+		// pending funds return to zero and posted debits stay unchanged.
+		if got := balances[debitID].DebitsPending; got != "0" {
+			t.Errorf("got debit account debits_pending %q, want %q", got, "0")
+		}
+		if got := balances[debitID].DebitsPosted; got != debitsPostedBefore {
+			t.Errorf("got debit account debits_posted %q after void, want unchanged %q", got, debitsPostedBefore)
+		}
+	})
 }
 
 func TestTransferBatchCreateAndList(t *testing.T) {

@@ -445,6 +445,30 @@ func TestCreateTransferRequest_Parse(t *testing.T) {
 	}
 }
 
+func TestCreateTransferRequest_Parse_omittedAccountIDs(t *testing.T) {
+	// debit_account_id/credit_account_id are optional: a
+	// post_pending_transfer/void_pending_transfer inherits them from the
+	// referenced pending transfer. Omitting them must parse cleanly (nil,
+	// no validation error) rather than fail - the repository layer is
+	// responsible for defaulting the nils before they reach TigerBeetle.
+	pendingID := "4"
+	req := CreateTransferRequest{
+		PendingID: &pendingID,
+		Flags:     TransferFlags{PostPendingTransfer: true},
+	}
+
+	got, vErrs := req.parse()
+	if vErrs != nil {
+		t.Fatalf("got validation errors %+v, want none", vErrs)
+	}
+	if got.DebitAccountID != nil {
+		t.Errorf("got DebitAccountID %v, want nil", got.DebitAccountID)
+	}
+	if got.CreditAccountID != nil {
+		t.Errorf("got CreditAccountID %v, want nil", got.CreditAccountID)
+	}
+}
+
 func TestTransferFlags_ToUint16(t *testing.T) {
 	tests := []struct {
 		name  string

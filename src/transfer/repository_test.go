@@ -32,6 +32,62 @@ func sampleTransfers() []transfer {
 	}
 }
 
+func TestTransfer_initDefaults(t *testing.T) {
+	t.Run("nil optional fields are defaulted to zero, not left nil", func(t *testing.T) {
+		tx := transfer{Ledger: 1, Code: 1}
+		tx.initDefaults()
+
+		if tx.ID == nil {
+			t.Fatal("expected ID to be assigned, got nil")
+		}
+		for name, got := range map[string]*big.Int{
+			"DebitAccountID":  tx.DebitAccountID,
+			"CreditAccountID": tx.CreditAccountID,
+			"PendingID":       tx.PendingID,
+			"UserData128":     tx.UserData128,
+			"Amount":          tx.Amount,
+		} {
+			if got == nil {
+				t.Errorf("expected %s to be defaulted to zero, got nil", name)
+			} else if got.Sign() != 0 {
+				t.Errorf("expected %s to default to 0, got %s", name, got)
+			}
+		}
+
+		// The whole point of defaulting instead of leaving nil is that
+		// toLedger() must not panic converting these fields to Uint128
+		// (see beetle.BigIntToUint128, which panics on a nil *big.Int).
+		tx.toLedger()
+	})
+
+	t.Run("explicit values are preserved", func(t *testing.T) {
+		tx := transfer{
+			DebitAccountID:  big.NewInt(10),
+			CreditAccountID: big.NewInt(20),
+			PendingID:       big.NewInt(30),
+			UserData128:     big.NewInt(40),
+			Amount:          big.NewInt(50),
+		}
+		tx.initDefaults()
+
+		if tx.DebitAccountID.Cmp(big.NewInt(10)) != 0 {
+			t.Errorf("expected DebitAccountID to stay 10, got %s", tx.DebitAccountID)
+		}
+		if tx.CreditAccountID.Cmp(big.NewInt(20)) != 0 {
+			t.Errorf("expected CreditAccountID to stay 20, got %s", tx.CreditAccountID)
+		}
+		if tx.PendingID.Cmp(big.NewInt(30)) != 0 {
+			t.Errorf("expected PendingID to stay 30, got %s", tx.PendingID)
+		}
+		if tx.UserData128.Cmp(big.NewInt(40)) != 0 {
+			t.Errorf("expected UserData128 to stay 40, got %s", tx.UserData128)
+		}
+		if tx.Amount.Cmp(big.NewInt(50)) != 0 {
+			t.Errorf("expected Amount to stay 50, got %s", tx.Amount)
+		}
+	})
+}
+
 func TestRepository_create(t *testing.T) {
 	ctx := context.Background()
 	ledgerErr := errors.New("ledger error")
@@ -111,6 +167,38 @@ func TestRepository_create(t *testing.T) {
 				t.Errorf("expected no error, got %v", gotErr)
 			}
 		})
+	}
+}
+
+// TestRepository_create_nilAccountIDs is a regression test: a
+// post_pending_transfer/void_pending_transfer is allowed to omit
+// DebitAccountID/CreditAccountID (they're inherited from the referenced
+// pending transfer), which left them nil all the way to
+// beetle.BigIntToUint128 and panicked. create() must handle this without
+// panicking.
+func TestRepository_create_nilAccountIDs(t *testing.T) {
+	ctx := context.Background()
+	l := &mockLedger{createTransfersMock: func() ([]beetle.CreateTransferResult, error) {
+		return []beetle.CreateTransferResult{{Status: beetle.TransferCreated}}, nil
+	}}
+	r := NewRepository(l)
+
+	txs := []transfer{
+		{
+			ID:        big.NewInt(1),
+			PendingID: big.NewInt(1),
+			Ledger:    1,
+			Code:      1,
+			Flags:     1 << 2, // post_pending_transfer
+		},
+	}
+
+	res, err := r.create(ctx, txs)
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	if len(res.created) != 1 {
+		t.Fatalf("expected 1 created transfer, got %d", len(res.created))
 	}
 }
 
