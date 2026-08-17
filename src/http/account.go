@@ -54,34 +54,28 @@ type AccountFlags struct {
 	Closed                     bool `json:"closed"`
 }
 
+// bits returns each flag paired with its TigerBeetle bit position, declared
+// once so toUint16 and accountFlagsFromUint16 share a single source of
+// truth instead of hand-duplicating bit positions in both directions.
+func (f *AccountFlags) bits() []flagBit {
+	return []flagBit{
+		{0, &f.Linked},
+		{1, &f.DebitsMustNotExceedCredits},
+		{2, &f.CreditsMustNotExceedDebits},
+		{3, &f.History},
+		// bit 4 reserved for "imported" (unsupported, see type comment above)
+		{5, &f.Closed},
+	}
+}
+
 func (f AccountFlags) toUint16() uint16 {
-	var flags uint16
-	if f.Linked {
-		flags |= 1 << 0
-	}
-	if f.DebitsMustNotExceedCredits {
-		flags |= 1 << 1
-	}
-	if f.CreditsMustNotExceedDebits {
-		flags |= 1 << 2
-	}
-	if f.History {
-		flags |= 1 << 3
-	}
-	if f.Closed {
-		flags |= 1 << 5
-	}
-	return flags
+	return encodeFlags((&f).bits())
 }
 
 func accountFlagsFromUint16(flags uint16) AccountFlags {
-	return AccountFlags{
-		Linked:                     flags&(1<<0) != 0,
-		DebitsMustNotExceedCredits: flags&(1<<1) != 0,
-		CreditsMustNotExceedDebits: flags&(1<<2) != 0,
-		History:                    flags&(1<<3) != 0,
-		Closed:                     flags&(1<<5) != 0,
-	}
+	var f AccountFlags
+	decodeFlags(flags, f.bits())
+	return f
 }
 
 type accountHandler struct {

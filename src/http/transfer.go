@@ -59,46 +59,30 @@ type TransferFlags struct {
 	ClosingCredit       bool `json:"closing_credit"`
 }
 
+// bits returns each flag paired with its TigerBeetle bit position, declared
+// once so toUint16 and transferFlagsFromUint16 share a single source of
+// truth instead of hand-duplicating bit positions in both directions.
+func (f *TransferFlags) bits() []flagBit {
+	return []flagBit{
+		{0, &f.Linked},
+		{1, &f.Pending},
+		{2, &f.PostPendingTransfer},
+		{3, &f.VoidPendingTransfer},
+		{4, &f.BalancingDebit},
+		{5, &f.BalancingCredit},
+		{6, &f.ClosingDebit},
+		{7, &f.ClosingCredit},
+	}
+}
+
 func (f TransferFlags) toUint16() uint16 {
-	var flags uint16
-	if f.Linked {
-		flags |= 1 << 0
-	}
-	if f.Pending {
-		flags |= 1 << 1
-	}
-	if f.PostPendingTransfer {
-		flags |= 1 << 2
-	}
-	if f.VoidPendingTransfer {
-		flags |= 1 << 3
-	}
-	if f.BalancingDebit {
-		flags |= 1 << 4
-	}
-	if f.BalancingCredit {
-		flags |= 1 << 5
-	}
-	if f.ClosingDebit {
-		flags |= 1 << 6
-	}
-	if f.ClosingCredit {
-		flags |= 1 << 7
-	}
-	return flags
+	return encodeFlags((&f).bits())
 }
 
 func transferFlagsFromUint16(flags uint16) TransferFlags {
-	return TransferFlags{
-		Linked:              flags&(1<<0) != 0,
-		Pending:             flags&(1<<1) != 0,
-		PostPendingTransfer: flags&(1<<2) != 0,
-		VoidPendingTransfer: flags&(1<<3) != 0,
-		BalancingDebit:      flags&(1<<4) != 0,
-		BalancingCredit:     flags&(1<<5) != 0,
-		ClosingDebit:        flags&(1<<6) != 0,
-		ClosingCredit:       flags&(1<<7) != 0,
-	}
+	var f TransferFlags
+	decodeFlags(flags, f.bits())
+	return f
 }
 
 type transferHandler struct {
