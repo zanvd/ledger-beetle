@@ -55,6 +55,12 @@ func (t *transfer) initDefaults() {
 	if t.UserData128 == nil {
 		t.UserData128 = new(big.Int)
 	}
+	if t.Amount == nil {
+		// A zero amount is meaningful, not just a default: for
+		// post_pending_transfer/void_pending_transfer it means "use the
+		// full amount of the referenced pending transfer".
+		t.Amount = new(big.Int)
+	}
 }
 
 func (t *transfer) toLedger() beetle.Transfer {
