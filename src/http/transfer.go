@@ -107,7 +107,6 @@ type CreateTransferRequest struct {
 	Ledger          *uint32       `json:"ledger,omitempty"`
 	Code            *uint16       `json:"code,omitempty"`
 	Flags           TransferFlags `json:"flags,omitempty"`
-	Timestamp       *uint64       `json:"timestamp,omitempty"`
 }
 
 func (r CreateTransferRequest) parse() (*transfer.Transfer, []validationErr) {
@@ -160,7 +159,6 @@ func (r CreateTransferRequest) parse() (*transfer.Transfer, []validationErr) {
 		Ledger:          derefOr(r.Ledger, uint32(0)),
 		Code:            derefOr(r.Code, uint16(0)),
 		Flags:           r.Flags.toUint16(),
-		Timestamp:       derefOr(r.Timestamp, uint64(0)),
 	}, vErrs
 }
 
