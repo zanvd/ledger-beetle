@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -37,7 +38,11 @@ func run() error {
 		return err
 	}
 
-	logger := newLogger(cfg.Logging)
+	logger, err := newLogger(os.Stdout, cfg.Logging)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "failed to create logger: %v\n", err)
+		return err
+	}
 	slog.SetDefault(logger)
 
 	logger.DebugContext(
@@ -116,24 +121,35 @@ func closeServices(ctx context.Context, closers ...func(context.Context) error) 
 	return errs
 }
 
-func newLogger(cfg config.Logging) *slog.Logger {
+var (
+	errUnsupportedLogLevel  = errors.New("unsupported log level")
+	errUnsupportedLogFormat = errors.New("unsupported log format")
+)
+
+func newLogger(w io.Writer, cfg config.Logging) (*slog.Logger, error) {
 	var level slog.Level
 	switch cfg.Level {
-	case "debug":
+	case config.LogLevelDebug:
 		level = slog.LevelDebug
-	case "info":
+	case config.LogLevelInfo:
 		level = slog.LevelInfo
-	case "warn":
+	case config.LogLevelWarn:
 		level = slog.LevelWarn
-	case "error":
+	case config.LogLevelError:
 		level = slog.LevelError
+	default:
+		return nil, fmt.Errorf("%w: %q", errUnsupportedLogLevel, cfg.Level)
 	}
 
 	opts := &slog.HandlerOptions{Level: level}
-	if cfg.Format == "text" {
-		return slog.New(slog.NewTextHandler(os.Stdout, opts))
+	switch cfg.Format {
+	case config.LogFormatJSON:
+		return slog.New(slog.NewJSONHandler(w, opts)), nil
+	case config.LogFormatText:
+		return slog.New(slog.NewTextHandler(w, opts)), nil
+	default:
+		return nil, fmt.Errorf("%w: %q", errUnsupportedLogFormat, cfg.Format)
 	}
-	return slog.New(slog.NewJSONHandler(os.Stdout, opts))
 }
 
 type eventPublisher interface {

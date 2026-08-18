@@ -32,9 +32,25 @@ type HTTP struct {
 }
 
 type Logging struct {
-	Level  string `yaml:"level"`
-	Format string `yaml:"format"`
+	Level  LogLevel  `yaml:"level"`
+	Format LogFormat `yaml:"format"`
 }
+
+type LogLevel string
+
+const (
+	LogLevelDebug LogLevel = "debug"
+	LogLevelInfo  LogLevel = "info"
+	LogLevelWarn  LogLevel = "warn"
+	LogLevelError LogLevel = "error"
+)
+
+type LogFormat string
+
+const (
+	LogFormatJSON LogFormat = "json"
+	LogFormatText LogFormat = "text"
+)
 
 type Event struct {
 	Driver                 EventDriver    `yaml:"driver"`
@@ -74,8 +90,8 @@ func defaults() Config {
 			IdleTimeout:       Duration(90 * time.Second),
 		},
 		Logging: Logging{
-			Level:  "debug",
-			Format: "json",
+			Level:  LogLevelDebug,
+			Format: LogFormatJSON,
 		},
 		Event: Event{
 			Driver:                 "noop",
@@ -112,13 +128,13 @@ func decode(r io.Reader) (*Config, error) {
 
 func (c Config) validate() error {
 	switch c.Logging.Level {
-	case "debug", "info", "warn", "error":
+	case LogLevelDebug, LogLevelInfo, LogLevelWarn, LogLevelError:
 	default:
 		return fmt.Errorf("logging.level: unknown level %q", c.Logging.Level)
 	}
 
 	switch c.Logging.Format {
-	case "json", "text":
+	case LogFormatJSON, LogFormatText:
 	default:
 		return fmt.Errorf("logging.format: unknown format %q", c.Logging.Format)
 	}

@@ -30,8 +30,8 @@ logging:
 			t.Fatalf("got %v error, want nil error", err)
 		}
 
-		if cfg.Logging.Level != "info" {
-			t.Errorf("got logging.level %q, want %q", cfg.Logging.Level, "info")
+		if cfg.Logging.Level != LogLevelInfo {
+			t.Errorf("got logging.level %q, want %q", cfg.Logging.Level, LogLevelInfo)
 		}
 		if cfg.HTTP.Address != ":8080" {
 			t.Errorf("got http.address %q, want default %q", cfg.HTTP.Address, ":8080")
@@ -76,7 +76,7 @@ event:
 				WriteTimeout:      Duration(15 * time.Second),
 				IdleTimeout:       Duration(60 * time.Second),
 			},
-			Logging: Logging{Level: "warn", Format: "text"},
+			Logging: Logging{Level: LogLevelWarn, Format: LogFormatText},
 			Event: Event{
 				Driver:                 EventDriverKafka,
 				PublishShutdownTimeout: Duration(15 * time.Second),
@@ -104,6 +104,32 @@ event:
 			}
 			if cfg.Event.Driver != d.want {
 				t.Errorf("got event.driver %q, want %q", cfg.Event.Driver, d.want)
+			}
+		}
+	})
+
+	t.Run("every log level constant decodes as itself", func(t *testing.T) {
+		levels := []LogLevel{LogLevelDebug, LogLevelInfo, LogLevelWarn, LogLevelError}
+		for _, want := range levels {
+			cfg, err := decode(strings.NewReader("logging:\n  level: " + string(want) + "\n"))
+			if err != nil {
+				t.Fatalf("got %v error decoding level %q, want nil error", err, want)
+			}
+			if cfg.Logging.Level != want {
+				t.Errorf("got logging.level %q, want %q", cfg.Logging.Level, want)
+			}
+		}
+	})
+
+	t.Run("every log format constant decodes as itself", func(t *testing.T) {
+		formats := []LogFormat{LogFormatJSON, LogFormatText}
+		for _, want := range formats {
+			cfg, err := decode(strings.NewReader("logging:\n  format: " + string(want) + "\n"))
+			if err != nil {
+				t.Fatalf("got %v error decoding format %q, want nil error", err, want)
+			}
+			if cfg.Logging.Format != want {
+				t.Errorf("got logging.format %q, want %q", cfg.Logging.Format, want)
 			}
 		}
 	})
