@@ -3,12 +3,13 @@ package http
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
+	"math/rand/v2"
 	"net/http"
 	"sync"
 	"sync/atomic"
@@ -106,9 +107,12 @@ func shutdownGuard[T any](s *Server, next jsonHandlerFunc[T]) jsonHandlerFunc[T]
 }
 
 func generateReqID() string {
-	b := make([]byte, 8)
-	_, _ = rand.Read(b)
-	return hex.EncodeToString(b)
+	var b [8]byte
+	binary.BigEndian.PutUint64(b[:], rand.Uint64())
+
+	var id [16]byte
+	hex.Encode(id[:], b[:])
+	return string(id[:])
 }
 
 func reqLogger(l *slog.Logger, next http.HandlerFunc) http.HandlerFunc {

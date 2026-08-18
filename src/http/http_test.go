@@ -1,13 +1,107 @@
 package http
 
 import (
+	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"ledger-beetle/logging"
 )
+
+const reqIDLen = 16
+
+func TestGenerateReqID(t *testing.T) {
+	const n = 1000
+
+	seen := make(map[string]struct{}, n)
+	zeros := 0
+
+	for range n {
+		id := generateReqID()
+
+		if len(id) != reqIDLen {
+			t.Fatalf("expected a %d character ID, got %d (%q)", reqIDLen, len(id), id)
+		}
+		if _, err := hex.DecodeString(id); err != nil {
+			t.Fatalf("ID %q is not valid hex: %v", id, err)
+		}
+		if id == strings.Repeat("0", reqIDLen) {
+			zeros++
+		}
+		if _, dup := seen[id]; dup {
+			t.Fatalf("duplicate request ID %q within %d calls", id, n)
+		}
+		seen[id] = struct{}{}
+	}
+
+	// The regression this guards: a broken entropy source used to leave the
+	// ID buffer untouched, so every request got the same all-zero ID.
+	if zeros == n {
+		t.Errorf("every one of the %d IDs was all zeros", n)
+	}
+	if len(seen) != n {
+		t.Errorf("expected %d unique IDs, got %d", n, len(seen))
+	}
+}
+
+func TestReqLogger_SetsRequestIDHeaderAndContextLogger(t *testing.T) {
+	base := slog.New(slog.NewTextHandler(io.Discard, nil))
+
+	var gotCtxLogger *slog.Logger
+	called := false
+	next := func(w http.ResponseWriter, r *http.Request) {
+		called = true
+		gotCtxLogger = logging.LoggerFromContext(r.Context())
+	}
+
+	handler := reqLogger(base, next)
+	rec := httptest.NewRecorder()
+	handler(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+
+	if !called {
+		t.Fatal("expected the next handler to be invoked")
+	}
+
+	id := rec.Header().Get("X-Request-ID")
+	if len(id) != reqIDLen {
+		t.Errorf("expected a %d character X-Request-ID, got %q", reqIDLen, id)
+	}
+	if _, err := hex.DecodeString(id); err != nil {
+		t.Errorf("X-Request-ID %q is not valid hex: %v", id, err)
+	}
+
+	// The context logger must be the request-scoped one carrying the ID,
+	// not the bare base logger and not slog's default.
+	if gotCtxLogger == nil {
+		t.Fatal("expected a logger in the request context")
+	}
+	if gotCtxLogger == base {
+		t.Error("expected the context logger to be decorated with request attributes")
+	}
+	if gotCtxLogger == slog.Default() {
+		t.Error("expected the context logger to come from reqLogger, not slog.Default()")
+	}
+}
+
+func TestReqLogger_UsesDistinctIDPerRequest(t *testing.T) {
+	base := slog.New(slog.NewTextHandler(io.Discard, nil))
+	handler := reqLogger(base, func(w http.ResponseWriter, r *http.Request) {})
+
+	first := httptest.NewRecorder()
+	handler(first, httptest.NewRequest(http.MethodGet, "/", nil))
+	second := httptest.NewRecorder()
+	handler(second, httptest.NewRequest(http.MethodGet, "/", nil))
+
+	if a, b := first.Header().Get("X-Request-ID"), second.Header().Get("X-Request-ID"); a == b {
+		t.Errorf("expected distinct request IDs across requests, both were %q", a)
+	}
+}
 
 func TestShutdownGuard_BlocksWhenShuttingDown(t *testing.T) {
 	s := &Server{}
