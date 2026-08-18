@@ -2,24 +2,22 @@ package account
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-	"ledger-beetle/logging"
 	"math/big"
-	"sync"
+
+	"ledger-beetle/event"
+	"ledger-beetle/logging"
 )
 
 type Service struct {
-	publisher   publisher
-	publisherWg *sync.WaitGroup
-	repo        repo
+	pubBatch *event.Batch[Account]
+	repo     repo
 }
 
 func NewService(p publisher, r repo) *Service {
 	return &Service{
-		publisher:   p,
-		publisherWg: &sync.WaitGroup{},
-		repo:        r,
+		pubBatch: event.NewBatch(p, CreateAccDest, "account", func(a Account) *big.Int { return a.ID }),
+		repo:     r,
 	}
 }
 
@@ -117,43 +115,13 @@ func (s Service) Create(ctx context.Context, accounts []Account) (CreateResult, 
 		})
 	}
 
-	s.publisherWg.Add(1)
-	go func(pubCtx context.Context, createdAccounts []Account) {
-		defer s.publisherWg.Done()
-		defer func() {
-			if r := recover(); r != nil {
-				logger.ErrorContext(pubCtx, "panic while publishing accounts", "panic", r)
-			}
-		}()
-
-		for i := range createdAccounts {
-			a, err := json.Marshal(createdAccounts[i])
-			if err != nil {
-				logger.ErrorContext(pubCtx, "error marshaling account", "id", createdAccounts[i].ID, "error", err)
-				continue
-			}
-			if err := s.publisher.Publish(pubCtx, CreateAccDest, a); err != nil {
-				logger.ErrorContext(pubCtx, "error publishing account", "id", createdAccounts[i].ID, "error", err)
-			}
-		}
-	}(context.WithoutCancel(ctx), res.Created)
+	s.pubBatch.Go(ctx, res.Created)
 
 	return res, nil
 }
 
 func (s Service) Close(ctx context.Context) error {
-	done := make(chan struct{})
-	go func() {
-		s.publisherWg.Wait()
-		close(done)
-	}()
-
-	select {
-	case <-done:
-		return nil
-	case <-ctx.Done():
-		return fmt.Errorf("timed out waiting for account publishes to finish: %w", ctx.Err())
-	}
+	return s.pubBatch.Wait(ctx)
 }
 
 func (s Service) List(ctx context.Context, ids []*big.Int) ([]Account, error) {

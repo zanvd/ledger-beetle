@@ -2,25 +2,22 @@ package transfer
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"math/big"
-	"sync"
 
+	"ledger-beetle/event"
 	"ledger-beetle/logging"
 )
 
 type Service struct {
-	publisher   publisher
-	publisherWg *sync.WaitGroup
-	repo        repo
+	pubBatch *event.Batch[Transfer]
+	repo     repo
 }
 
 func NewService(p publisher, r repo) *Service {
 	return &Service{
-		publisher:   p,
-		publisherWg: &sync.WaitGroup{},
-		repo:        r,
+		pubBatch: event.NewBatch(p, CreateTransferDest, "transfer", func(t Transfer) *big.Int { return t.ID }),
+		repo:     r,
 	}
 }
 
@@ -121,43 +118,13 @@ func (s Service) Create(ctx context.Context, transfers []Transfer) (CreateResult
 		})
 	}
 
-	s.publisherWg.Add(1)
-	go func(pubCtx context.Context, createdTransfers []Transfer) {
-		defer s.publisherWg.Done()
-		defer func() {
-			if r := recover(); r != nil {
-				logger.ErrorContext(pubCtx, "panic while publishing transfers", "panic", r)
-			}
-		}()
-
-		for i := range createdTransfers {
-			t, err := json.Marshal(createdTransfers[i])
-			if err != nil {
-				logger.ErrorContext(pubCtx, "error marshaling transfer", "id", createdTransfers[i].ID, "error", err)
-				continue
-			}
-			if err := s.publisher.Publish(pubCtx, CreateTransferDest, t); err != nil {
-				logger.ErrorContext(pubCtx, "error publishing transfer", "id", createdTransfers[i].ID, "error", err)
-			}
-		}
-	}(context.WithoutCancel(ctx), res.Created)
+	s.pubBatch.Go(ctx, res.Created)
 
 	return res, nil
 }
 
 func (s Service) Close(ctx context.Context) error {
-	done := make(chan struct{})
-	go func() {
-		s.publisherWg.Wait()
-		close(done)
-	}()
-
-	select {
-	case <-done:
-		return nil
-	case <-ctx.Done():
-		return fmt.Errorf("timed out waiting for transfer publishes to finish: %w", ctx.Err())
-	}
+	return s.pubBatch.Wait(ctx)
 }
 
 func (s Service) List(ctx context.Context, ids []*big.Int) ([]Transfer, error) {
