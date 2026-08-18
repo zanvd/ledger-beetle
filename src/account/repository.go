@@ -183,9 +183,7 @@ func (r Repository) create(ctx context.Context, accounts []account) (repoCreateR
 	return res, nil
 }
 
-func (r Repository) list(ctx context.Context, ids []*big.Int) ([]account, error) {
-	logger := logging.LoggerFromContext(ctx)
-
+func (r Repository) list(_ context.Context, ids []*big.Int) ([]account, error) {
 	ledgerIDs := make([]beetle.Uint128, 0, len(ids))
 	for i := range ids {
 		ledgerIDs = append(ledgerIDs, beetle.BigIntToUint128(ids[i]))
@@ -193,7 +191,6 @@ func (r Repository) list(ctx context.Context, ids []*big.Int) ([]account, error)
 
 	accounts, err := r.ledger.LookupAccounts(ledgerIDs)
 	if err != nil {
-		logger.ErrorContext(ctx, "error listing accounts", "ids", ids, "error", err)
 		return nil, fmt.Errorf("error listing accounts: %w: %v", ledgerError, err)
 	}
 
