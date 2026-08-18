@@ -21,37 +21,40 @@ const (
 // backing off exponentially between attempts with full jitter (see
 // https://aws.amazon.com/blogs/architecture/exponential-backoff-and-jitter/)
 // so that concurrently retrying clients don't all retry in lockstep.
+//
+// fn is never called once ctx is done, so an already-canceled or expired
+// context short-circuits immediately with ctx.Err() and no attempts.
 func retryWithJitter(ctx context.Context, maxAttempts int, initialDelay, maxDelay time.Duration, fn func() error) error {
 	delay := initialDelay
 
 	var err error
 	for attempt := 1; attempt <= maxAttempts; attempt++ {
-		if err = fn(); err == nil {
-			return nil
-		}
-		if attempt == maxAttempts {
-			break
+		if attempt > 1 {
+			select {
+			case <-time.After(jitter(delay)):
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+
+			delay *= 2
+			if delay > maxDelay {
+				delay = maxDelay
+			}
 		}
 
-		// Check ctx.Done() non-blockingly first: if it's already closed,
-		// select below could otherwise race it against the timer and,
-		// since select picks uniformly among ready cases, occasionally
-		// choose to wait out the timer instead of honoring cancellation.
+		// fn typically performs a real network call, so never start one
+		// under a context that is already done. Checking here also settles
+		// the race in the select above: since select picks uniformly among
+		// ready cases, a short jittered delay can win over an already-closed
+		// Done channel, and cancellation is then honored here instead.
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
 		default:
 		}
 
-		select {
-		case <-time.After(jitter(delay)):
-		case <-ctx.Done():
-			return ctx.Err()
-		}
-
-		delay *= 2
-		if delay > maxDelay {
-			delay = maxDelay
+		if err = fn(); err == nil {
+			return nil
 		}
 	}
 
