@@ -78,13 +78,33 @@ event:
 			},
 			Logging: Logging{Level: "warn", Format: "text"},
 			Event: Event{
-				Driver:                 "kafka",
+				Driver:                 EventDriverKafka,
 				PublishShutdownTimeout: Duration(15 * time.Second),
 				Kafka:                  KafkaConfig{Brokers: []string{"broker-1:9092", "broker-2:9092"}},
 			},
 		}
 		if diff := cmp.Diff(want, cfg); diff != "" {
 			t.Errorf("config mismatch (-want +got):\n%s", diff)
+		}
+	})
+
+	t.Run("every event driver constant decodes as itself", func(t *testing.T) {
+		drivers := []struct {
+			yaml string
+			want EventDriver
+		}{
+			{"event:\n  driver: noop\n", EventDriverNoOp},
+			{"event:\n  driver: kafka\n  kafka:\n    brokers: [\"broker:9092\"]\n", EventDriverKafka},
+			{"event:\n  driver: rabbitmq\n  rabbitmq:\n    url: amqp://localhost\n", EventDriverRabbitMQ},
+		}
+		for _, d := range drivers {
+			cfg, err := decode(strings.NewReader(d.yaml))
+			if err != nil {
+				t.Fatalf("got %v error decoding driver %q, want nil error", err, d.want)
+			}
+			if cfg.Event.Driver != d.want {
+				t.Errorf("got event.driver %q, want %q", cfg.Event.Driver, d.want)
+			}
 		}
 	})
 

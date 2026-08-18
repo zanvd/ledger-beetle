@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -139,19 +140,27 @@ type eventPublisher interface {
 	Publish(context.Context, string, []byte) error
 }
 
+// errUnsupportedEventDriver reports a config.EventDriver that config
+// validation accepts but this package has no case for. Reaching it means the
+// two have drifted, so it fails startup rather than degrading to NoOp.
+var errUnsupportedEventDriver = errors.New("unsupported event driver")
+
 // newEventPublisher constructs the configured event driver and a close
 // func that shuts it down cleanly, normalizing Kafka's and RabbitMQ's
 // differing Close signatures into one.
 func newEventPublisher(ctx context.Context, logger *slog.Logger, cfg config.Event) (eventPublisher, func() error, error) {
 	switch cfg.Driver {
-	case "kafka":
+	case config.EventDriverNoOp:
+		logger.DebugContext(ctx, "creating no-op publisher")
+		return event.NoOp{}, func() error { return nil }, nil
+	case config.EventDriverKafka:
 		logger.DebugContext(ctx, "creating Kafka publisher", "brokers", cfg.Kafka.Brokers)
 		k, err := event.NewKafka(ctx, logger, cfg.Kafka.Brokers)
 		if err != nil {
 			return nil, nil, fmt.Errorf("error creating Kafka publisher: %w", err)
 		}
 		return k, func() error { k.Close(); return nil }, nil
-	case "rabbitmq":
+	case config.EventDriverRabbitMQ:
 		logger.DebugContext(ctx, "creating RabbitMQ publisher", "URL", cfg.RabbitMQ.URL)
 		queues := []string{account.CreateAccDest, transfer.CreateTransferDest}
 		r, err := event.NewRabbitMQ(ctx, logger, cfg.RabbitMQ.URL, queues)
@@ -160,6 +169,6 @@ func newEventPublisher(ctx context.Context, logger *slog.Logger, cfg config.Even
 		}
 		return r, r.Close, nil
 	default:
-		return event.NoOp{}, func() error { return nil }, nil
+		return nil, nil, fmt.Errorf("%w: %q", errUnsupportedEventDriver, cfg.Driver)
 	}
 }

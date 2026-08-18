@@ -37,11 +37,19 @@ type Logging struct {
 }
 
 type Event struct {
-	Driver                 string         `yaml:"driver"`
+	Driver                 EventDriver    `yaml:"driver"`
 	PublishShutdownTimeout Duration       `yaml:"publish_shutdown_timeout"`
 	Kafka                  KafkaConfig    `yaml:"kafka"`
 	RabbitMQ               RabbitMQConfig `yaml:"rabbitmq"`
 }
+
+type EventDriver string
+
+const (
+	EventDriverNoOp     EventDriver = "noop"
+	EventDriverKafka    EventDriver = "kafka"
+	EventDriverRabbitMQ EventDriver = "rabbitmq"
+)
 
 type KafkaConfig struct {
 	Brokers []string `yaml:"brokers"`
@@ -120,12 +128,12 @@ func (c Config) validate() error {
 	}
 
 	switch c.Event.Driver {
-	case "noop":
-	case "kafka":
+	case EventDriverNoOp:
+	case EventDriverKafka:
 		if len(c.Event.Kafka.Brokers) == 0 {
 			return errors.New(`event.kafka.brokers: at least one broker is required when event.driver is "kafka"`)
 		}
-	case "rabbitmq":
+	case EventDriverRabbitMQ:
 		if c.Event.RabbitMQ.URL == "" {
 			return errors.New(`event.rabbitmq.url: required when event.driver is "rabbitmq"`)
 		}
