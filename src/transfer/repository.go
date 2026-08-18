@@ -232,9 +232,7 @@ func (r Repository) create(ctx context.Context, transfers []transfer) (repoCreat
 	return res, nil
 }
 
-func (r Repository) list(ctx context.Context, ids []*big.Int) ([]transfer, error) {
-	logger := logging.LoggerFromContext(ctx)
-
+func (r Repository) list(_ context.Context, ids []*big.Int) ([]transfer, error) {
 	ledgerIDs := make([]beetle.Uint128, 0, len(ids))
 	for i := range ids {
 		ledgerIDs = append(ledgerIDs, beetle.BigIntToUint128(ids[i]))
@@ -242,7 +240,6 @@ func (r Repository) list(ctx context.Context, ids []*big.Int) ([]transfer, error
 
 	transfers, err := r.ledger.LookupTransfers(ledgerIDs)
 	if err != nil {
-		logger.ErrorContext(ctx, "error listing transfers", "ids", ids, "error", err)
 		return nil, fmt.Errorf("error listing transfers: %w: %v", ledgerError, err)
 	}
 
