@@ -1,6 +1,7 @@
 package http
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -9,6 +10,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -121,38 +123,84 @@ func reqLogger(l *slog.Logger, next http.HandlerFunc) http.HandlerFunc {
 
 type jsonHandlerFunc[T any] func(r *http.Request) (*response[T], error)
 
+// maxPooledBufSize caps the capacity of a buffer we are willing to keep
+// between requests. A single oversized response would otherwise pin its
+// whole backing array in the pool for the lifetime of the process.
+const maxPooledBufSize = 128 << 10
+
+var bufPool = sync.Pool{
+	New: func() any { return new(bytes.Buffer) },
+}
+
+func getBuf() *bytes.Buffer {
+	buf := bufPool.Get().(*bytes.Buffer)
+	buf.Reset()
+	return buf
+}
+
+func putBuf(buf *bytes.Buffer) {
+	if buf.Cap() > maxPooledBufSize {
+		return
+	}
+	bufPool.Put(buf)
+}
+
+// encodeFailedMsg is what a client sees when we cannot serialize a response.
+// The underlying error is internal detail and only goes to the log.
+const encodeFailedMsg = "failed to encode response"
+
 func jsonMiddleware[T any](next jsonHandlerFunc[T]) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		logger := logging.LoggerFromContext(r.Context())
 
 		res, err := next(r)
+
+		// Encode into a buffer before touching w. A status code cannot be
+		// changed once written, so encoding has to be given the chance to
+		// fail while a clean error response is still possible.
+		buf := getBuf()
+		defer putBuf(buf)
+
 		if err != nil {
 			var he *handlerError
 			if errors.As(err, &he) {
-				w.Header().Set("Content-Type", "application/json")
-				w.WriteHeader(he.code)
-				encErr := json.NewEncoder(w).Encode(errorBody{
+				encErr := json.NewEncoder(buf).Encode(errorBody{
 					Key:              he.key,
 					Msg:              he.msg,
 					ValidationErrors: he.validationErrors,
 				})
-				if encErr == nil {
-					logger.WarnContext(r.Context(), "handled error response", "code", he.code, "key", he.key)
+				if encErr != nil {
+					logger.ErrorContext(r.Context(), "failed to encode error response", "error", encErr)
+					http.Error(w, encodeFailedMsg, http.StatusInternalServerError)
 					return
 				}
-				logger.ErrorContext(r.Context(), "failed to encode error response", "error", encErr)
-			} else {
-				logger.ErrorContext(r.Context(), "unhandled error", "error", err)
+
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(he.code)
+				if _, wErr := w.Write(buf.Bytes()); wErr != nil {
+					// The status and part of the body are already on the
+					// wire; nothing is left to do but record it.
+					logger.ErrorContext(r.Context(), "failed to write error response", "error", wErr)
+					return
+				}
+				logger.WarnContext(r.Context(), "handled error response", "code", he.code, "key", he.key)
+				return
 			}
+			logger.ErrorContext(r.Context(), "unhandled error", "error", err)
 			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+
+		if encErr := json.NewEncoder(buf).Encode(res); encErr != nil {
+			logger.ErrorContext(r.Context(), "failed to encode response", "error", encErr)
+			http.Error(w, encodeFailedMsg, http.StatusInternalServerError)
 			return
 		}
 
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(res.Code)
-		if encErr := json.NewEncoder(w).Encode(res); encErr != nil {
-			logger.ErrorContext(r.Context(), "failed to encode response", "error", encErr)
-			http.Error(w, encErr.Error(), http.StatusInternalServerError)
+		if _, wErr := w.Write(buf.Bytes()); wErr != nil {
+			logger.ErrorContext(r.Context(), "failed to write response", "error", wErr)
 			return
 		}
 		logger.DebugContext(r.Context(), "handled response", "code", res.Code)

@@ -166,7 +166,8 @@ func TestJSONMiddleware_Success_EncodeFailure(t *testing.T) {
 
 	handler := jsonMiddleware(next)
 	req := httptest.NewRequest(http.MethodGet, "/", nil)
-	w := &writeFailingResponseWriter{ResponseWriter: httptest.NewRecorder()}
+	rec := httptest.NewRecorder()
+	w := &writeFailingResponseWriter{ResponseWriter: rec}
 
 	defer func() {
 		if r := recover(); r != nil {
@@ -175,6 +176,148 @@ func TestJSONMiddleware_Success_EncodeFailure(t *testing.T) {
 	}()
 
 	handler(w, req)
+
+	// The body could not be transmitted, but the status line was already
+	// committed: it must stay what the handler asked for, and no fallback
+	// error text may be appended to the truncated body.
+	if rec.Code != http.StatusOK {
+		t.Errorf("expected status %d, got %d", http.StatusOK, rec.Code)
+	}
+	if body := rec.Body.String(); body != "" {
+		t.Errorf("expected empty body after write failure, got %q", body)
+	}
+}
+
+func TestJSONMiddleware_HandlerError_WriteFailure(t *testing.T) {
+	next := func(r *http.Request) (*response[string], error) {
+		return nil, newHandlerError(http.StatusNotFound, "not_found", "user not found")
+	}
+
+	handler := jsonMiddleware(next)
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	rec := httptest.NewRecorder()
+	w := &writeFailingResponseWriter{ResponseWriter: rec}
+
+	handler(w, req)
+
+	if rec.Code != http.StatusNotFound {
+		t.Errorf("expected status %d, got %d", http.StatusNotFound, rec.Code)
+	}
+	if body := rec.Body.String(); body != "" {
+		t.Errorf("expected empty body after write failure, got %q", body)
+	}
+}
+
+// TestJSONMiddleware_Success_MarshalFailure covers the case the buffering
+// exists for: the payload cannot be serialized at all. Since nothing has been
+// written yet, the client must get a clean 500 rather than the handler's
+// status code with a truncated body.
+func TestJSONMiddleware_Success_MarshalFailure(t *testing.T) {
+	next := func(r *http.Request) (*response[unmarshalablePayload], error) {
+		return &response[unmarshalablePayload]{Code: http.StatusCreated}, nil
+	}
+
+	handler := jsonMiddleware(next)
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	rec := httptest.NewRecorder()
+	handler(rec, req)
+
+	if rec.Code != http.StatusInternalServerError {
+		t.Errorf("expected status %d, got %d", http.StatusInternalServerError, rec.Code)
+	}
+	if body := strings.TrimSpace(rec.Body.String()); body != encodeFailedMsg {
+		t.Errorf("expected body %q, got %q", encodeFailedMsg, body)
+	}
+	// The internal error detail belongs in the log, not on the wire.
+	if strings.Contains(rec.Body.String(), marshalFailureMsg) {
+		t.Errorf("response body leaked internal error detail: %q", rec.Body.String())
+	}
+	// A partially encoded payload must never reach the client.
+	if strings.Contains(rec.Body.String(), "{") {
+		t.Errorf("expected no partial JSON in body, got %q", rec.Body.String())
+	}
+	if ct := rec.Header().Get("Content-Type"); strings.Contains(ct, "application/json") {
+		t.Errorf("expected non-JSON Content-Type for the fallback error, got %q", ct)
+	}
+}
+
+// TestJSONMiddleware_Success_PartialWriteFailure reproduces the symptom the
+// fix targets: a body that fails partway through transmission. Previously the
+// encoder wrote directly to w, so the fallback http.Error appended its
+// plain-text message to the half-written JSON (its WriteHeader being a no-op).
+// The client must now be left with a truncated body and nothing appended.
+func TestJSONMiddleware_Success_PartialWriteFailure(t *testing.T) {
+	type payload struct {
+		Name string `json:"name"`
+	}
+
+	next := func(r *http.Request) (*response[payload], error) {
+		return &response[payload]{Code: http.StatusOK, Data: payload{Name: "alice"}}, nil
+	}
+
+	handler := jsonMiddleware(next)
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	rec := httptest.NewRecorder()
+	w := &partialWriteResponseWriter{ResponseWriter: rec, remaining: 5}
+
+	handler(w, req)
+
+	if rec.Code != http.StatusOK {
+		t.Errorf("expected status %d, got %d", http.StatusOK, rec.Code)
+	}
+	body := rec.Body.String()
+	if len(body) != 5 {
+		t.Errorf("expected exactly the 5 transmitted bytes, got %q", body)
+	}
+	if strings.Contains(body, partialWriteMsg) || strings.Contains(body, encodeFailedMsg) {
+		t.Errorf("fallback error text was appended to a partially written body: %q", body)
+	}
+}
+
+func TestPutBuf_DropsOversizedBuffers(t *testing.T) {
+	buf := getBuf()
+	buf.Grow(maxPooledBufSize + 1)
+	putBuf(buf)
+
+	if got := getBuf(); got == buf {
+		t.Error("expected an oversized buffer not to be returned to the pool")
+	}
+}
+
+const marshalFailureMsg = "simulated marshal failure"
+
+type unmarshalablePayload struct{}
+
+func (unmarshalablePayload) MarshalJSON() ([]byte, error) {
+	return nil, errors.New(marshalFailureMsg)
+}
+
+const partialWriteMsg = "simulated partial write failure"
+
+// partialWriteResponseWriter accepts remaining bytes of the first write and
+// then reports a failure — the shape of a connection dying mid-body. Any
+// later write is deliberately allowed to succeed so that a fallback attempt
+// to write an error after the body is already committed shows up in the
+// recorded body instead of being silently swallowed.
+type partialWriteResponseWriter struct {
+	http.ResponseWriter
+	remaining int
+	failed    bool
+}
+
+func (w *partialWriteResponseWriter) Write(p []byte) (int, error) {
+	if w.failed {
+		return w.ResponseWriter.Write(p)
+	}
+	w.failed = true
+	if len(p) > w.remaining {
+		p = p[:w.remaining]
+	}
+	n, err := w.ResponseWriter.Write(p)
+	if err != nil {
+		return n, err
+	}
+	return n, errors.New(partialWriteMsg)
 }
 
 type writeFailingResponseWriter struct {
