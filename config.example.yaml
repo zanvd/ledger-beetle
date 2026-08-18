@@ -19,6 +19,7 @@ logging:
 
 event:
   driver: noop     # noop | kafka | rabbitmq
+  publish_shutdown_timeout: 5s
   kafka:
     brokers:
       - "localhost:9092"

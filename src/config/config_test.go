@@ -54,6 +54,7 @@ logging:
   format: text
 event:
   driver: kafka
+  publish_shutdown_timeout: 15s
   kafka:
     brokers: ["broker-1:9092", "broker-2:9092"]
 `))
@@ -66,8 +67,9 @@ event:
 			HTTP:        HTTP{Address: ":9090", ShutdownTimeout: Duration(10 * time.Second)},
 			Logging:     Logging{Level: "warn", Format: "text"},
 			Event: Event{
-				Driver: "kafka",
-				Kafka:  KafkaConfig{Brokers: []string{"broker-1:9092", "broker-2:9092"}},
+				Driver:                 "kafka",
+				PublishShutdownTimeout: Duration(15 * time.Second),
+				Kafka:                  KafkaConfig{Brokers: []string{"broker-1:9092", "broker-2:9092"}},
 			},
 		}
 		if diff := cmp.Diff(want, cfg); diff != "" {

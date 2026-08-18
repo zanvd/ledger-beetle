@@ -6,6 +6,7 @@ import (
 	"errors"
 	"math/big"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -50,106 +51,182 @@ func TestService_Create(t *testing.T) {
 		}
 	})
 	t.Run("created transfers are published", func(t *testing.T) {
-		type call struct {
-			dest    string
-			payload []byte
-		}
-		calls := make(chan call, 2)
-		p := &mockPublisher{
-			publishMock: func(_ context.Context, dest string, payload []byte) error {
-				calls <- call{dest: dest, payload: payload}
-				return nil
-			},
-		}
-		s := NewService(p, &mockRepo{createMock: func() (repoCreateResult, error) {
-			return repoCreateResult{
-				created: []transfer{{Ledger: 1, Code: 1}, {Ledger: 1, Code: 2}},
-			}, nil
-		}})
-
-		got, gotErr := s.Create(ctx, []Transfer{{Ledger: 1, Code: 1}, {Ledger: 1, Code: 2}})
-		if gotErr != nil {
-			t.Fatalf("got %v error, want nil error", gotErr)
-		}
-
-		for i, want := range got.Created {
-			select {
-			case c := <-calls:
-				if c.dest != CreateTransferDest {
-					t.Errorf("call %d: got dest %q, want %q", i, c.dest, CreateTransferDest)
-				}
-				var published Transfer
-				if err := json.Unmarshal(c.payload, &published); err != nil {
-					t.Fatalf("call %d: failed to unmarshal payload: %v", i, err)
-				}
-				if published.Ledger != want.Ledger || published.Code != want.Code {
-					t.Errorf("call %d: got published transfer %+v, want %+v", i, published, want)
-				}
-			case <-time.After(time.Second):
-				t.Fatalf("timed out waiting for publish call %d", i)
+		synctest.Test(t, func(t *testing.T) {
+			type call struct {
+				dest    string
+				payload []byte
 			}
-		}
+			calls := make(chan call, 2)
+			p := &mockPublisher{
+				publishMock: func(_ context.Context, dest string, payload []byte) error {
+					calls <- call{dest: dest, payload: payload}
+					return nil
+				},
+			}
+			s := NewService(p, &mockRepo{createMock: func() (repoCreateResult, error) {
+				return repoCreateResult{
+					created: []transfer{{Ledger: 1, Code: 1}, {Ledger: 1, Code: 2}},
+				}, nil
+			}})
+
+			got, gotErr := s.Create(context.Background(), []Transfer{{Ledger: 1, Code: 1}, {Ledger: 1, Code: 2}})
+			if gotErr != nil {
+				t.Fatalf("got %v error, want nil error", gotErr)
+			}
+
+			synctest.Wait() // let the publish goroutine drain into calls
+			for i, want := range got.Created {
+				select {
+				case c := <-calls:
+					if c.dest != CreateTransferDest {
+						t.Errorf("call %d: got dest %q, want %q", i, c.dest, CreateTransferDest)
+					}
+					var published Transfer
+					if err := json.Unmarshal(c.payload, &published); err != nil {
+						t.Fatalf("call %d: failed to unmarshal payload: %v", i, err)
+					}
+					if published.Ledger != want.Ledger || published.Code != want.Code {
+						t.Errorf("call %d: got published transfer %+v, want %+v", i, published, want)
+					}
+				default:
+					t.Fatalf("no publish call recorded for index %d", i)
+				}
+			}
+		})
 	})
 	t.Run("publishing does not block Create", func(t *testing.T) {
-		release := make(chan struct{})
-		defer close(release)
-		called := make(chan struct{})
-		p := &mockPublisher{
-			publishMock: func(context.Context, string, []byte) error {
-				close(called)
-				<-release
-				return nil
-			},
-		}
-		s := NewService(p, &mockRepo{createMock: func() (repoCreateResult, error) {
-			return repoCreateResult{created: []transfer{{Ledger: 1, Code: 1}}}, nil
-		}})
+		synctest.Test(t, func(t *testing.T) {
+			release := make(chan struct{})
+			called := make(chan struct{})
+			p := &mockPublisher{
+				publishMock: func(context.Context, string, []byte) error {
+					close(called)
+					<-release
+					return nil
+				},
+			}
+			s := NewService(p, &mockRepo{createMock: func() (repoCreateResult, error) {
+				return repoCreateResult{created: []transfer{{Ledger: 1, Code: 1}}}, nil
+			}})
 
-		done := make(chan struct{})
-		go func() {
-			defer close(done)
-			if _, err := s.Create(ctx, []Transfer{{Ledger: 1, Code: 1}}); err != nil {
+			if _, err := s.Create(context.Background(), []Transfer{{Ledger: 1, Code: 1}}); err != nil {
 				t.Errorf("got %v error, want nil error", err)
 			}
-		}()
 
-		select {
-		case <-done:
-		case <-time.After(time.Second):
-			t.Fatal("Create blocked on publishing")
-		}
+			synctest.Wait()
+			select {
+			case <-called:
+			default:
+				t.Fatal("Publish was not called")
+			}
 
-		select {
-		case <-called:
-		case <-time.After(time.Second):
-			t.Fatal("timed out waiting for Publish to be called")
-		}
+			close(release)
+		})
 	})
 	t.Run("a panic while publishing is recovered", func(t *testing.T) {
-		panicked := make(chan struct{})
-		p := &mockPublisher{
-			publishMock: func(context.Context, string, []byte) error {
-				defer close(panicked)
-				panic("boom")
-			},
-		}
-		s := NewService(p, &mockRepo{createMock: func() (repoCreateResult, error) {
-			return repoCreateResult{created: []transfer{{Ledger: 1, Code: 1}}}, nil
-		}})
+		synctest.Test(t, func(t *testing.T) {
+			panicked := make(chan struct{})
+			p := &mockPublisher{
+				publishMock: func(context.Context, string, []byte) error {
+					defer close(panicked)
+					panic("boom")
+				},
+			}
+			s := NewService(p, &mockRepo{createMock: func() (repoCreateResult, error) {
+				return repoCreateResult{created: []transfer{{Ledger: 1, Code: 1}}}, nil
+			}})
 
-		got, gotErr := s.Create(ctx, []Transfer{{Ledger: 1, Code: 1}})
-		if gotErr != nil {
-			t.Fatalf("got %v error, want nil error", gotErr)
-		}
-		if len(got.Created) != 1 {
-			t.Fatalf("got %d created transfers, want 1", len(got.Created))
-		}
+			got, gotErr := s.Create(context.Background(), []Transfer{{Ledger: 1, Code: 1}})
+			if gotErr != nil {
+				t.Fatalf("got %v error, want nil error", gotErr)
+			}
+			if len(got.Created) != 1 {
+				t.Fatalf("got %d created transfers, want 1", len(got.Created))
+			}
 
-		select {
-		case <-panicked:
-		case <-time.After(time.Second):
-			t.Fatal("timed out waiting for the publisher to be called")
-		}
+			synctest.Wait()
+			select {
+			case <-panicked:
+			default:
+				t.Fatal("Publish was not called")
+			}
+		})
+	})
+}
+
+func TestService_Close(t *testing.T) {
+	t.Run("waits for an in-flight publish to finish", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			release := make(chan struct{})
+			p := &mockPublisher{
+				publishMock: func(context.Context, string, []byte) error {
+					<-release
+					return nil
+				},
+			}
+			s := NewService(p, &mockRepo{createMock: func() (repoCreateResult, error) {
+				return repoCreateResult{created: []transfer{{Ledger: 1, Code: 1}}}, nil
+			}})
+
+			if _, err := s.Create(context.Background(), []Transfer{{Ledger: 1, Code: 1}}); err != nil {
+				t.Fatalf("got %v error, want nil error", err)
+			}
+
+			closeErr := make(chan error, 1)
+			go func() { closeErr <- s.Close(context.Background()) }()
+
+			synctest.Wait() // let Close settle onto its wg.Wait/ctx.Done select
+			select {
+			case err := <-closeErr:
+				t.Fatalf("Close returned %v before the in-flight publish finished", err)
+			default:
+			}
+
+			close(release)
+			synctest.Wait() // let the publish, then Close, run to completion
+			select {
+			case err := <-closeErr:
+				if err != nil {
+					t.Errorf("got %v error, want nil error", err)
+				}
+			default:
+				t.Fatal("Close did not return after the in-flight publish finished")
+			}
+		})
+	})
+	t.Run("returns an error if the context expires first", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			release := make(chan struct{})
+			defer close(release)
+			p := &mockPublisher{
+				publishMock: func(context.Context, string, []byte) error {
+					<-release
+					return nil
+				},
+			}
+			s := NewService(p, &mockRepo{createMock: func() (repoCreateResult, error) {
+				return repoCreateResult{created: []transfer{{Ledger: 1, Code: 1}}}, nil
+			}})
+
+			if _, err := s.Create(context.Background(), []Transfer{{Ledger: 1, Code: 1}}); err != nil {
+				t.Fatalf("got %v error, want nil error", err)
+			}
+
+			timeoutCtx, cancel := context.WithTimeout(context.Background(), 10*time.Millisecond)
+			defer cancel()
+			if err := s.Close(timeoutCtx); err == nil {
+				t.Error("got nil error, want an error")
+			}
+		})
+	})
+	t.Run("returns immediately when nothing is in flight", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			s := NewService(&mockPublisher{}, &mockRepo{})
+
+			if err := s.Close(context.Background()); err != nil {
+				t.Errorf("got %v error, want nil error", err)
+			}
+		})
 	})
 }
 

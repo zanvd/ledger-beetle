@@ -33,9 +33,10 @@ type Logging struct {
 }
 
 type Event struct {
-	Driver   string         `yaml:"driver"`
-	Kafka    KafkaConfig    `yaml:"kafka"`
-	RabbitMQ RabbitMQConfig `yaml:"rabbitmq"`
+	Driver                 string         `yaml:"driver"`
+	PublishShutdownTimeout Duration       `yaml:"publish_shutdown_timeout"`
+	Kafka                  KafkaConfig    `yaml:"kafka"`
+	RabbitMQ               RabbitMQConfig `yaml:"rabbitmq"`
 }
 
 type KafkaConfig struct {
@@ -61,7 +62,8 @@ func defaults() Config {
 			Format: "json",
 		},
 		Event: Event{
-			Driver: "noop",
+			Driver:                 "noop",
+			PublishShutdownTimeout: Duration(5 * time.Second),
 		},
 	}
 }

@@ -71,11 +71,23 @@ func run() error {
 
 	logger.DebugContext(ctx, "creating an HTTP server")
 	srv := lbHttp.NewServer(logger, accService, txService, cfg.HTTP.Address, cfg.HTTP.ShutdownTimeout.Duration())
-	if err := srv.Run(ctx); err != nil {
-		logger.ErrorContext(ctx, "failed to run the server", "error", err)
-		return fmt.Errorf("failed to run the server: %v", err)
+	runErr := srv.Run(ctx)
+	if runErr != nil {
+		logger.ErrorContext(ctx, "failed to run the server", "error", runErr)
 	}
 
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), cfg.Event.PublishShutdownTimeout.Duration())
+	defer cancel()
+	if err := accService.Close(shutdownCtx); err != nil {
+		logger.WarnContext(ctx, "shutting down with account publishes still in flight", "error", err)
+	}
+	if err := txService.Close(shutdownCtx); err != nil {
+		logger.WarnContext(ctx, "shutting down with transfer publishes still in flight", "error", err)
+	}
+
+	if runErr != nil {
+		return fmt.Errorf("failed to run the server: %v", runErr)
+	}
 	return nil
 }
 

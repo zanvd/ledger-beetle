@@ -6,17 +6,20 @@ import (
 	"fmt"
 	"ledger-beetle/logging"
 	"math/big"
+	"sync"
 )
 
 type Service struct {
-	publisher publisher
-	repo      repo
+	publisher   publisher
+	publisherWg *sync.WaitGroup
+	repo        repo
 }
 
 func NewService(p publisher, r repo) *Service {
 	return &Service{
-		publisher: p,
-		repo:      r,
+		publisher:   p,
+		publisherWg: &sync.WaitGroup{},
+		repo:        r,
 	}
 }
 
@@ -114,7 +117,9 @@ func (s Service) Create(ctx context.Context, accounts []Account) (CreateResult, 
 		})
 	}
 
+	s.publisherWg.Add(1)
 	go func(pubCtx context.Context, createdAccounts []Account) {
+		defer s.publisherWg.Done()
 		defer func() {
 			if r := recover(); r != nil {
 				logger.ErrorContext(pubCtx, "panic while publishing accounts", "panic", r)
@@ -134,6 +139,21 @@ func (s Service) Create(ctx context.Context, accounts []Account) (CreateResult, 
 	}(context.WithoutCancel(ctx), res.Created)
 
 	return res, nil
+}
+
+func (s Service) Close(ctx context.Context) error {
+	done := make(chan struct{})
+	go func() {
+		s.publisherWg.Wait()
+		close(done)
+	}()
+
+	select {
+	case <-done:
+		return nil
+	case <-ctx.Done():
+		return fmt.Errorf("timed out waiting for account publishes to finish: %w", ctx.Err())
+	}
 }
 
 func (s Service) List(ctx context.Context, ids []*big.Int) ([]Account, error) {
