@@ -12,6 +12,10 @@ tigerbeetle:
 http:
   address: ":8080"
   shutdown_timeout: 5s
+  read_header_timeout: 5s
+  read_timeout: 10s
+  write_timeout: 20s
+  idle_timeout: 90s
 
 logging:
   level: debug     # debug | info | warn | error

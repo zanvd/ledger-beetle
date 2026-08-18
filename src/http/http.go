@@ -15,21 +15,33 @@ import (
 	"ledger-beetle/logging"
 )
 
-type Server struct {
-	Mux             *http.ServeMux
-	logger          *slog.Logger
-	address         string
-	shutdownTimeout time.Duration
-	shuttingDown    atomic.Bool
+type ServerTimeouts struct {
+	// Shutdown bounds how long Run waits for in-flight requests to finish
+	// once ctx is canceled before giving up.
+	Shutdown time.Duration
+	// ReadHeader, Read, Write and Idle map directly to the identically
+	// named http.Server fields; see https://pkg.go.dev/net/http#Server.
+	ReadHeader time.Duration
+	Read       time.Duration
+	Write      time.Duration
+	Idle       time.Duration
 }
 
-func NewServer(l *slog.Logger, as accountService, ts transferService, address string, shutdownTimeout time.Duration) *Server {
+type Server struct {
+	Mux          *http.ServeMux
+	logger       *slog.Logger
+	address      string
+	timeouts     ServerTimeouts
+	shuttingDown atomic.Bool
+}
+
+func NewServer(l *slog.Logger, as accountService, ts transferService, address string, timeouts ServerTimeouts) *Server {
 	mux := http.NewServeMux()
 	s := &Server{
-		Mux:             mux,
-		logger:          l,
-		address:         address,
-		shutdownTimeout: shutdownTimeout,
+		Mux:      mux,
+		logger:   l,
+		address:  address,
+		timeouts: timeouts,
 	}
 
 	ah := newAccountHandler(as)
@@ -45,8 +57,12 @@ func NewServer(l *slog.Logger, as accountService, ts transferService, address st
 
 func (s *Server) Run(ctx context.Context) error {
 	httpSrv := &http.Server{
-		Addr:    s.address,
-		Handler: s.Mux,
+		Addr:              s.address,
+		Handler:           s.Mux,
+		ReadHeaderTimeout: s.timeouts.ReadHeader,
+		ReadTimeout:       s.timeouts.Read,
+		WriteTimeout:      s.timeouts.Write,
+		IdleTimeout:       s.timeouts.Idle,
 	}
 
 	serveErr := make(chan error, 1)
@@ -62,7 +78,7 @@ func (s *Server) Run(ctx context.Context) error {
 		}
 	case <-ctx.Done():
 		s.shuttingDown.Store(true)
-		shutCtx, cancel := context.WithTimeout(context.Background(), s.shutdownTimeout)
+		shutCtx, cancel := context.WithTimeout(context.Background(), s.timeouts.Shutdown)
 		defer cancel()
 
 		s.logger.InfoContext(ctx, "shutting down HTTP server")

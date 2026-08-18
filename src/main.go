@@ -70,7 +70,13 @@ func run() error {
 	txService := transfer.NewService(pub, txRepo)
 
 	logger.DebugContext(ctx, "creating an HTTP server")
-	srv := lbHttp.NewServer(logger, accService, txService, cfg.HTTP.Address, cfg.HTTP.ShutdownTimeout.Duration())
+	srv := lbHttp.NewServer(logger, accService, txService, cfg.HTTP.Address, lbHttp.ServerTimeouts{
+		Shutdown:   cfg.HTTP.ShutdownTimeout.Duration(),
+		ReadHeader: cfg.HTTP.ReadHeaderTimeout.Duration(),
+		Read:       cfg.HTTP.ReadTimeout.Duration(),
+		Write:      cfg.HTTP.WriteTimeout.Duration(),
+		Idle:       cfg.HTTP.IdleTimeout.Duration(),
+	})
 	runErr := srv.Run(ctx)
 	if runErr != nil {
 		logger.ErrorContext(ctx, "failed to run the server", "error", runErr)

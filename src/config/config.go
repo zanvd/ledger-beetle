@@ -23,8 +23,12 @@ type TigerBeetle struct {
 }
 
 type HTTP struct {
-	Address         string   `yaml:"address"`
-	ShutdownTimeout Duration `yaml:"shutdown_timeout"`
+	Address           string   `yaml:"address"`
+	ShutdownTimeout   Duration `yaml:"shutdown_timeout"`
+	ReadHeaderTimeout Duration `yaml:"read_header_timeout"`
+	ReadTimeout       Duration `yaml:"read_timeout"`
+	WriteTimeout      Duration `yaml:"write_timeout"`
+	IdleTimeout       Duration `yaml:"idle_timeout"`
 }
 
 type Logging struct {
@@ -54,8 +58,12 @@ func defaults() Config {
 			Addresses: []string{"3001", "3002", "3003"},
 		},
 		HTTP: HTTP{
-			Address:         ":8080",
-			ShutdownTimeout: Duration(5 * time.Second),
+			Address:           ":8080",
+			ShutdownTimeout:   Duration(5 * time.Second),
+			ReadHeaderTimeout: Duration(5 * time.Second),
+			ReadTimeout:       Duration(10 * time.Second),
+			WriteTimeout:      Duration(20 * time.Second),
+			IdleTimeout:       Duration(90 * time.Second),
 		},
 		Logging: Logging{
 			Level:  "debug",

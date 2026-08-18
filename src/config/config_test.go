@@ -49,6 +49,10 @@ tigerbeetle:
 http:
   address: ":9090"
   shutdown_timeout: 10s
+  read_header_timeout: 3s
+  read_timeout: 8s
+  write_timeout: 15s
+  idle_timeout: 60s
 logging:
   level: warn
   format: text
@@ -64,8 +68,15 @@ event:
 
 		want := &Config{
 			TigerBeetle: TigerBeetle{ClusterID: 7, Addresses: []string{"10.0.0.1:3001"}},
-			HTTP:        HTTP{Address: ":9090", ShutdownTimeout: Duration(10 * time.Second)},
-			Logging:     Logging{Level: "warn", Format: "text"},
+			HTTP: HTTP{
+				Address:           ":9090",
+				ShutdownTimeout:   Duration(10 * time.Second),
+				ReadHeaderTimeout: Duration(3 * time.Second),
+				ReadTimeout:       Duration(8 * time.Second),
+				WriteTimeout:      Duration(15 * time.Second),
+				IdleTimeout:       Duration(60 * time.Second),
+			},
+			Logging: Logging{Level: "warn", Format: "text"},
 			Event: Event{
 				Driver:                 "kafka",
 				PublishShutdownTimeout: Duration(15 * time.Second),
