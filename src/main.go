@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 
 	tb "github.com/tigerbeetle/tigerbeetle-go"
@@ -84,17 +85,34 @@ func run() error {
 
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), cfg.Event.PublishShutdownTimeout.Duration())
 	defer cancel()
-	if err := accService.Close(shutdownCtx); err != nil {
-		logger.WarnContext(ctx, "shutting down with account publishes still in flight", "error", err)
+	closeErrs := closeServices(shutdownCtx, accService.Close, txService.Close)
+	if closeErrs[0] != nil {
+		logger.WarnContext(ctx, "shutting down with account publishes still in flight", "error", closeErrs[0])
 	}
-	if err := txService.Close(shutdownCtx); err != nil {
-		logger.WarnContext(ctx, "shutting down with transfer publishes still in flight", "error", err)
+	if closeErrs[1] != nil {
+		logger.WarnContext(ctx, "shutting down with transfer publishes still in flight", "error", closeErrs[1])
 	}
 
 	if runErr != nil {
 		return fmt.Errorf("failed to run the server: %v", runErr)
 	}
 	return nil
+}
+
+func closeServices(ctx context.Context, closers ...func(context.Context) error) []error {
+	errs := make([]error, len(closers))
+
+	var wg sync.WaitGroup
+	wg.Add(len(closers))
+	for i, closeFn := range closers {
+		go func() {
+			defer wg.Done()
+			errs[i] = closeFn(ctx)
+		}()
+	}
+	wg.Wait()
+
+	return errs
 }
 
 func newLogger(cfg config.Logging) *slog.Logger {
