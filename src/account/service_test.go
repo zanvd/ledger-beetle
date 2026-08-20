@@ -8,6 +8,8 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/google/go-cmp/cmp"
 )
 
 func TestService_Create(t *testing.T) {
@@ -265,6 +267,101 @@ func TestService_List(t *testing.T) {
 	})
 }
 
+func TestService_ListBalances(t *testing.T) {
+	ctx := context.Background()
+	filter := BalanceFilter{
+		AccountID:    big.NewInt(1),
+		UserData128:  big.NewInt(2),
+		TimestampMin: 3,
+		TimestampMax: 4,
+		UserData64:   5,
+		Limit:        6,
+		UserData32:   7,
+		Code:         8,
+		Debits:       true,
+		Credits:      true,
+		Reversed:     true,
+	}
+
+	t.Run("balances are returned", func(t *testing.T) {
+		var got balanceFilter
+		r := &mockRepo{
+			listBalancesMock: func(f balanceFilter) ([]balance, error) {
+				got = f
+				return []balance{
+					{
+						DebitsPending:  big.NewInt(1),
+						DebitsPosted:   big.NewInt(2),
+						CreditsPending: big.NewInt(3),
+						CreditsPosted:  big.NewInt(4),
+						Timestamp:      100,
+					},
+				}, nil
+			},
+		}
+		s := NewService(&mockPublisher{}, r)
+
+		bs, gotErr := s.ListBalances(ctx, filter)
+		if gotErr != nil {
+			t.Fatalf("got %v, want nil", gotErr)
+		}
+
+		want := []Balance{
+			{
+				DebitsPending:  big.NewInt(1),
+				DebitsPosted:   big.NewInt(2),
+				CreditsPending: big.NewInt(3),
+				CreditsPosted:  big.NewInt(4),
+				Timestamp:      100,
+			},
+		}
+		if diff := cmp.Diff(want, bs, cmpBigInt); diff != "" {
+			t.Errorf("mismatch (-want +got):\n%s", diff)
+		}
+		if diff := cmp.Diff(filter.toRepo(), got, cmpBigInt); diff != "" {
+			t.Errorf("filter mismatch (-want +got):\n%s", diff)
+		}
+	})
+
+	t.Run("an empty result is returned as an empty slice", func(t *testing.T) {
+		r := &mockRepo{
+			listBalancesMock: func(_ balanceFilter) ([]balance, error) {
+				return []balance{}, nil
+			},
+		}
+		s := NewService(&mockPublisher{}, r)
+
+		bs, gotErr := s.ListBalances(ctx, filter)
+		if gotErr != nil {
+			t.Fatalf("got %v, want nil", gotErr)
+		}
+		if bs == nil {
+			t.Fatal("got nil, want an empty slice")
+		}
+		if len(bs) != 0 {
+			t.Errorf("got %d balances, want 0", len(bs))
+		}
+	})
+
+	t.Run("an error is handled", func(t *testing.T) {
+		repoErr := errors.New("repo error")
+		r := &mockRepo{
+			listBalancesMock: func(_ balanceFilter) ([]balance, error) {
+				return nil, repoErr
+			},
+		}
+		s := NewService(&mockPublisher{}, r)
+
+		bs, gotErr := s.ListBalances(ctx, filter)
+		if !errors.Is(gotErr, repoErr) {
+			t.Errorf("got %v, want %v", gotErr, repoErr)
+		}
+		if bs != nil {
+			t.Errorf("got %v, want nil", bs)
+		}
+	})
+}
+
 type mockPublisher struct {
 	publishMock func(ctx context.Context, dest string, payload []byte) error
 }
@@ -277,8 +374,13 @@ func (p *mockPublisher) Publish(ctx context.Context, dest string, payload []byte
 }
 
 type mockRepo struct {
-	createMock func() (repoCreateResult, error)
-	listMock   func() ([]account, error)
+	createMock       func() (repoCreateResult, error)
+	listMock         func() ([]account, error)
+	listBalancesMock func(balanceFilter) ([]balance, error)
+}
+
+func (r *mockRepo) listBalances(_ context.Context, f balanceFilter) ([]balance, error) {
+	return r.listBalancesMock(f)
 }
 
 func (r *mockRepo) create(_ context.Context, _ []account) (repoCreateResult, error) {

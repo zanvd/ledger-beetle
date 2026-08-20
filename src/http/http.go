@@ -50,6 +50,7 @@ func NewServer(l *slog.Logger, as accountService, ts transferService, address st
 	ah := newAccountHandler(as)
 	mux.HandleFunc("POST /account", reqLogger(s.logger, jsonMiddleware(shutdownGuard(s, ah.Create))))
 	mux.HandleFunc("GET /account", reqLogger(s.logger, jsonMiddleware(shutdownGuard(s, ah.List))))
+	mux.HandleFunc("GET /account/{id}/balance", reqLogger(s.logger, jsonMiddleware(shutdownGuard(s, ah.ListBalances))))
 
 	th := newTransferHandler(ts)
 	mux.HandleFunc("POST /transfer", reqLogger(s.logger, jsonMiddleware(shutdownGuard(s, th.Create))))

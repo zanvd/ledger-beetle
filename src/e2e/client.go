@@ -114,6 +114,17 @@ func (c *client) listAccounts(ctx context.Context, t *testing.T, ids ...string) 
 	return out
 }
 
+func (c *client) getAccountBalances(ctx context.Context, t *testing.T, id string, query string) []lbhttp.AccountBalance {
+	t.Helper()
+	path := "/account/" + id + "/balance"
+	if query != "" {
+		path += "?" + query
+	}
+	var out []lbhttp.AccountBalance
+	c.decode(ctx, t, http.MethodGet, path, nil, &out)
+	return out
+}
+
 func (c *client) createTransfers(ctx context.Context, t *testing.T, reqs []lbhttp.CreateTransferRequest) lbhttp.CreateTransferResponse {
 	t.Helper()
 	var out lbhttp.CreateTransferResponse

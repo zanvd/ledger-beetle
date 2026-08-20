@@ -202,7 +202,107 @@ func (r Repository) list(_ context.Context, ids []*big.Int) ([]account, error) {
 	return res, nil
 }
 
+// balance is a single historical balance snapshot of an account, as it
+// stood immediately *after* the transfer identified by Timestamp executed.
+//
+// TigerBeetle only retains these snapshots for accounts created with the
+// "history" flag set; an account without it yields no snapshots at all
+// rather than an error, so callers cannot distinguish "not a history
+// account" from "no transfers yet" here.
+type balance struct {
+	DebitsPending  *big.Int
+	DebitsPosted   *big.Int
+	CreditsPending *big.Int
+	CreditsPosted  *big.Int
+	Timestamp      uint64
+}
+
+func newBalanceFromLedger(b beetle.AccountBalance) balance {
+	return balance{
+		DebitsPending:  b.DebitsPending.BigInt(),
+		DebitsPosted:   b.DebitsPosted.BigInt(),
+		CreditsPending: b.CreditsPending.BigInt(),
+		CreditsPosted:  b.CreditsPosted.BigInt(),
+		Timestamp:      b.Timestamp,
+	}
+}
+
+// MaxFilterLimit is TigerBeetle's per-batch result cap for
+// get_account_balances. Asking for more is a hard error (ErrTooMuchData)
+// rather than a truncated response, so a request has to be capped before it
+// goes out. Exported so the layer accepting a client-supplied limit checks
+// it against the same number this package enforces.
+const MaxFilterLimit = 8189
+
+// balanceFilter selects which of an account's balance snapshots to return.
+// AccountID and Limit are required; every other filter field is optional and
+// a zero value disables it, mirroring TigerBeetle's own semantics.
+//
+// Debits and Credits select which side the producing transfer touched; with
+// neither set TigerBeetle matches nothing and returns an empty result rather
+// than an error, so callers are expected to set at least one.
+type balanceFilter struct {
+	AccountID    *big.Int
+	UserData128  *big.Int
+	TimestampMin uint64
+	TimestampMax uint64
+	UserData64   uint64
+	Limit        uint32
+	UserData32   uint32
+	Code         uint16
+	Debits       bool
+	Credits      bool
+	Reversed     bool
+}
+
+func (f balanceFilter) toLedger() beetle.AccountFilter {
+	limit := f.Limit
+	if limit > MaxFilterLimit {
+		limit = MaxFilterLimit
+	}
+
+	accountID := f.AccountID
+	if accountID == nil {
+		accountID = new(big.Int)
+	}
+	userData128 := f.UserData128
+	if userData128 == nil {
+		userData128 = new(big.Int)
+	}
+
+	return beetle.AccountFilter{
+		AccountID:    beetle.BigIntToUint128(accountID),
+		UserData128:  beetle.BigIntToUint128(userData128),
+		UserData64:   f.UserData64,
+		UserData32:   f.UserData32,
+		Code:         f.Code,
+		TimestampMin: f.TimestampMin,
+		TimestampMax: f.TimestampMax,
+		Limit:        limit,
+		Flags: beetle.AccountFilterFlags{
+			Debits:   f.Debits,
+			Credits:  f.Credits,
+			Reversed: f.Reversed,
+		}.ToUint32(),
+	}
+}
+
+func (r Repository) listBalances(_ context.Context, f balanceFilter) ([]balance, error) {
+	balances, err := r.ledger.GetAccountBalances(f.toLedger())
+	if err != nil {
+		return nil, fmt.Errorf("error listing account balances: %w: %v", ledgerError, err)
+	}
+
+	res := make([]balance, 0, len(balances))
+	for i := range balances {
+		res = append(res, newBalanceFromLedger(balances[i]))
+	}
+
+	return res, nil
+}
+
 type ledger interface {
 	CreateAccounts([]beetle.Account) ([]beetle.CreateAccountResult, error)
 	LookupAccounts([]beetle.Uint128) ([]beetle.Account, error)
+	GetAccountBalances(beetle.AccountFilter) ([]beetle.AccountBalance, error)
 }

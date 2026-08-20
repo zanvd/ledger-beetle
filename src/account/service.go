@@ -141,9 +141,91 @@ func (s Service) List(ctx context.Context, ids []*big.Int) ([]Account, error) {
 	return as, nil
 }
 
+// Balance is a single historical balance snapshot of an account, reflecting
+// its state immediately *after* the transfer identified by Timestamp
+// executed (not before).
+//
+// Only accounts created with the "history" account flag retain these
+// snapshots. An account created without it simply has none, so ListBalances
+// returns an empty slice for it rather than an error — the same result as an
+// account that exists but has no matching transfers, or no account at all.
+type Balance struct {
+	DebitsPending  *big.Int
+	DebitsPosted   *big.Int
+	CreditsPending *big.Int
+	CreditsPosted  *big.Int
+	Timestamp      uint64
+}
+
+func newBalanceFromRepo(b balance) Balance {
+	return Balance{
+		DebitsPending:  b.DebitsPending,
+		DebitsPosted:   b.DebitsPosted,
+		CreditsPending: b.CreditsPending,
+		CreditsPosted:  b.CreditsPosted,
+		Timestamp:      b.Timestamp,
+	}
+}
+
+// BalanceFilter selects which of an account's balance snapshots ListBalances
+// returns. AccountID and Limit are required; every other filter field is
+// optional and a zero value disables it.
+//
+// Debits and Credits select which side the transfer that produced the
+// snapshot touched, and Reversed returns newest-first instead of the
+// chronological default. With neither Debits nor Credits set nothing
+// matches, so callers are expected to set at least one.
+type BalanceFilter struct {
+	AccountID    *big.Int
+	UserData128  *big.Int
+	TimestampMin uint64
+	TimestampMax uint64
+	UserData64   uint64
+	Limit        uint32
+	UserData32   uint32
+	Code         uint16
+	Debits       bool
+	Credits      bool
+	Reversed     bool
+}
+
+func (f BalanceFilter) toRepo() balanceFilter {
+	return balanceFilter{
+		AccountID:    f.AccountID,
+		UserData128:  f.UserData128,
+		TimestampMin: f.TimestampMin,
+		TimestampMax: f.TimestampMax,
+		UserData64:   f.UserData64,
+		Limit:        f.Limit,
+		UserData32:   f.UserData32,
+		Code:         f.Code,
+		Debits:       f.Debits,
+		Credits:      f.Credits,
+		Reversed:     f.Reversed,
+	}
+}
+
+func (s Service) ListBalances(ctx context.Context, f BalanceFilter) ([]Balance, error) {
+	logger := logging.LoggerFromContext(ctx)
+
+	balances, err := s.repo.listBalances(ctx, f.toRepo())
+	if err != nil {
+		logger.ErrorContext(ctx, "error listing account balances", "error", err)
+		return nil, fmt.Errorf("error listing account balances: %w", err)
+	}
+
+	bs := make([]Balance, 0, len(balances))
+	for i := range balances {
+		bs = append(bs, newBalanceFromRepo(balances[i]))
+	}
+
+	return bs, nil
+}
+
 type repo interface {
 	create(context.Context, []account) (repoCreateResult, error)
 	list(context.Context, []*big.Int) ([]account, error)
+	listBalances(context.Context, balanceFilter) ([]balance, error)
 }
 
 type publisher interface {

@@ -6,9 +6,11 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"math/big"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"reflect"
 	"strings"
 	"testing"
@@ -511,6 +513,389 @@ func TestAccountHandler_List(t *testing.T) {
 	}
 }
 
+func TestParseBalanceFilter(t *testing.T) {
+	tests := []struct {
+		name         string
+		id           string
+		query        string
+		expected     account.BalanceFilter
+		expectedKeys []string
+	}{
+		{
+			name:  "parses every filter",
+			id:    "1",
+			query: "user_data_128=2&user_data_64=3&user_data_32=4&code=5&timestamp_min=6&timestamp_max=7&limit=8&debits=true&credits=true&reversed=true",
+			expected: account.BalanceFilter{
+				AccountID:    big.NewInt(1),
+				UserData128:  big.NewInt(2),
+				UserData64:   3,
+				UserData32:   4,
+				Code:         5,
+				TimestampMin: 6,
+				TimestampMax: 7,
+				Limit:        8,
+				Debits:       true,
+				Credits:      true,
+				Reversed:     true,
+			},
+		},
+		{
+			name:  "defaults debits and credits when neither is given",
+			id:    "1",
+			query: "",
+			expected: account.BalanceFilter{
+				AccountID: big.NewInt(1),
+				Limit:     defaultBalanceLimit,
+				Debits:    true,
+				Credits:   true,
+			},
+		},
+		{
+			name:  "honours an explicit false when only one side is given",
+			id:    "1",
+			query: "debits=false",
+			expected: account.BalanceFilter{
+				AccountID: big.NewInt(1),
+				Limit:     defaultBalanceLimit,
+				Debits:    false,
+				Credits:   false,
+			},
+		},
+		{
+			name:  "defaults when the given sides are blank",
+			id:    "1",
+			query: "debits=&credits=",
+			expected: account.BalanceFilter{
+				AccountID: big.NewInt(1),
+				Limit:     defaultBalanceLimit,
+				Debits:    true,
+				Credits:   true,
+			},
+		},
+		{
+			name:  "does not default when only credits is given",
+			id:    "1",
+			query: "credits=true",
+			expected: account.BalanceFilter{
+				AccountID: big.NewInt(1),
+				Limit:     defaultBalanceLimit,
+				Debits:    false,
+				Credits:   true,
+			},
+		},
+		{
+			name:  "defaults an absent limit",
+			id:    "1",
+			query: "debits=true&credits=true",
+			expected: account.BalanceFilter{
+				AccountID: big.NewInt(1),
+				Limit:     defaultBalanceLimit,
+				Debits:    true,
+				Credits:   true,
+			},
+		},
+		{
+			name:  "defaults an explicit zero limit",
+			id:    "1",
+			query: "limit=0&debits=true&credits=true",
+			expected: account.BalanceFilter{
+				AccountID: big.NewInt(1),
+				Limit:     defaultBalanceLimit,
+				Debits:    true,
+				Credits:   true,
+			},
+		},
+		{
+			name:         "rejects a limit above the ledger maximum",
+			id:           "1",
+			query:        "limit=100000&debits=true&credits=true",
+			expectedKeys: []string{"out_of_bounds_limit"},
+		},
+		{
+			name:         "rejects a limit one past the ledger maximum",
+			id:           "1",
+			query:        "limit=8190&debits=true&credits=true",
+			expectedKeys: []string{"out_of_bounds_limit"},
+		},
+		{
+			name:  "keeps a limit at the ledger maximum",
+			id:    "1",
+			query: "limit=8189&debits=true&credits=true",
+			expected: account.BalanceFilter{
+				AccountID: big.NewInt(1),
+				Limit:     account.MaxFilterLimit,
+				Debits:    true,
+				Credits:   true,
+			},
+		},
+		{
+			name:  "treats explicit zero filters as disabled",
+			id:    "1",
+			query: "user_data_64=0&user_data_32=0&code=0&timestamp_min=0&timestamp_max=0&debits=true&credits=true",
+			expected: account.BalanceFilter{
+				AccountID: big.NewInt(1),
+				Limit:     defaultBalanceLimit,
+				Debits:    true,
+				Credits:   true,
+			},
+		},
+		{
+			name:         "rejects a zero id",
+			id:           "0",
+			expectedKeys: []string{"zero_id"},
+		},
+		{
+			name:         "rejects a non-numeric id",
+			id:           "abc",
+			expectedKeys: []string{"invalid_id"},
+		},
+		{
+			name:         "rejects a negative id",
+			id:           "-1",
+			expectedKeys: []string{"negative_id"},
+		},
+		{
+			name:         "rejects an id exceeding 128 bits",
+			id:           new(big.Int).Lsh(big.NewInt(1), 128).String(),
+			expectedKeys: []string{"out_of_bounds_id"},
+		},
+		{
+			name:         "rejects an invalid user_data_128",
+			id:           "1",
+			query:        "user_data_128=abc",
+			expectedKeys: []string{"invalid_user_data_128"},
+		},
+		{
+			name:         "rejects an invalid code",
+			id:           "1",
+			query:        "code=70000",
+			expectedKeys: []string{"invalid_code"},
+		},
+		{
+			name:         "rejects an invalid boolean",
+			id:           "1",
+			query:        "reversed=maybe",
+			expectedKeys: []string{"invalid_reversed"},
+		},
+		{
+			name:  "collects every problem at once",
+			id:    "0",
+			query: "user_data_128=abc&user_data_64=-1&code=70000&limit=nope&debits=maybe",
+			expectedKeys: []string{
+				"zero_id",
+				"invalid_user_data_128",
+				"invalid_user_data_64",
+				"invalid_code",
+				"invalid_limit",
+				"invalid_debits",
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			q, err := url.ParseQuery(tt.query)
+			if err != nil {
+				t.Fatalf("error parsing test query: %v", err)
+			}
+
+			got, vErrs := parseBalanceFilter(tt.id, q)
+
+			if tt.expectedKeys != nil {
+				gotKeys := make([]string, 0, len(vErrs))
+				for _, vErr := range vErrs {
+					gotKeys = append(gotKeys, vErr.Key)
+				}
+				if diff := cmp.Diff(tt.expectedKeys, gotKeys); diff != "" {
+					t.Errorf("validation error keys mismatch (-want +got):\n%s", diff)
+				}
+				if !reflect.DeepEqual(got, account.BalanceFilter{}) {
+					t.Errorf("expected a zero filter alongside validation errors, got %+v", got)
+				}
+				return
+			}
+
+			if vErrs != nil {
+				t.Fatalf("expected no validation errors, got %+v", vErrs)
+			}
+			if diff := cmp.Diff(tt.expected, got, cmpHTTPBigInt); diff != "" {
+				t.Errorf("mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+func TestNewAccountBalanceFromService(t *testing.T) {
+	got := newAccountBalanceFromService(baseBalance(100))
+
+	want := AccountBalance{
+		DebitsPending:  "1",
+		DebitsPosted:   "2",
+		CreditsPending: "3",
+		CreditsPosted:  "4",
+		Timestamp:      100,
+	}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("mismatch (-want +got):\n%s", diff)
+	}
+}
+
+func TestAccountHandler_ListBalances(t *testing.T) {
+	tests := []struct {
+		name         string
+		id           string
+		query        string
+		mockFn       func(account.BalanceFilter) ([]account.Balance, error)
+		expectedCode int
+		expectedKey  string
+		expectedRes  []AccountBalance
+	}{
+		{
+			name:  "returns balances",
+			id:    "1",
+			query: "debits=true&credits=true",
+			mockFn: func(_ account.BalanceFilter) ([]account.Balance, error) {
+				return []account.Balance{baseBalance(100), baseBalance(200)}, nil
+			},
+			expectedCode: http.StatusOK,
+			expectedRes: []AccountBalance{
+				newAccountBalanceFromService(baseBalance(100)),
+				newAccountBalanceFromService(baseBalance(200)),
+			},
+		},
+		{
+			name:  "returns an empty response for an account without history",
+			id:    "1",
+			query: "debits=true&credits=true",
+			mockFn: func(_ account.BalanceFilter) ([]account.Balance, error) {
+				return []account.Balance{}, nil
+			},
+			expectedCode: http.StatusOK,
+			expectedRes:  []AccountBalance{},
+		},
+		{
+			name:         "returns a validation error for a zero id",
+			id:           "0",
+			mockFn:       nil,
+			expectedCode: http.StatusUnprocessableEntity,
+			expectedKey:  "validation_error",
+		},
+		{
+			name:         "returns a validation error for an invalid id",
+			id:           "abc",
+			mockFn:       nil,
+			expectedCode: http.StatusUnprocessableEntity,
+			expectedKey:  "validation_error",
+		},
+		{
+			name:         "returns a validation error for an invalid filter",
+			id:           "1",
+			query:        "limit=nope",
+			mockFn:       nil,
+			expectedCode: http.StatusUnprocessableEntity,
+			expectedKey:  "validation_error",
+		},
+		{
+			name:  "returns an internal server error on a service error",
+			id:    "1",
+			query: "debits=true",
+			mockFn: func(_ account.BalanceFilter) ([]account.Balance, error) {
+				return nil, errors.New("service error")
+			},
+			expectedCode: http.StatusInternalServerError,
+			expectedKey:  "server_error",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h := newAccountHandler(mockAccountService{listBalancesMock: tt.mockFn})
+
+			r := httptest.NewRequest(http.MethodGet, "/account/"+tt.id+"/balance?"+tt.query, nil)
+			r.SetPathValue("id", tt.id)
+
+			res, err := h.ListBalances(r)
+
+			if tt.expectedRes != nil {
+				if err != nil {
+					t.Fatalf("expected no error, got %v", err)
+				}
+				if res.Code != tt.expectedCode {
+					t.Errorf("expected code %d, got %d", tt.expectedCode, res.Code)
+				}
+				if diff := cmp.Diff(tt.expectedRes, res.Data); diff != "" {
+					t.Errorf("mismatch (-want +got):\n%s", diff)
+				}
+				return
+			}
+
+			var he *handlerError
+			if !errors.As(err, &he) {
+				t.Fatalf("error is not a handlerError: %v", err)
+			}
+			if he.code != tt.expectedCode {
+				t.Errorf("expected code %d, got %d", tt.expectedCode, he.code)
+			}
+			if he.key != tt.expectedKey {
+				t.Errorf("expected key %s, got %s", tt.expectedKey, he.key)
+			}
+			if tt.expectedCode == http.StatusUnprocessableEntity && len(he.validationErrors) == 0 {
+				t.Error("expected validation errors to be reported")
+			}
+		})
+	}
+}
+
+func TestServer_ListBalancesRoute(t *testing.T) {
+	var gotFilter account.BalanceFilter
+	as := mockAccountService{
+		listBalancesMock: func(f account.BalanceFilter) ([]account.Balance, error) {
+			gotFilter = f
+			return []account.Balance{baseBalance(100)}, nil
+		},
+	}
+	srv := NewServer(slog.New(slog.DiscardHandler), as, mockTransferService{}, "", ServerTimeouts{})
+
+	w := httptest.NewRecorder()
+	srv.Mux.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/account/123/balance?limit=5&debits=true", nil))
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected code %d, got %d (body: %s)", http.StatusOK, w.Code, w.Body)
+	}
+	if gotFilter.AccountID == nil || gotFilter.AccountID.Cmp(big.NewInt(123)) != 0 {
+		t.Errorf("expected account id 123, got %v", gotFilter.AccountID)
+	}
+	if gotFilter.Limit != 5 {
+		t.Errorf("expected limit 5, got %d", gotFilter.Limit)
+	}
+
+	var res response[[]AccountBalance]
+	if err := json.Unmarshal(w.Body.Bytes(), &res); err != nil {
+		t.Fatalf("error unmarshaling response: %v", err)
+	}
+	if diff := cmp.Diff([]AccountBalance{newAccountBalanceFromService(baseBalance(100))}, res.Data); diff != "" {
+		t.Errorf("mismatch (-want +got):\n%s", diff)
+	}
+}
+
+// cmpHTTPBigInt compares *big.Int by value; cmp refuses to walk big.Int's
+// unexported fields, and a nil field (a disabled filter) has to compare
+// equal to nil rather than panic.
+var cmpHTTPBigInt = cmp.Comparer(func(x, y *big.Int) bool {
+	if x == nil || y == nil {
+		return x == y
+	}
+	return x.Cmp(y) == 0
+})
+
+var baseBalance = func(timestamp uint64) account.Balance {
+	return account.Balance{
+		DebitsPending:  big.NewInt(1),
+		DebitsPosted:   big.NewInt(2),
+		CreditsPending: big.NewInt(3),
+		CreditsPosted:  big.NewInt(4),
+		Timestamp:      timestamp,
+	}
+}
+
 var baseAccount = func(id int64) account.Account {
 	return account.Account{
 		ID:             big.NewInt(id),
@@ -529,8 +914,13 @@ var baseAccount = func(id int64) account.Account {
 }
 
 type mockAccountService struct {
-	createMock func() (account.CreateResult, error)
-	listMock   func([]*big.Int) ([]account.Account, error)
+	createMock       func() (account.CreateResult, error)
+	listMock         func([]*big.Int) ([]account.Account, error)
+	listBalancesMock func(account.BalanceFilter) ([]account.Balance, error)
+}
+
+func (s mockAccountService) ListBalances(_ context.Context, f account.BalanceFilter) ([]account.Balance, error) {
+	return s.listBalancesMock(f)
 }
 
 func (s mockAccountService) Create(_ context.Context, _ []account.Account) (account.CreateResult, error) {
