@@ -362,6 +362,106 @@ func TestService_ListBalances(t *testing.T) {
 	})
 }
 
+// Timestamp is the cursor a caller pages a query with, so it has to survive
+// the read path — but must not ride along on a create, which TigerBeetle
+// rejects unless the timestamp is zero.
+func TestAccount_TimestampCrossesReadPathOnly(t *testing.T) {
+	t.Run("the read path keeps it", func(t *testing.T) {
+		got := newAccountFromRepo(account{ID: big.NewInt(1), Timestamp: 4242})
+		if got.Timestamp != 4242 {
+			t.Errorf("expected timestamp 4242, got %d", got.Timestamp)
+		}
+	})
+
+	t.Run("the create path drops it", func(t *testing.T) {
+		got := Account{ID: big.NewInt(1), Timestamp: 4242}.toRepo()
+		if got.Timestamp != 0 {
+			t.Errorf("expected timestamp 0, got %d", got.Timestamp)
+		}
+	})
+}
+
+func TestService_Query(t *testing.T) {
+	ctx := context.Background()
+	filter := QueryFilter{
+		UserData128:  big.NewInt(1),
+		TimestampMin: 2,
+		TimestampMax: 3,
+		UserData64:   4,
+		Ledger:       5,
+		Limit:        6,
+		UserData32:   7,
+		Code:         8,
+		Reversed:     true,
+	}
+
+	t.Run("accounts are returned and the filter is passed through", func(t *testing.T) {
+		var got queryFilter
+		r := &mockRepo{
+			queryMock: func(f queryFilter) ([]account, error) {
+				got = f
+				return []account{
+					{ID: big.NewInt(1), Ledger: 5, Code: 8, Timestamp: 100},
+					{ID: big.NewInt(2), Ledger: 5, Code: 8, Timestamp: 200},
+				}, nil
+			},
+		}
+		s := NewService(&mockPublisher{}, r)
+
+		as, gotErr := s.Query(ctx, filter)
+		if gotErr != nil {
+			t.Fatalf("got %v, want nil", gotErr)
+		}
+		if len(as) != 2 {
+			t.Fatalf("got %d accounts, want 2", len(as))
+		}
+		if as[0].Timestamp != 100 || as[1].Timestamp != 200 {
+			t.Errorf("timestamps did not survive: %d, %d", as[0].Timestamp, as[1].Timestamp)
+		}
+		if diff := cmp.Diff(filter.toRepo(), got, cmpBigInt); diff != "" {
+			t.Errorf("filter mismatch (-want +got):\n%s", diff)
+		}
+	})
+
+	t.Run("an empty result is returned as an empty slice", func(t *testing.T) {
+		r := &mockRepo{
+			queryMock: func(_ queryFilter) ([]account, error) {
+				return []account{}, nil
+			},
+		}
+		s := NewService(&mockPublisher{}, r)
+
+		as, gotErr := s.Query(ctx, filter)
+		if gotErr != nil {
+			t.Fatalf("got %v, want nil", gotErr)
+		}
+		if as == nil {
+			t.Fatal("got nil, want an empty slice")
+		}
+		if len(as) != 0 {
+			t.Errorf("got %d accounts, want 0", len(as))
+		}
+	})
+
+	t.Run("an error is handled", func(t *testing.T) {
+		repoErr := errors.New("repo error")
+		r := &mockRepo{
+			queryMock: func(_ queryFilter) ([]account, error) {
+				return nil, repoErr
+			},
+		}
+		s := NewService(&mockPublisher{}, r)
+
+		as, gotErr := s.Query(ctx, filter)
+		if !errors.Is(gotErr, repoErr) {
+			t.Errorf("got %v, want %v", gotErr, repoErr)
+		}
+		if as != nil {
+			t.Errorf("got %v, want nil", as)
+		}
+	})
+}
+
 type mockPublisher struct {
 	publishMock func(ctx context.Context, dest string, payload []byte) error
 }
@@ -377,6 +477,11 @@ type mockRepo struct {
 	createMock       func() (repoCreateResult, error)
 	listMock         func() ([]account, error)
 	listBalancesMock func(balanceFilter) ([]balance, error)
+	queryMock        func(queryFilter) ([]account, error)
+}
+
+func (r *mockRepo) query(_ context.Context, f queryFilter) ([]account, error) {
+	return r.queryMock(f)
 }
 
 func (r *mockRepo) listBalances(_ context.Context, f balanceFilter) ([]balance, error) {

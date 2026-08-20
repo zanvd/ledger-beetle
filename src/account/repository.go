@@ -301,8 +301,67 @@ func (r Repository) listBalances(_ context.Context, f balanceFilter) ([]balance,
 	return res, nil
 }
 
+// queryFilter selects accounts by their own field values, rather than by id
+// the way list does. Every field is optional and a zero value disables that
+// filter, mirroring TigerBeetle's own semantics, so an entirely zero filter
+// matches every account and is bounded only by Limit.
+//
+// Reversed returns newest-first instead of the chronological default. Unlike
+// balanceFilter there is no Debits/Credits pair: those bits exist only on
+// TigerBeetle's AccountFilter, not on QueryFilter.
+type queryFilter struct {
+	UserData128  *big.Int
+	TimestampMin uint64
+	TimestampMax uint64
+	UserData64   uint64
+	Ledger       uint32
+	Limit        uint32
+	UserData32   uint32
+	Code         uint16
+	Reversed     bool
+}
+
+func (f queryFilter) toLedger() beetle.QueryFilter {
+	limit := f.Limit
+	if limit > MaxFilterLimit {
+		limit = MaxFilterLimit
+	}
+
+	userData128 := f.UserData128
+	if userData128 == nil {
+		userData128 = new(big.Int)
+	}
+
+	return beetle.QueryFilter{
+		UserData128:  beetle.BigIntToUint128(userData128),
+		UserData64:   f.UserData64,
+		UserData32:   f.UserData32,
+		Ledger:       f.Ledger,
+		Code:         f.Code,
+		TimestampMin: f.TimestampMin,
+		TimestampMax: f.TimestampMax,
+		Limit:        limit,
+		Flags:        beetle.QueryFilterFlags{Reversed: f.Reversed}.ToUint32(),
+	}
+}
+
+func (r Repository) query(_ context.Context, f queryFilter) ([]account, error) {
+	accounts, err := r.ledger.QueryAccounts(f.toLedger())
+	if err != nil {
+		return nil, fmt.Errorf("error querying accounts: %w: %v", ledgerError, err)
+	}
+
+	res := make([]account, 0, len(accounts))
+	for i := range accounts {
+		res = append(res, newAccountFromLedger(accounts[i]))
+	}
+
+	return res, nil
+}
+
 type ledger interface {
 	CreateAccounts([]beetle.Account) ([]beetle.CreateAccountResult, error)
 	LookupAccounts([]beetle.Uint128) ([]beetle.Account, error)
 	GetAccountBalances(beetle.AccountFilter) ([]beetle.AccountBalance, error)
+	QueryAccounts(beetle.QueryFilter) ([]beetle.Account, error)
 }

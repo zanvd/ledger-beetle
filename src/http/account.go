@@ -26,6 +26,7 @@ type Account struct {
 	Ledger         uint32       `json:"ledger"`
 	Code           uint16       `json:"code"`
 	Flags          AccountFlags `json:"flags"`
+	Timestamp      uint64       `json:"timestamp"`
 }
 
 func newAccountFromService(a account.Account) Account {
@@ -42,6 +43,7 @@ func newAccountFromService(a account.Account) Account {
 		Ledger:         a.Ledger,
 		Code:           a.Code,
 		Flags:          accountFlagsFromUint16(a.Flags),
+		Timestamp:      a.Timestamp,
 	}
 }
 
@@ -238,7 +240,7 @@ func newAccountBalanceFromService(b account.Balance) AccountBalance {
 	}
 }
 
-const defaultBalanceLimit = 100
+const defaultAccountListLimit = 100
 
 func parseBalanceFilter(id string, q url.Values) (account.BalanceFilter, []validationErr) {
 	var vErrs []validationErr
@@ -286,7 +288,7 @@ func parseBalanceFilter(id string, q url.Values) (account.BalanceFilter, []valid
 		})
 	}
 	if limit == 0 {
-		limit = defaultBalanceLimit
+		limit = defaultAccountListLimit
 	}
 
 	debits, vErr := parseBoolQuery(q.Get("debits"), "debits", "Debits")
@@ -349,8 +351,124 @@ func (h *accountHandler) ListBalances(r *http.Request) (*response[[]AccountBalan
 	}, nil
 }
 
+type QueryAccountsRequest struct {
+	UserData128  string
+	UserData64   string
+	UserData32   string
+	Ledger       string
+	Code         string
+	TimestampMin string
+	TimestampMax string
+	Limit        string
+	Reversed     string
+}
+
+func newQueryAccountsRequest(r *http.Request) QueryAccountsRequest {
+	q := r.URL.Query()
+	return QueryAccountsRequest{
+		UserData128:  q.Get("user_data_128"),
+		UserData64:   q.Get("user_data_64"),
+		UserData32:   q.Get("user_data_32"),
+		Ledger:       q.Get("ledger"),
+		Code:         q.Get("code"),
+		TimestampMin: q.Get("timestamp_min"),
+		TimestampMax: q.Get("timestamp_max"),
+		Limit:        q.Get("limit"),
+		Reversed:     q.Get("reversed"),
+	}
+}
+
+func (r QueryAccountsRequest) parse() (*account.QueryFilter, []validationErr) {
+	var vErrs []validationErr
+	collect := func(vErr *validationErr) {
+		if vErr != nil {
+			vErrs = append(vErrs, *vErr)
+		}
+	}
+
+	var userData128 *big.Int
+	var vErr *validationErr
+	if r.UserData128 != "" {
+		userData128, vErr = parseStrToBigInt(r.UserData128, "user_data_128", "User data 128")
+		collect(vErr)
+	}
+
+	userData64, vErr := parseUintQuery(r.UserData64, 64, "user_data_64", "User data 64")
+	collect(vErr)
+	userData32, vErr := parseUintQuery(r.UserData32, 32, "user_data_32", "User data 32")
+	collect(vErr)
+	ledger, vErr := parseUintQuery(r.Ledger, 32, "ledger", "Ledger")
+	collect(vErr)
+	code, vErr := parseUintQuery(r.Code, 16, "code", "Code")
+	collect(vErr)
+	// A timestamp_min above timestamp_max is left as-is: TigerBeetle answers
+	// an unsatisfiable filter with an empty result, not an error.
+	timestampMin, vErr := parseUintQuery(r.TimestampMin, 64, "timestamp_min", "Timestamp min")
+	collect(vErr)
+	timestampMax, vErr := parseUintQuery(r.TimestampMax, 64, "timestamp_max", "Timestamp max")
+	collect(vErr)
+	limit, vErr := parseUintQuery(r.Limit, 32, "limit", "Limit")
+	collect(vErr)
+	if vErr == nil && limit > account.MaxFilterLimit {
+		collect(&validationErr{
+			Field: "limit",
+			Key:   "out_of_bounds_limit",
+			Msg:   fmt.Sprintf("Limit should be at most %d.", account.MaxFilterLimit),
+		})
+	}
+	if limit == 0 {
+		limit = defaultAccountListLimit
+	}
+
+	reversed, vErr := parseBoolQuery(r.Reversed, "reversed", "Reversed")
+	collect(vErr)
+
+	if vErrs != nil {
+		return nil, vErrs
+	}
+
+	return &account.QueryFilter{
+		UserData128:  userData128,
+		TimestampMin: timestampMin,
+		TimestampMax: timestampMax,
+		UserData64:   userData64,
+		Ledger:       uint32(ledger),
+		Limit:        uint32(limit),
+		UserData32:   uint32(userData32),
+		Code:         uint16(code),
+		Reversed:     reversed,
+	}, nil
+}
+
+func (h *accountHandler) Query(r *http.Request) (*response[[]Account], error) {
+	logger := logging.LoggerFromContext(r.Context())
+
+	filter, vErrs := newQueryAccountsRequest(r).parse()
+	if vErrs != nil {
+		logger.WarnContext(r.Context(), "error parsing account query filter", "error", vErrs)
+		return nil, newHandlerValidationError("validation_error", "failed to validate request", vErrs)
+	}
+
+	accounts, err := h.accountService.Query(r.Context(), *filter)
+	if err != nil {
+		logger.ErrorContext(r.Context(), "error querying accounts", "error", err)
+		return nil, newHandlerError(http.StatusInternalServerError, "server_error", "error querying accounts")
+	}
+
+	resp := make([]Account, 0, len(accounts))
+	for i := range accounts {
+		resp = append(resp, newAccountFromService(accounts[i]))
+	}
+
+	return &response[[]Account]{
+		Code: http.StatusOK,
+		Data: resp,
+	}, nil
+}
+
 type accountService interface {
 	Create(context.Context, []account.Account) (account.CreateResult, error)
 	List(context.Context, []*big.Int) ([]account.Account, error)
 	ListBalances(context.Context, account.BalanceFilter) ([]account.Balance, error)
+	Query(context.Context, account.QueryFilter) ([]account.Account, error)
 }

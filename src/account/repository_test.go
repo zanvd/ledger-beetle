@@ -314,10 +314,147 @@ func TestBalanceFilter_toLedger_ClampsLimit(t *testing.T) {
 	})
 }
 
+func TestRepository_query(t *testing.T) {
+	ctx := context.Background()
+
+	tests := []struct {
+		name        string
+		mockFn      func(beetle.QueryFilter) ([]beetle.Account, error)
+		expectedLen int
+		expectedErr error
+	}{
+		{
+			name: "accounts are returned",
+			mockFn: func(_ beetle.QueryFilter) ([]beetle.Account, error) {
+				return []beetle.Account{
+					{ID: beetle.ToUint128(1), Ledger: 1, Code: 2, Timestamp: 100},
+					{ID: beetle.ToUint128(2), Ledger: 1, Code: 2, Timestamp: 200},
+				}, nil
+			},
+			expectedLen: 2,
+		},
+		{
+			name: "no matches yield an empty result",
+			mockFn: func(_ beetle.QueryFilter) ([]beetle.Account, error) {
+				return []beetle.Account{}, nil
+			},
+			expectedLen: 0,
+		},
+		{
+			name: "an error is handled",
+			mockFn: func(_ beetle.QueryFilter) ([]beetle.Account, error) {
+				return nil, errors.New("ledger error")
+			},
+			expectedLen: 0,
+			expectedErr: ledgerError,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			l := &mockLedger{queryAccountsMock: tt.mockFn}
+			r := NewRepository(l)
+
+			got, gotErr := r.query(ctx, queryFilter{Ledger: 1, Limit: 10})
+			if !errors.Is(gotErr, tt.expectedErr) {
+				t.Errorf("expected error %v, got %v", tt.expectedErr, gotErr)
+			}
+			if len(got) != tt.expectedLen {
+				t.Errorf("expected %d accounts, got %d", tt.expectedLen, len(got))
+			}
+		})
+	}
+}
+
+// The timestamp is the cursor a caller pages a query with, so it has to
+// survive the trip out of the ledger.
+func TestRepository_query_PreservesTimestamp(t *testing.T) {
+	l := &mockLedger{
+		queryAccountsMock: func(_ beetle.QueryFilter) ([]beetle.Account, error) {
+			return []beetle.Account{{ID: beetle.ToUint128(1), Timestamp: 4242}}, nil
+		},
+	}
+	r := NewRepository(l)
+
+	got, err := r.query(context.Background(), queryFilter{Limit: 10})
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	if len(got) != 1 {
+		t.Fatalf("expected 1 account, got %d", len(got))
+	}
+	if got[0].Timestamp != 4242 {
+		t.Errorf("expected timestamp 4242, got %d", got[0].Timestamp)
+	}
+}
+
+func TestQueryFilter_toLedger(t *testing.T) {
+	t.Run("every field maps across", func(t *testing.T) {
+		got := queryFilter{
+			UserData128:  big.NewInt(8),
+			TimestampMin: 10,
+			TimestampMax: 20,
+			UserData64:   30,
+			Ledger:       40,
+			Limit:        50,
+			UserData32:   60,
+			Code:         70,
+			Reversed:     true,
+		}.toLedger()
+
+		want := beetle.QueryFilter{
+			UserData128:  beetle.ToUint128(8),
+			UserData64:   30,
+			UserData32:   60,
+			Ledger:       40,
+			Code:         70,
+			TimestampMin: 10,
+			TimestampMax: 20,
+			Limit:        50,
+			// bit 0 (reversed)
+			Flags: 0b1,
+		}
+		if got != want {
+			t.Errorf("expected %+v, got %+v", want, got)
+		}
+		if got.Reserved != ([6]uint8{}) {
+			t.Errorf("expected a zero reserved field, got %v", got.Reserved)
+		}
+	})
+
+	t.Run("an empty filter is all zeroes", func(t *testing.T) {
+		got := queryFilter{}.toLedger()
+		if got.Flags != 0 {
+			t.Errorf("expected zero flags, got %d", got.Flags)
+		}
+		if got.UserData128 != beetle.ToUint128(0) {
+			t.Errorf("expected zero user data 128, got %v", got.UserData128)
+		}
+	})
+
+	t.Run("a limit above the maximum is clamped", func(t *testing.T) {
+		got := queryFilter{Limit: MaxFilterLimit + 1}.toLedger()
+		if got.Limit != MaxFilterLimit {
+			t.Errorf("expected limit clamped to %d, got %d", MaxFilterLimit, got.Limit)
+		}
+	})
+
+	t.Run("a limit at the maximum is kept", func(t *testing.T) {
+		got := queryFilter{Limit: MaxFilterLimit}.toLedger()
+		if got.Limit != MaxFilterLimit {
+			t.Errorf("expected limit %d, got %d", MaxFilterLimit, got.Limit)
+		}
+	})
+}
+
 type mockLedger struct {
 	createAccountsMock     func() ([]beetle.CreateAccountResult, error)
 	listAccountsMock       func() ([]beetle.Account, error)
 	getAccountBalancesMock func(beetle.AccountFilter) ([]beetle.AccountBalance, error)
+	queryAccountsMock      func(beetle.QueryFilter) ([]beetle.Account, error)
+}
+
+func (l mockLedger) QueryAccounts(f beetle.QueryFilter) ([]beetle.Account, error) {
+	return l.queryAccountsMock(f)
 }
 
 func (l mockLedger) GetAccountBalances(f beetle.AccountFilter) ([]beetle.AccountBalance, error) {

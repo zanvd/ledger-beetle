@@ -379,6 +379,7 @@ func TestNewAccountFromService(t *testing.T) {
 		Ledger:         1,
 		Code:           10,
 		Flags:          0,
+		Timestamp:      4242,
 	}
 	got := newAccountFromService(acc)
 	want := Account{
@@ -394,6 +395,7 @@ func TestNewAccountFromService(t *testing.T) {
 		Ledger:         1,
 		Code:           10,
 		Flags:          AccountFlags{},
+		Timestamp:      4242,
 	}
 	if diff := cmp.Diff(want, got); diff != "" {
 		t.Errorf("mismatch (-want +got):\n%s", diff)
@@ -545,7 +547,7 @@ func TestParseBalanceFilter(t *testing.T) {
 			query: "",
 			expected: account.BalanceFilter{
 				AccountID: big.NewInt(1),
-				Limit:     defaultBalanceLimit,
+				Limit:     defaultAccountListLimit,
 				Debits:    true,
 				Credits:   true,
 			},
@@ -556,7 +558,7 @@ func TestParseBalanceFilter(t *testing.T) {
 			query: "debits=false",
 			expected: account.BalanceFilter{
 				AccountID: big.NewInt(1),
-				Limit:     defaultBalanceLimit,
+				Limit:     defaultAccountListLimit,
 				Debits:    false,
 				Credits:   false,
 			},
@@ -567,7 +569,7 @@ func TestParseBalanceFilter(t *testing.T) {
 			query: "debits=&credits=",
 			expected: account.BalanceFilter{
 				AccountID: big.NewInt(1),
-				Limit:     defaultBalanceLimit,
+				Limit:     defaultAccountListLimit,
 				Debits:    true,
 				Credits:   true,
 			},
@@ -578,7 +580,7 @@ func TestParseBalanceFilter(t *testing.T) {
 			query: "credits=true",
 			expected: account.BalanceFilter{
 				AccountID: big.NewInt(1),
-				Limit:     defaultBalanceLimit,
+				Limit:     defaultAccountListLimit,
 				Debits:    false,
 				Credits:   true,
 			},
@@ -589,7 +591,7 @@ func TestParseBalanceFilter(t *testing.T) {
 			query: "debits=true&credits=true",
 			expected: account.BalanceFilter{
 				AccountID: big.NewInt(1),
-				Limit:     defaultBalanceLimit,
+				Limit:     defaultAccountListLimit,
 				Debits:    true,
 				Credits:   true,
 			},
@@ -600,7 +602,7 @@ func TestParseBalanceFilter(t *testing.T) {
 			query: "limit=0&debits=true&credits=true",
 			expected: account.BalanceFilter{
 				AccountID: big.NewInt(1),
-				Limit:     defaultBalanceLimit,
+				Limit:     defaultAccountListLimit,
 				Debits:    true,
 				Credits:   true,
 			},
@@ -634,7 +636,7 @@ func TestParseBalanceFilter(t *testing.T) {
 			query: "user_data_64=0&user_data_32=0&code=0&timestamp_min=0&timestamp_max=0&debits=true&credits=true",
 			expected: account.BalanceFilter{
 				AccountID: big.NewInt(1),
-				Limit:     defaultBalanceLimit,
+				Limit:     defaultAccountListLimit,
 				Debits:    true,
 				Credits:   true,
 			},
@@ -896,6 +898,269 @@ var baseBalance = func(timestamp uint64) account.Balance {
 	}
 }
 
+func TestQueryAccountsRequest_Parse(t *testing.T) {
+	tests := []struct {
+		name         string
+		query        string
+		expected     account.QueryFilter
+		expectedKeys []string
+	}{
+		{
+			name:  "parses every filter",
+			query: "user_data_128=1&user_data_64=2&user_data_32=3&ledger=4&code=5&timestamp_min=6&timestamp_max=7&limit=8&reversed=true",
+			expected: account.QueryFilter{
+				UserData128:  big.NewInt(1),
+				UserData64:   2,
+				UserData32:   3,
+				Ledger:       4,
+				Code:         5,
+				TimestampMin: 6,
+				TimestampMax: 7,
+				Limit:        8,
+				Reversed:     true,
+			},
+		},
+		{
+			name:  "an empty query matches everything under the default limit",
+			query: "",
+			expected: account.QueryFilter{
+				Limit: defaultAccountListLimit,
+			},
+		},
+		{
+			name:  "explicit zero filters are treated as disabled",
+			query: "user_data_64=0&user_data_32=0&ledger=0&code=0&timestamp_min=0&timestamp_max=0",
+			expected: account.QueryFilter{
+				Limit: defaultAccountListLimit,
+			},
+		},
+		{
+			name:  "an explicit zero limit falls back to the default",
+			query: "limit=0",
+			expected: account.QueryFilter{
+				Limit: defaultAccountListLimit,
+			},
+		},
+		{
+			name:  "a limit at the cap is left alone",
+			query: "limit=8189",
+			expected: account.QueryFilter{
+				Limit: account.MaxFilterLimit,
+			},
+		},
+		{
+			name:  "reversed defaults to false",
+			query: "ledger=1",
+			expected: account.QueryFilter{
+				Ledger: 1,
+				Limit:  defaultAccountListLimit,
+			},
+		},
+		{
+			name:         "a limit above the cap is rejected rather than capped",
+			query:        "limit=100000",
+			expectedKeys: []string{"out_of_bounds_limit"},
+		},
+		{
+			name:         "a limit one past the cap is rejected",
+			query:        "limit=8190",
+			expectedKeys: []string{"out_of_bounds_limit"},
+		},
+		{
+			name:         "an invalid user_data_128 is rejected",
+			query:        "user_data_128=abc",
+			expectedKeys: []string{"invalid_user_data_128"},
+		},
+		{
+			name:         "a negative user_data_128 is rejected",
+			query:        "user_data_128=-1",
+			expectedKeys: []string{"negative_user_data_128"},
+		},
+		{
+			name:         "a user_data_128 past 128 bits is rejected",
+			query:        "user_data_128=" + new(big.Int).Lsh(big.NewInt(1), 128).String(),
+			expectedKeys: []string{"out_of_bounds_user_data_128"},
+		},
+		{
+			name:         "a ledger past uint32 is rejected",
+			query:        "ledger=4294967296",
+			expectedKeys: []string{"invalid_ledger"},
+		},
+		{
+			name:         "a code past uint16 is rejected",
+			query:        "code=70000",
+			expectedKeys: []string{"invalid_code"},
+		},
+		{
+			name:         "a non-boolean reversed is rejected",
+			query:        "reversed=maybe",
+			expectedKeys: []string{"invalid_reversed"},
+		},
+		{
+			name:  "every problem is collected at once",
+			query: "user_data_128=abc&user_data_64=-1&ledger=nope&code=70000&limit=100000&reversed=maybe",
+			expectedKeys: []string{
+				"invalid_user_data_128",
+				"invalid_user_data_64",
+				"invalid_ledger",
+				"invalid_code",
+				"out_of_bounds_limit",
+				"invalid_reversed",
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := httptest.NewRequest(http.MethodGet, "/account/query?"+tt.query, nil)
+
+			got, vErrs := newQueryAccountsRequest(r).parse()
+
+			if tt.expectedKeys != nil {
+				gotKeys := make([]string, 0, len(vErrs))
+				for _, vErr := range vErrs {
+					gotKeys = append(gotKeys, vErr.Key)
+				}
+				if diff := cmp.Diff(tt.expectedKeys, gotKeys); diff != "" {
+					t.Errorf("validation error keys mismatch (-want +got):\n%s", diff)
+				}
+				if got != nil {
+					t.Errorf("expected a nil filter alongside validation errors, got %+v", got)
+				}
+				return
+			}
+
+			if vErrs != nil {
+				t.Fatalf("expected no validation errors, got %+v", vErrs)
+			}
+			if diff := cmp.Diff(tt.expected, *got, cmpHTTPBigInt); diff != "" {
+				t.Errorf("mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+func TestAccountHandler_Query(t *testing.T) {
+	tests := []struct {
+		name         string
+		query        string
+		mockFn       func(account.QueryFilter) ([]account.Account, error)
+		expectedCode int
+		expectedKey  string
+		expectedRes  []Account
+	}{
+		{
+			name:  "returns accounts",
+			query: "ledger=1",
+			mockFn: func(_ account.QueryFilter) ([]account.Account, error) {
+				return []account.Account{baseAccount(1), baseAccount(2)}, nil
+			},
+			expectedCode: http.StatusOK,
+			expectedRes: []Account{
+				newAccountFromService(baseAccount(1)),
+				newAccountFromService(baseAccount(2)),
+			},
+		},
+		{
+			name:  "returns an empty response when nothing matches",
+			query: "ledger=99",
+			mockFn: func(_ account.QueryFilter) ([]account.Account, error) {
+				return []account.Account{}, nil
+			},
+			expectedCode: http.StatusOK,
+			expectedRes:  []Account{},
+		},
+		{
+			name:         "returns a validation error for an invalid filter",
+			query:        "code=70000",
+			mockFn:       nil,
+			expectedCode: http.StatusUnprocessableEntity,
+			expectedKey:  "validation_error",
+		},
+		{
+			name:  "returns an internal server error on a service error",
+			query: "ledger=1",
+			mockFn: func(_ account.QueryFilter) ([]account.Account, error) {
+				return nil, errors.New("service error")
+			},
+			expectedCode: http.StatusInternalServerError,
+			expectedKey:  "server_error",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h := newAccountHandler(mockAccountService{queryMock: tt.mockFn})
+
+			r := httptest.NewRequest(http.MethodGet, "/account/query?"+tt.query, nil)
+
+			res, err := h.Query(r)
+
+			if tt.expectedRes != nil {
+				if err != nil {
+					t.Fatalf("expected no error, got %v", err)
+				}
+				if res.Code != tt.expectedCode {
+					t.Errorf("expected code %d, got %d", tt.expectedCode, res.Code)
+				}
+				if diff := cmp.Diff(tt.expectedRes, res.Data); diff != "" {
+					t.Errorf("mismatch (-want +got):\n%s", diff)
+				}
+				return
+			}
+
+			var he *handlerError
+			if !errors.As(err, &he) {
+				t.Fatalf("error is not a handlerError: %v", err)
+			}
+			if he.code != tt.expectedCode {
+				t.Errorf("expected code %d, got %d", tt.expectedCode, he.code)
+			}
+			if he.key != tt.expectedKey {
+				t.Errorf("expected key %s, got %s", tt.expectedKey, he.key)
+			}
+			if tt.expectedCode == http.StatusUnprocessableEntity && len(he.validationErrors) == 0 {
+				t.Error("expected validation errors to be reported")
+			}
+		})
+	}
+}
+
+// /account/query is a literal path sharing a prefix with /account/{id}/...,
+// so check the mux routes it to Query rather than treating "query" as an id.
+func TestServer_QueryRoute(t *testing.T) {
+	var gotFilter account.QueryFilter
+	as := mockAccountService{
+		queryMock: func(f account.QueryFilter) ([]account.Account, error) {
+			gotFilter = f
+			return []account.Account{baseAccount(1)}, nil
+		},
+	}
+	srv := NewServer(slog.New(slog.DiscardHandler), as, mockTransferService{}, "", ServerTimeouts{})
+
+	w := httptest.NewRecorder()
+	srv.Mux.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/account/query?ledger=7&limit=5&reversed=true", nil))
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected code %d, got %d (body: %s)", http.StatusOK, w.Code, w.Body)
+	}
+	if gotFilter.Ledger != 7 {
+		t.Errorf("expected ledger 7, got %d", gotFilter.Ledger)
+	}
+	if gotFilter.Limit != 5 {
+		t.Errorf("expected limit 5, got %d", gotFilter.Limit)
+	}
+	if !gotFilter.Reversed {
+		t.Error("expected reversed to be true")
+	}
+
+	var res response[[]Account]
+	if err := json.Unmarshal(w.Body.Bytes(), &res); err != nil {
+		t.Fatalf("error unmarshaling response: %v", err)
+	}
+	if diff := cmp.Diff([]Account{newAccountFromService(baseAccount(1))}, res.Data); diff != "" {
+		t.Errorf("mismatch (-want +got):\n%s", diff)
+	}
+}
+
 var baseAccount = func(id int64) account.Account {
 	return account.Account{
 		ID:             big.NewInt(id),
@@ -917,6 +1182,11 @@ type mockAccountService struct {
 	createMock       func() (account.CreateResult, error)
 	listMock         func([]*big.Int) ([]account.Account, error)
 	listBalancesMock func(account.BalanceFilter) ([]account.Balance, error)
+	queryMock        func(account.QueryFilter) ([]account.Account, error)
+}
+
+func (s mockAccountService) Query(_ context.Context, f account.QueryFilter) ([]account.Account, error) {
+	return s.queryMock(f)
 }
 
 func (s mockAccountService) ListBalances(_ context.Context, f account.BalanceFilter) ([]account.Balance, error) {

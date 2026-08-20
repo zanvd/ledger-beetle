@@ -193,6 +193,33 @@ func (c *client) queryTransfersErr(ctx context.Context, t *testing.T, query url.
 	return status, apiErr
 }
 
+func (c *client) queryAccounts(ctx context.Context, t *testing.T, query url.Values) []lbhttp.Account {
+	t.Helper()
+	path := "/account/query"
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	var out []lbhttp.Account
+	c.decode(ctx, t, http.MethodGet, path, nil, &out)
+	return out
+}
+
+func (c *client) queryAccountsErr(ctx context.Context, t *testing.T, query url.Values) (int, apiError) {
+	t.Helper()
+	path := "/account/query"
+	if len(query) > 0 {
+		path += "?" + query.Encode()
+	}
+	status, body := c.do(ctx, t, http.MethodGet, path, nil)
+
+	var apiErr apiError
+	if err := json.Unmarshal(body, &apiErr); err != nil {
+		t.Fatalf("error unmarshaling error body: %v (body: %s)", err, body)
+	}
+	apiErr.Status = status
+	return status, apiErr
+}
+
 func ptr[T any](v T) *T {
 	return &v
 }

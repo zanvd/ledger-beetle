@@ -5,6 +5,8 @@ package e2e
 import (
 	"context"
 	"net/http"
+	"net/url"
+	"strconv"
 	"testing"
 
 	lbhttp "ledger-beetle/http"
@@ -215,6 +217,128 @@ func TestAccountCreateAndList(t *testing.T) {
 		}
 		if res.Failed[0].Key != "account_flags_are_mutually_exclusive" {
 			t.Errorf("got failure key %q, want %q", res.Failed[0].Key, "account_flags_are_mutually_exclusive")
+		}
+	})
+}
+
+func TestAccountQuery(t *testing.T) {
+	ctx := context.Background()
+	c := newClient(baseURL)
+
+	// A ledger of its own keeps these assertions independent of accounts
+	// other tests in this package create.
+	const queryLedger = 7000
+	const queryCode = 77
+
+	res := c.createAccounts(ctx, t, []lbhttp.CreateAccountReq{
+		{Ledger: queryLedger, Code: queryCode, UserData64: ptr(uint64(11))},
+		{Ledger: queryLedger, Code: queryCode, UserData64: ptr(uint64(22))},
+	})
+	if len(res.Created) != 2 {
+		t.Fatalf("got %d created accounts, want 2 (failed: %+v)", len(res.Created), res.Failed)
+	}
+	first, second := res.Created[0], res.Created[1]
+
+	t.Run("accounts are returned in commit order with their timestamps", func(t *testing.T) {
+		got := c.queryAccounts(ctx, t, url.Values{
+			"ledger": {strconv.Itoa(queryLedger)},
+			"code":   {strconv.Itoa(queryCode)},
+		})
+		if len(got) != 2 {
+			t.Fatalf("got %d accounts, want 2", len(got))
+		}
+		if got[0].ID != first.ID || got[1].ID != second.ID {
+			t.Errorf("got ids %q, %q, want %q, %q", got[0].ID, got[1].ID, first.ID, second.ID)
+		}
+		if got[0].Timestamp == 0 || got[1].Timestamp == 0 {
+			t.Fatalf("expected non-zero timestamps, got %d and %d", got[0].Timestamp, got[1].Timestamp)
+		}
+		if got[0].Timestamp >= got[1].Timestamp {
+			t.Errorf("expected ascending timestamps, got %d then %d", got[0].Timestamp, got[1].Timestamp)
+		}
+	})
+
+	t.Run("reversed flips the order", func(t *testing.T) {
+		got := c.queryAccounts(ctx, t, url.Values{
+			"ledger":   {strconv.Itoa(queryLedger)},
+			"reversed": {"true"},
+		})
+		if len(got) != 2 {
+			t.Fatalf("got %d accounts, want 2", len(got))
+		}
+		if got[0].ID != second.ID {
+			t.Errorf("got first id %q, want %q", got[0].ID, second.ID)
+		}
+	})
+
+	t.Run("a user_data_64 filter narrows the result", func(t *testing.T) {
+		got := c.queryAccounts(ctx, t, url.Values{
+			"ledger":       {strconv.Itoa(queryLedger)},
+			"user_data_64": {"11"},
+		})
+		if len(got) != 1 {
+			t.Fatalf("got %d accounts, want 1", len(got))
+		}
+		if got[0].ID != first.ID {
+			t.Errorf("got id %q, want %q", got[0].ID, first.ID)
+		}
+	})
+
+	t.Run("limit bounds the result and timestamp_min pages past it", func(t *testing.T) {
+		page := c.queryAccounts(ctx, t, url.Values{
+			"ledger": {strconv.Itoa(queryLedger)},
+			"limit":  {"1"},
+		})
+		if len(page) != 1 {
+			t.Fatalf("got %d accounts, want 1", len(page))
+		}
+
+		next := c.queryAccounts(ctx, t, url.Values{
+			"ledger":        {strconv.Itoa(queryLedger)},
+			"timestamp_min": {strconv.FormatUint(page[0].Timestamp+1, 10)},
+		})
+		if len(next) != 1 {
+			t.Fatalf("got %d accounts on the second page, want 1", len(next))
+		}
+		if next[0].ID == page[0].ID {
+			t.Errorf("second page repeated id %q", next[0].ID)
+		}
+	})
+
+	t.Run("a ledger that matches nothing returns an empty list", func(t *testing.T) {
+		got := c.queryAccounts(ctx, t, url.Values{"ledger": {"6999"}})
+		if len(got) != 0 {
+			t.Errorf("got %d accounts, want 0", len(got))
+		}
+	})
+
+	t.Run("an empty query is allowed and bounded by the default limit", func(t *testing.T) {
+		got := c.queryAccounts(ctx, t, nil)
+		if len(got) == 0 {
+			t.Error("got 0 accounts, want at least the ones created here")
+		}
+		if len(got) > 100 {
+			t.Errorf("got %d accounts, want at most the default limit of 100", len(got))
+		}
+	})
+
+	t.Run("a limit above the ledger maximum is rejected", func(t *testing.T) {
+		status, apiErr := c.queryAccountsErr(ctx, t, url.Values{"limit": {"100000"}})
+		if status != http.StatusUnprocessableEntity {
+			t.Errorf("got status %d, want %d", status, http.StatusUnprocessableEntity)
+		}
+		if apiErr.Key != "validation_error" {
+			t.Errorf("got key %q, want %q", apiErr.Key, "validation_error")
+		}
+	})
+
+	t.Run("an invalid filter is rejected", func(t *testing.T) {
+		status, apiErr := c.queryAccountsErr(ctx, t, url.Values{"code": {"70000"}})
+		if status != http.StatusUnprocessableEntity {
+			t.Errorf("got status %d, want %d", status, http.StatusUnprocessableEntity)
+		}
+		if apiErr.Key != "validation_error" {
+			t.Errorf("got key %q, want %q", apiErr.Key, "validation_error")
 		}
 	})
 }

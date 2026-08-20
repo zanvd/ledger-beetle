@@ -34,6 +34,7 @@ type Account struct {
 	Ledger         uint32
 	Code           uint16
 	Flags          uint16
+	Timestamp      uint64
 }
 
 func newAccountFromRepo(a account) Account {
@@ -50,9 +51,12 @@ func newAccountFromRepo(a account) Account {
 		Ledger:         a.Ledger,
 		Code:           a.Code,
 		Flags:          a.Flags,
+		Timestamp:      a.Timestamp,
 	}
 }
 
+// toRepo deliberately omits Timestamp: it is only ever set on the read path,
+// and TigerBeetle rejects a create carrying a non-zero timestamp.
 func (a Account) toRepo() account {
 	return account{
 		ID:             a.ID,
@@ -222,10 +226,65 @@ func (s Service) ListBalances(ctx context.Context, f BalanceFilter) ([]Balance, 
 	return bs, nil
 }
 
+// QueryFilter selects accounts by their own field values, rather than by id
+// the way List does. Every field is optional and a zero value disables that
+// filter, so an entirely zero filter matches every account and is bounded
+// only by Limit. Reversed returns newest-first instead of the chronological
+// default.
+//
+// A query is not a point-in-time snapshot: TigerBeetle may commit accounts
+// while one is being served, so a query running concurrently with creates can
+// read-skew, and paging through a moving set can miss or repeat accounts. Page
+// by Timestamp (using the last result's Timestamp as the next TimestampMin) to
+// keep that bounded.
+type QueryFilter struct {
+	UserData128  *big.Int
+	TimestampMin uint64
+	TimestampMax uint64
+	UserData64   uint64
+	Ledger       uint32
+	Limit        uint32
+	UserData32   uint32
+	Code         uint16
+	Reversed     bool
+}
+
+func (f QueryFilter) toRepo() queryFilter {
+	return queryFilter{
+		UserData128:  f.UserData128,
+		TimestampMin: f.TimestampMin,
+		TimestampMax: f.TimestampMax,
+		UserData64:   f.UserData64,
+		Ledger:       f.Ledger,
+		Limit:        f.Limit,
+		UserData32:   f.UserData32,
+		Code:         f.Code,
+		Reversed:     f.Reversed,
+	}
+}
+
+func (s Service) Query(ctx context.Context, f QueryFilter) ([]Account, error) {
+	logger := logging.LoggerFromContext(ctx)
+
+	accounts, err := s.repo.query(ctx, f.toRepo())
+	if err != nil {
+		logger.ErrorContext(ctx, "error querying accounts", "error", err)
+		return nil, fmt.Errorf("error querying accounts: %w", err)
+	}
+
+	as := make([]Account, 0, len(accounts))
+	for i := range accounts {
+		as = append(as, newAccountFromRepo(accounts[i]))
+	}
+
+	return as, nil
+}
+
 type repo interface {
 	create(context.Context, []account) (repoCreateResult, error)
 	list(context.Context, []*big.Int) ([]account, error)
 	listBalances(context.Context, balanceFilter) ([]balance, error)
+	query(context.Context, queryFilter) ([]account, error)
 }
 
 type publisher interface {
