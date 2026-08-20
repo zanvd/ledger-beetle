@@ -4,6 +4,8 @@ package e2e
 
 import (
 	"context"
+	"net/http"
+	"net/url"
 	"testing"
 
 	lbhttp "ledger-beetle/http"
@@ -333,6 +335,145 @@ func TestTransferPendingLifecycle(t *testing.T) {
 		}
 		if got := balances[debitID].DebitsPosted; got != debitsPostedBefore {
 			t.Errorf("got debit account debits_posted %q after void, want unchanged %q", got, debitsPostedBefore)
+		}
+	})
+}
+
+func TestTransferListByAccount(t *testing.T) {
+	ctx := context.Background()
+	c := newClient(baseURL)
+
+	accRes := c.createAccounts(ctx, t, []lbhttp.CreateAccountReq{
+		{Ledger: testLedger, Code: 1},
+		{Ledger: testLedger, Code: 1},
+	})
+	if len(accRes.Created) != 2 {
+		t.Fatalf("got %d created accounts, want 2 (failed: %+v)", len(accRes.Created), accRes.Failed)
+	}
+	debitID, creditID := accRes.Created[0].ID, accRes.Created[1].ID
+
+	amount1, amount2 := "10", "20"
+	txRes := c.createTransfers(ctx, t, []lbhttp.CreateTransferRequest{
+		{DebitAccountID: &debitID, CreditAccountID: &creditID, Amount: &amount1, Ledger: ptr(uint32(testLedger)), Code: ptr(uint16(1))},
+		{DebitAccountID: &debitID, CreditAccountID: &creditID, Amount: &amount2, Ledger: ptr(uint32(testLedger)), Code: ptr(uint16(2))},
+	})
+	if len(txRes.Created) != 2 {
+		t.Fatalf("got %d created transfers, want 2 (failed: %+v)", len(txRes.Created), txRes.Failed)
+	}
+	first, second := txRes.Created[0].ID, txRes.Created[1].ID
+
+	t.Run("both sides are returned by default, oldest first", func(t *testing.T) {
+		listed := c.listAccountTransfers(ctx, t, debitID, nil)
+		if len(listed) != 2 {
+			t.Fatalf("got %d transfers, want 2", len(listed))
+		}
+		if listed[0].ID != first || listed[1].ID != second {
+			t.Errorf("got order [%s %s], want [%s %s]", listed[0].ID, listed[1].ID, first, second)
+		}
+	})
+
+	t.Run("the credit side sees the same transfers", func(t *testing.T) {
+		listed := c.listAccountTransfers(ctx, t, creditID, nil)
+		if len(listed) != 2 {
+			t.Fatalf("got %d transfers, want 2", len(listed))
+		}
+	})
+
+	t.Run("reversed returns newest first", func(t *testing.T) {
+		listed := c.listAccountTransfers(ctx, t, debitID, url.Values{"reversed": {"true"}})
+		if len(listed) != 2 {
+			t.Fatalf("got %d transfers, want 2", len(listed))
+		}
+		if listed[0].ID != second || listed[1].ID != first {
+			t.Errorf("got order [%s %s], want [%s %s]", listed[0].ID, listed[1].ID, second, first)
+		}
+	})
+
+	t.Run("credits only excludes an account's debits", func(t *testing.T) {
+		listed := c.listAccountTransfers(ctx, t, debitID, url.Values{"credits": {"true"}})
+		if len(listed) != 0 {
+			t.Fatalf("got %d transfers, want 0", len(listed))
+		}
+	})
+
+	t.Run("limit caps the result", func(t *testing.T) {
+		listed := c.listAccountTransfers(ctx, t, debitID, url.Values{"limit": {"1"}})
+		if len(listed) != 1 {
+			t.Fatalf("got %d transfers, want 1", len(listed))
+		}
+	})
+
+	t.Run("code filters to the matching transfer", func(t *testing.T) {
+		listed := c.listAccountTransfers(ctx, t, debitID, url.Values{"code": {"2"}})
+		if len(listed) != 1 {
+			t.Fatalf("got %d transfers, want 1", len(listed))
+		}
+		if listed[0].ID != second {
+			t.Errorf("got transfer %s, want %s", listed[0].ID, second)
+		}
+	})
+
+	t.Run("a limit above TigerBeetle's batch cap is rejected", func(t *testing.T) {
+		status, apiErr := c.listAccountTransfersErr(ctx, t, debitID, url.Values{"limit": {"100000"}})
+		if status != http.StatusUnprocessableEntity {
+			t.Errorf("got status %d, want %d", status, http.StatusUnprocessableEntity)
+		}
+		if apiErr.Key != "validation_error" {
+			t.Errorf("got key %q, want %q", apiErr.Key, "validation_error")
+		}
+	})
+
+	t.Run("a limit at TigerBeetle's batch cap is accepted", func(t *testing.T) {
+		listed := c.listAccountTransfers(ctx, t, debitID, url.Values{"limit": {"8189"}})
+		if len(listed) != 2 {
+			t.Fatalf("got %d transfers, want 2", len(listed))
+		}
+	})
+
+	t.Run("an unknown account returns an empty list, not an error", func(t *testing.T) {
+		listed := c.listAccountTransfers(ctx, t, randomID(), nil)
+		if len(listed) != 0 {
+			t.Fatalf("got %d transfers, want 0", len(listed))
+		}
+	})
+
+	t.Run("an inverted timestamp range returns an empty list, not an error", func(t *testing.T) {
+		listed := c.listAccountTransfers(ctx, t, debitID, url.Values{
+			"timestamp_min": {"10"},
+			"timestamp_max": {"5"},
+		})
+		if len(listed) != 0 {
+			t.Fatalf("got %d transfers, want 0", len(listed))
+		}
+	})
+
+	t.Run("unknown query parameters are ignored", func(t *testing.T) {
+		listed := c.listAccountTransfers(ctx, t, debitID, url.Values{"not_a_filter": {"x"}})
+		if len(listed) != 2 {
+			t.Fatalf("got %d transfers, want 2", len(listed))
+		}
+	})
+
+	t.Run("a malformed query is rejected with a validation error", func(t *testing.T) {
+		status, apiErr := c.listAccountTransfersErr(ctx, t, debitID, url.Values{
+			"limit":    {"abc"},
+			"reversed": {"perhaps"},
+		})
+		if status != http.StatusUnprocessableEntity {
+			t.Errorf("got status %d, want %d", status, http.StatusUnprocessableEntity)
+		}
+		if apiErr.Key != "validation_error" {
+			t.Errorf("got key %q, want %q", apiErr.Key, "validation_error")
+		}
+	})
+
+	t.Run("a zero account id is rejected", func(t *testing.T) {
+		status, apiErr := c.listAccountTransfersErr(ctx, t, "0", nil)
+		if status != http.StatusUnprocessableEntity {
+			t.Errorf("got status %d, want %d", status, http.StatusUnprocessableEntity)
+		}
+		if apiErr.Key != "validation_error" {
+			t.Errorf("got key %q, want %q", apiErr.Key, "validation_error")
 		}
 	})
 }

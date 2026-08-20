@@ -144,9 +144,62 @@ func (s Service) List(ctx context.Context, ids []*big.Int) ([]Transfer, error) {
 	return ts, nil
 }
 
+// AccountFilter selects the transfers touching a single account. AccountID
+// and Limit are required; every other field is an optional filter that is
+// skipped when it is zero. Debits and Credits pick which side of a transfer
+// the account has to be on, and Reversed returns newest-first instead of the
+// default chronological order.
+type AccountFilter struct {
+	AccountID    *big.Int
+	UserData128  *big.Int
+	UserData64   uint64
+	UserData32   uint32
+	Code         uint16
+	TimestampMin uint64
+	TimestampMax uint64
+	Limit        uint32
+	Debits       bool
+	Credits      bool
+	Reversed     bool
+}
+
+func (f AccountFilter) toRepo() accountFilter {
+	return accountFilter{
+		AccountID:    f.AccountID,
+		UserData128:  f.UserData128,
+		UserData64:   f.UserData64,
+		UserData32:   f.UserData32,
+		Code:         f.Code,
+		TimestampMin: f.TimestampMin,
+		TimestampMax: f.TimestampMax,
+		Limit:        f.Limit,
+		Debits:       f.Debits,
+		Credits:      f.Credits,
+		Reversed:     f.Reversed,
+	}
+}
+
+func (s Service) ListByAccount(ctx context.Context, f AccountFilter) ([]Transfer, error) {
+	logger := logging.LoggerFromContext(ctx)
+
+	transfers, err := s.repo.listByAccount(ctx, f.toRepo())
+	if err != nil {
+		logger.ErrorContext(ctx, "error listing account transfers", "error", err)
+		return nil, fmt.Errorf("error listing account transfers: %w", err)
+	}
+
+	ts := make([]Transfer, 0, len(transfers))
+	for i := range transfers {
+		ts = append(ts, newTransferFromRepo(transfers[i]))
+	}
+
+	return ts, nil
+}
+
 type repo interface {
 	create(context.Context, []transfer) (repoCreateResult, error)
 	list(context.Context, []*big.Int) ([]transfer, error)
+	listByAccount(context.Context, accountFilter) ([]transfer, error)
 }
 
 type publisher interface {

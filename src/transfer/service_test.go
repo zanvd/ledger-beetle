@@ -266,6 +266,127 @@ func TestService_List(t *testing.T) {
 	})
 }
 
+func TestService_ListByAccount(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("transfers are returned", func(t *testing.T) {
+		transfers := []Transfer{{ID: big.NewInt(1)}, {ID: big.NewInt(2)}}
+		r := &mockRepo{
+			listByAccountMock: func(_ accountFilter) ([]transfer, error) {
+				repoTransfers := make([]transfer, 0, len(transfers))
+				for _, tx := range transfers {
+					repoTransfers = append(repoTransfers, tx.toRepo())
+				}
+				return repoTransfers, nil
+			},
+		}
+		s := NewService(&mockPublisher{}, r)
+
+		got, gotErr := s.ListByAccount(ctx, AccountFilter{AccountID: big.NewInt(1), Limit: 10, Debits: true})
+		if gotErr != nil {
+			t.Errorf("got %v, want nil", gotErr)
+		}
+		if len(got) != len(transfers) {
+			t.Errorf("number of transfers doesn't match, got %d, want %d", len(got), len(transfers))
+		}
+	})
+
+	t.Run("no match yields an empty, non-nil result", func(t *testing.T) {
+		r := &mockRepo{
+			listByAccountMock: func(_ accountFilter) ([]transfer, error) { return []transfer{}, nil },
+		}
+		s := NewService(&mockPublisher{}, r)
+
+		got, gotErr := s.ListByAccount(ctx, AccountFilter{AccountID: big.NewInt(1), Limit: 10, Debits: true})
+		if gotErr != nil {
+			t.Errorf("got %v, want nil", gotErr)
+		}
+		if got == nil {
+			t.Error("expected an empty slice, got nil")
+		}
+		if len(got) != 0 {
+			t.Errorf("expected no transfers, got %d", len(got))
+		}
+	})
+
+	t.Run("a repository error is propagated", func(t *testing.T) {
+		r := &mockRepo{
+			listByAccountMock: func(_ accountFilter) ([]transfer, error) {
+				return nil, errors.New("repo error")
+			},
+		}
+		s := NewService(&mockPublisher{}, r)
+
+		got, gotErr := s.ListByAccount(ctx, AccountFilter{AccountID: big.NewInt(1), Limit: 10, Debits: true})
+		if gotErr == nil {
+			t.Error("expected an error, got nil")
+		}
+		if got != nil {
+			t.Errorf("expected no transfers, got %d", len(got))
+		}
+	})
+
+	t.Run("the filter reaches the repository", func(t *testing.T) {
+		var got accountFilter
+		r := &mockRepo{
+			listByAccountMock: func(f accountFilter) ([]transfer, error) {
+				got = f
+				return nil, nil
+			},
+		}
+		s := NewService(&mockPublisher{}, r)
+
+		want := AccountFilter{
+			AccountID:    big.NewInt(42),
+			UserData128:  big.NewInt(43),
+			UserData64:   44,
+			UserData32:   45,
+			Code:         46,
+			TimestampMin: 47,
+			TimestampMax: 48,
+			Limit:        49,
+			Debits:       true,
+			Reversed:     true,
+		}
+		if _, err := s.ListByAccount(ctx, want); err != nil {
+			t.Fatalf("expected no error, got %v", err)
+		}
+
+		// Compared field by field rather than with cmp.Diff, which panics on
+		// big.Int's unexported fields.
+		if got.AccountID.Cmp(want.AccountID) != 0 {
+			t.Errorf("expected AccountID %s, got %s", want.AccountID, got.AccountID)
+		}
+		if got.UserData128.Cmp(want.UserData128) != 0 {
+			t.Errorf("expected UserData128 %s, got %s", want.UserData128, got.UserData128)
+		}
+		if got.UserData64 != want.UserData64 {
+			t.Errorf("expected UserData64 %d, got %d", want.UserData64, got.UserData64)
+		}
+		if got.UserData32 != want.UserData32 {
+			t.Errorf("expected UserData32 %d, got %d", want.UserData32, got.UserData32)
+		}
+		if got.Code != want.Code {
+			t.Errorf("expected Code %d, got %d", want.Code, got.Code)
+		}
+		if got.TimestampMin != want.TimestampMin {
+			t.Errorf("expected TimestampMin %d, got %d", want.TimestampMin, got.TimestampMin)
+		}
+		if got.TimestampMax != want.TimestampMax {
+			t.Errorf("expected TimestampMax %d, got %d", want.TimestampMax, got.TimestampMax)
+		}
+		if got.Limit != want.Limit {
+			t.Errorf("expected Limit %d, got %d", want.Limit, got.Limit)
+		}
+		if got.Debits != want.Debits || got.Credits != want.Credits || got.Reversed != want.Reversed {
+			t.Errorf(
+				"expected flags debits=%t credits=%t reversed=%t, got debits=%t credits=%t reversed=%t",
+				want.Debits, want.Credits, want.Reversed, got.Debits, got.Credits, got.Reversed,
+			)
+		}
+	})
+}
+
 type mockPublisher struct {
 	publishMock func(ctx context.Context, dest string, payload []byte) error
 }
@@ -278,8 +399,13 @@ func (p *mockPublisher) Publish(ctx context.Context, dest string, payload []byte
 }
 
 type mockRepo struct {
-	createMock func() (repoCreateResult, error)
-	listMock   func() ([]transfer, error)
+	createMock        func() (repoCreateResult, error)
+	listMock          func() ([]transfer, error)
+	listByAccountMock func(accountFilter) ([]transfer, error)
+}
+
+func (r mockRepo) listByAccount(_ context.Context, f accountFilter) ([]transfer, error) {
+	return r.listByAccountMock(f)
 }
 
 func (r mockRepo) create(_ context.Context, _ []transfer) (repoCreateResult, error) {

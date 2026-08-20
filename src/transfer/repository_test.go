@@ -250,9 +250,195 @@ func TestRepository_list(t *testing.T) {
 	}
 }
 
+func TestAccountFilter_toLedger(t *testing.T) {
+	t.Run("every field is carried over", func(t *testing.T) {
+		got := accountFilter{
+			AccountID:    big.NewInt(7),
+			UserData128:  big.NewInt(8),
+			UserData64:   9,
+			UserData32:   10,
+			Code:         11,
+			TimestampMin: 12,
+			TimestampMax: 13,
+			Limit:        14,
+			Debits:       true,
+			Credits:      true,
+			Reversed:     true,
+		}.toLedger()
+
+		if got.AccountID != beetle.ToUint128(7) {
+			t.Errorf("expected AccountID 7, got %v", got.AccountID.BigInt())
+		}
+		if got.UserData128 != beetle.ToUint128(8) {
+			t.Errorf("expected UserData128 8, got %v", got.UserData128.BigInt())
+		}
+		if got.UserData64 != 9 {
+			t.Errorf("expected UserData64 9, got %d", got.UserData64)
+		}
+		if got.UserData32 != 10 {
+			t.Errorf("expected UserData32 10, got %d", got.UserData32)
+		}
+		if got.Code != 11 {
+			t.Errorf("expected Code 11, got %d", got.Code)
+		}
+		if got.TimestampMin != 12 {
+			t.Errorf("expected TimestampMin 12, got %d", got.TimestampMin)
+		}
+		if got.TimestampMax != 13 {
+			t.Errorf("expected TimestampMax 13, got %d", got.TimestampMax)
+		}
+		if got.Limit != 14 {
+			t.Errorf("expected Limit 14, got %d", got.Limit)
+		}
+		if got.Flags != 0b111 {
+			t.Errorf("expected all three flag bits set, got %03b", got.Flags)
+		}
+	})
+
+	t.Run("flags map to their TigerBeetle bit positions", func(t *testing.T) {
+		tests := []struct {
+			name     string
+			filter   accountFilter
+			expected uint32
+		}{
+			{"none", accountFilter{}, 0},
+			{"debits", accountFilter{Debits: true}, 1 << 0},
+			{"credits", accountFilter{Credits: true}, 1 << 1},
+			{"reversed", accountFilter{Reversed: true}, 1 << 2},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				if got := tt.filter.toLedger().Flags; got != tt.expected {
+					t.Errorf("expected flags %03b, got %03b", tt.expected, got)
+				}
+			})
+		}
+	})
+
+	t.Run("a limit above TigerBeetle's batch cap is clamped", func(t *testing.T) {
+		got := accountFilter{AccountID: big.NewInt(1), Limit: MaxAccountFilterLimit + 1}.toLedger()
+		if got.Limit != MaxAccountFilterLimit {
+			t.Errorf("expected limit clamped to %d, got %d", MaxAccountFilterLimit, got.Limit)
+		}
+	})
+
+	t.Run("a limit at the batch cap is left alone", func(t *testing.T) {
+		got := accountFilter{AccountID: big.NewInt(1), Limit: MaxAccountFilterLimit}.toLedger()
+		if got.Limit != MaxAccountFilterLimit {
+			t.Errorf("expected limit %d, got %d", MaxAccountFilterLimit, got.Limit)
+		}
+	})
+
+	t.Run("nil big.Ints become zero instead of panicking", func(t *testing.T) {
+		got := accountFilter{}.toLedger()
+		if got.AccountID != (beetle.Uint128{}) {
+			t.Errorf("expected a zero AccountID, got %v", got.AccountID.BigInt())
+		}
+		if got.UserData128 != (beetle.Uint128{}) {
+			t.Errorf("expected a zero UserData128, got %v", got.UserData128.BigInt())
+		}
+	})
+
+	t.Run("reserved bytes are left zero", func(t *testing.T) {
+		got := accountFilter{AccountID: big.NewInt(1), Limit: 10}.toLedger()
+		if got.Reserved != ([58]uint8{}) {
+			t.Errorf("expected zeroed reserved bytes, got %v", got.Reserved)
+		}
+	})
+}
+
+func TestRepository_listByAccount(t *testing.T) {
+	ctx := context.Background()
+	transfers := sampleTransfers()
+
+	tests := []struct {
+		name        string
+		mockFn      func(beetle.AccountFilter) ([]beetle.Transfer, error)
+		expectedLen int
+		expectedErr error
+	}{
+		{
+			name: "transfers are returned",
+			mockFn: func(_ beetle.AccountFilter) ([]beetle.Transfer, error) {
+				ledgerTransfers := make([]beetle.Transfer, 0, len(transfers))
+				for _, tx := range transfers {
+					tx.initDefaults()
+					ledgerTransfers = append(ledgerTransfers, tx.toLedger())
+				}
+				return ledgerTransfers, nil
+			},
+			expectedLen: len(transfers),
+		},
+		{
+			name: "no match is an empty result, not an error",
+			mockFn: func(_ beetle.AccountFilter) ([]beetle.Transfer, error) {
+				return []beetle.Transfer{}, nil
+			},
+			expectedLen: 0,
+		},
+		{
+			name: "an error is handled",
+			mockFn: func(_ beetle.AccountFilter) ([]beetle.Transfer, error) {
+				return nil, errors.New("ledger error")
+			},
+			expectedLen: 0,
+			expectedErr: ledgerError,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			l := &mockLedger{getAccountTransfersMock: tt.mockFn}
+			r := NewRepository(l)
+
+			got, gotErr := r.listByAccount(ctx, accountFilter{AccountID: big.NewInt(1), Limit: 10, Debits: true})
+			if !errors.Is(gotErr, tt.expectedErr) {
+				t.Errorf("expected error %v, got %v", tt.expectedErr, gotErr)
+			}
+			if len(got) != tt.expectedLen {
+				t.Errorf("number of transfers doesn't match, got %d, want %d", len(got), tt.expectedLen)
+			}
+		})
+	}
+
+	t.Run("the filter reaches the ledger", func(t *testing.T) {
+		var got beetle.AccountFilter
+		l := &mockLedger{getAccountTransfersMock: func(f beetle.AccountFilter) ([]beetle.Transfer, error) {
+			got = f
+			return nil, nil
+		}}
+
+		_, err := NewRepository(l).listByAccount(ctx, accountFilter{
+			AccountID: big.NewInt(42),
+			Code:      7,
+			Limit:     5,
+			Credits:   true,
+		})
+		if err != nil {
+			t.Fatalf("expected no error, got %v", err)
+		}
+		if got.AccountID != beetle.ToUint128(42) {
+			t.Errorf("expected AccountID 42, got %v", got.AccountID.BigInt())
+		}
+		if got.Code != 7 {
+			t.Errorf("expected Code 7, got %d", got.Code)
+		}
+		if got.Limit != 5 {
+			t.Errorf("expected Limit 5, got %d", got.Limit)
+		}
+		if got.Flags != 1<<1 {
+			t.Errorf("expected only the credits bit set, got %03b", got.Flags)
+		}
+	})
+}
+
 type mockLedger struct {
-	createTransfersMock func() ([]beetle.CreateTransferResult, error)
-	listTransfersMock   func() ([]beetle.Transfer, error)
+	createTransfersMock     func() ([]beetle.CreateTransferResult, error)
+	listTransfersMock       func() ([]beetle.Transfer, error)
+	getAccountTransfersMock func(beetle.AccountFilter) ([]beetle.Transfer, error)
+}
+
+func (l mockLedger) GetAccountTransfers(f beetle.AccountFilter) ([]beetle.Transfer, error) {
+	return l.getAccountTransfersMock(f)
 }
 
 func (l mockLedger) CreateTransfers(_ []beetle.Transfer) ([]beetle.CreateTransferResult, error) {

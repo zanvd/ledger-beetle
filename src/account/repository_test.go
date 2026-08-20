@@ -6,6 +6,7 @@ import (
 	"math/big"
 	"testing"
 
+	"github.com/google/go-cmp/cmp"
 	beetle "github.com/tigerbeetle/tigerbeetle-go"
 )
 

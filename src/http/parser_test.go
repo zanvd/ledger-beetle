@@ -134,6 +134,120 @@ func TestParseStrToBigInt(t *testing.T) {
 	}
 }
 
+func TestParseUintQuery(t *testing.T) {
+	tests := []struct {
+		name       string
+		raw        string
+		bitSize    int
+		want       uint64
+		wantErrKey string
+	}{
+		{name: "a plain value", raw: "42", bitSize: 32, want: 42},
+		{name: "zero", raw: "0", bitSize: 32, want: 0},
+		{
+			name:    "an empty string yields zero, not an error",
+			raw:     "",
+			bitSize: 32,
+			want:    0,
+		},
+		{name: "the largest value for the bit size", raw: "65535", bitSize: 16, want: 65535},
+		{
+			name:       "a value one past the bit size is rejected",
+			raw:        "65536",
+			bitSize:    16,
+			wantErrKey: "invalid_field",
+		},
+		{name: "non-numeric", raw: "abc", bitSize: 64, wantErrKey: "invalid_field"},
+		{
+			name:       "a negative value is rejected rather than wrapping",
+			raw:        "-1",
+			bitSize:    64,
+			wantErrKey: "invalid_field",
+		},
+		{name: "whitespace is not trimmed", raw: " 1", bitSize: 64, wantErrKey: "invalid_field"},
+		{name: "a fractional value is rejected", raw: "1.5", bitSize: 64, wantErrKey: "invalid_field"},
+		{
+			name:       "a value past uint64 is rejected",
+			raw:        "18446744073709551616",
+			bitSize:    64,
+			wantErrKey: "invalid_field",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, gotErr := parseUintQuery(tt.raw, tt.bitSize, "field", "Field")
+
+			if tt.wantErrKey == "" {
+				if gotErr != nil {
+					t.Fatalf("expected no error, got %+v", gotErr)
+				}
+				if got != tt.want {
+					t.Errorf("got %d, want %d", got, tt.want)
+				}
+				return
+			}
+			if gotErr == nil {
+				t.Fatalf("expected error with key %q, got nil (value=%d)", tt.wantErrKey, got)
+			}
+			if gotErr.Field != "field" {
+				t.Errorf("expected error field %q, got %q", "field", gotErr.Field)
+			}
+			if gotErr.Key != tt.wantErrKey {
+				t.Errorf("expected error key %q, got %q", tt.wantErrKey, gotErr.Key)
+			}
+		})
+	}
+}
+
+func TestParseBoolQuery(t *testing.T) {
+	tests := []struct {
+		name       string
+		raw        string
+		want       bool
+		wantErrKey string
+	}{
+		{name: "true", raw: "true", want: true},
+		{name: "false", raw: "false", want: false},
+		{name: "1 is true", raw: "1", want: true},
+		{name: "0 is false", raw: "0", want: false},
+		{name: "TRUE is accepted", raw: "TRUE", want: true},
+		{name: "t is accepted", raw: "t", want: true},
+		{
+			name: "an empty string yields false, not an error",
+			raw:  "",
+			want: false,
+		},
+		{name: "an arbitrary word is rejected", raw: "yes", wantErrKey: "invalid_field"},
+		{name: "whitespace is not trimmed", raw: " true", wantErrKey: "invalid_field"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, gotErr := parseBoolQuery(tt.raw, "field", "Field")
+
+			if tt.wantErrKey == "" {
+				if gotErr != nil {
+					t.Fatalf("expected no error, got %+v", gotErr)
+				}
+				if got != tt.want {
+					t.Errorf("got %t, want %t", got, tt.want)
+				}
+				return
+			}
+			if gotErr == nil {
+				t.Fatalf("expected error with key %q, got nil (value=%t)", tt.wantErrKey, got)
+			}
+			if gotErr.Field != "field" {
+				t.Errorf("expected error field %q, got %q", "field", gotErr.Field)
+			}
+			if gotErr.Key != tt.wantErrKey {
+				t.Errorf("expected error key %q, got %q", tt.wantErrKey, gotErr.Key)
+			}
+		})
+	}
+}
+
 func TestParseIDListQuery(t *testing.T) {
 	tests := []struct {
 		name       string

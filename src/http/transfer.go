@@ -3,6 +3,7 @@ package http
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"math/big"
 	"net/http"
 
@@ -253,7 +254,149 @@ func (h *transferHandler) List(r *http.Request) (*response[[]Transfer], error) {
 	}, nil
 }
 
+const defaultAccountTransfersLimit = 100
+
+type ListByAccountRequest struct {
+	AccountID    string
+	UserData128  string
+	UserData64   string
+	UserData32   string
+	Code         string
+	TimestampMin string
+	TimestampMax string
+	Limit        string
+	Debits       string
+	Credits      string
+	Reversed     string
+}
+
+func newListByAccountRequest(r *http.Request) ListByAccountRequest {
+	q := r.URL.Query()
+	return ListByAccountRequest{
+		AccountID:    r.PathValue("id"),
+		UserData128:  q.Get("user_data_128"),
+		UserData64:   q.Get("user_data_64"),
+		UserData32:   q.Get("user_data_32"),
+		Code:         q.Get("code"),
+		TimestampMin: q.Get("timestamp_min"),
+		TimestampMax: q.Get("timestamp_max"),
+		Limit:        q.Get("limit"),
+		Debits:       q.Get("debits"),
+		Credits:      q.Get("credits"),
+		Reversed:     q.Get("reversed"),
+	}
+}
+
+func (r ListByAccountRequest) parse() (*transfer.AccountFilter, []validationErr) {
+	var vErrs []validationErr
+	collect := func(vErr *validationErr) {
+		if vErr != nil {
+			vErrs = append(vErrs, *vErr)
+		}
+	}
+
+	accountID, vErr := parseStrToBigInt(r.AccountID, "id", "Account ID")
+	if vErr != nil {
+		collect(vErr)
+	} else if accountID.Sign() == 0 {
+		collect(&validationErr{
+			Field: "id",
+			Key:   "missing_id",
+			Msg:   "Account ID should not be zero.",
+		})
+	}
+
+	var userData128 *big.Int
+	if r.UserData128 != "" {
+		userData128, vErr = parseStrToBigInt(r.UserData128, "user_data_128", "User data 128")
+		collect(vErr)
+	}
+
+	userData64, vErr := parseUintQuery(r.UserData64, 64, "user_data_64", "User data 64")
+	collect(vErr)
+	userData32, vErr := parseUintQuery(r.UserData32, 32, "user_data_32", "User data 32")
+	collect(vErr)
+	code, vErr := parseUintQuery(r.Code, 16, "code", "Code")
+	collect(vErr)
+	// A timestamp_min above timestamp_max is left as-is: TigerBeetle answers
+	// an unsatisfiable filter with an empty result, not an error.
+	timestampMin, vErr := parseUintQuery(r.TimestampMin, 64, "timestamp_min", "Timestamp min")
+	collect(vErr)
+	timestampMax, vErr := parseUintQuery(r.TimestampMax, 64, "timestamp_max", "Timestamp max")
+	collect(vErr)
+	limit, vErr := parseUintQuery(r.Limit, 32, "limit", "Limit")
+	collect(vErr)
+	if vErr == nil && limit > transfer.MaxAccountFilterLimit {
+		collect(&validationErr{
+			Field: "limit",
+			Key:   "out_of_bounds_limit",
+			Msg:   fmt.Sprintf("Limit should be at most %d.", transfer.MaxAccountFilterLimit),
+		})
+	}
+	if limit == 0 {
+		limit = defaultAccountTransfersLimit
+	}
+
+	debits, vErr := parseBoolQuery(r.Debits, "debits", "Debits")
+	collect(vErr)
+	credits, vErr := parseBoolQuery(r.Credits, "credits", "Credits")
+	collect(vErr)
+	reversed, vErr := parseBoolQuery(r.Reversed, "reversed", "Reversed")
+	collect(vErr)
+
+	if vErrs != nil {
+		return nil, vErrs
+	}
+
+	// With neither side selected TigerBeetle matches nothing at all, so a
+	// caller who named neither gets both rather than a silently empty list.
+	if r.Debits == "" && r.Credits == "" {
+		debits, credits = true, true
+	}
+
+	return &transfer.AccountFilter{
+		AccountID:    accountID,
+		UserData128:  userData128,
+		UserData64:   userData64,
+		UserData32:   uint32(userData32),
+		Code:         uint16(code),
+		TimestampMin: timestampMin,
+		TimestampMax: timestampMax,
+		Limit:        uint32(limit),
+		Debits:       debits,
+		Credits:      credits,
+		Reversed:     reversed,
+	}, nil
+}
+
+func (h *transferHandler) ListByAccount(r *http.Request) (*response[[]Transfer], error) {
+	logger := logging.LoggerFromContext(r.Context())
+
+	filter, vErrs := newListByAccountRequest(r).parse()
+	if vErrs != nil {
+		logger.WarnContext(r.Context(), "error parsing account transfers filter", "error", vErrs)
+		return nil, newHandlerValidationError("validation_error", "failed to validate request", vErrs)
+	}
+
+	transfers, err := h.transferService.ListByAccount(r.Context(), *filter)
+	if err != nil {
+		logger.ErrorContext(r.Context(), "error listing account transfers", "error", err)
+		return nil, newHandlerError(http.StatusInternalServerError, "server_error", "error listing account transfers")
+	}
+
+	resp := make([]Transfer, 0, len(transfers))
+	for i := range transfers {
+		resp = append(resp, newTransferFromService(transfers[i]))
+	}
+
+	return &response[[]Transfer]{
+		Code: http.StatusOK,
+		Data: resp,
+	}, nil
+}
+
 type transferService interface {
 	Create(context.Context, []transfer.Transfer) (transfer.CreateResult, error)
 	List(context.Context, []*big.Int) ([]transfer.Transfer, error)
+	ListByAccount(context.Context, transfer.AccountFilter) ([]transfer.Transfer, error)
 }

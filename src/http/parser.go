@@ -3,6 +3,7 @@ package http
 import (
 	"fmt"
 	"math/big"
+	"strconv"
 	"strings"
 )
 
@@ -29,6 +30,45 @@ func parseStrToBigInt(str string, fieldKey string, fieldName string) (*big.Int, 
 		}
 	}
 	return bigInt, nil
+}
+
+// parseUintQuery parses an optional unsigned integer query parameter. An
+// absent (empty) value yields zero, which is how TigerBeetle spells "this
+// filter is disabled", so omitting a parameter is not an error. bitSize
+// bounds the value so the caller can narrow the result without truncating.
+func parseUintQuery(raw string, bitSize int, fieldKey string, fieldName string) (uint64, *validationErr) {
+	if raw == "" {
+		return 0, nil
+	}
+	v, err := strconv.ParseUint(raw, 10, bitSize)
+	if err != nil {
+		return 0, &validationErr{
+			Field: fieldKey,
+			Key:   fmt.Sprintf("invalid_%s", fieldKey),
+			Msg:   fmt.Sprintf("%s should be a base 10 unsigned integer of at most %d bits.", fieldName, bitSize),
+		}
+	}
+	return v, nil
+}
+
+// parseBoolQuery parses an optional boolean query parameter, accepting the
+// same spellings as strconv.ParseBool ("true"/"false", "1"/"0", ...). An
+// absent (empty) value yields false without an error, so a caller can tell
+// "not requested" apart from "explicitly disabled" by checking the raw
+// string itself.
+func parseBoolQuery(raw string, fieldKey string, fieldName string) (bool, *validationErr) {
+	if raw == "" {
+		return false, nil
+	}
+	v, err := strconv.ParseBool(raw)
+	if err != nil {
+		return false, &validationErr{
+			Field: fieldKey,
+			Key:   fmt.Sprintf("invalid_%s", fieldKey),
+			Msg:   fmt.Sprintf("%s should be a boolean.", fieldName),
+		}
+	}
+	return v, nil
 }
 
 // parseIDListQuery parses a comma-separated list of ids from a query

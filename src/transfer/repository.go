@@ -91,6 +91,62 @@ func (t *transfer) toLedger() beetle.Transfer {
 	}
 }
 
+// MaxAccountFilterLimit is TigerBeetle's per-batch result cap for
+// get_account_transfers. Asking for more is a hard error (ErrTooMuchData)
+// rather than a truncated response, so a request has to be capped before it
+// goes out. Exported so the layer accepting a client-supplied limit caps it
+// against the same number this package enforces.
+const MaxAccountFilterLimit = 8189
+
+// accountFilter selects the transfers touching a single account. Every field
+// except AccountID and Limit is an optional equality/range filter that
+// TigerBeetle skips when it is zero.
+type accountFilter struct {
+	AccountID    *big.Int
+	UserData128  *big.Int
+	UserData64   uint64
+	UserData32   uint32
+	Code         uint16
+	TimestampMin uint64
+	TimestampMax uint64
+	Limit        uint32
+	Debits       bool
+	Credits      bool
+	Reversed     bool
+}
+
+func (f accountFilter) toLedger() beetle.AccountFilter {
+	limit := f.Limit
+	if limit > MaxAccountFilterLimit {
+		limit = MaxAccountFilterLimit
+	}
+
+	accountID := f.AccountID
+	if accountID == nil {
+		accountID = new(big.Int)
+	}
+	userData128 := f.UserData128
+	if userData128 == nil {
+		userData128 = new(big.Int)
+	}
+
+	return beetle.AccountFilter{
+		AccountID:    beetle.BigIntToUint128(accountID),
+		UserData128:  beetle.BigIntToUint128(userData128),
+		UserData64:   f.UserData64,
+		UserData32:   f.UserData32,
+		Code:         f.Code,
+		TimestampMin: f.TimestampMin,
+		TimestampMax: f.TimestampMax,
+		Limit:        limit,
+		Flags: beetle.AccountFilterFlags{
+			Debits:   f.Debits,
+			Credits:  f.Credits,
+			Reversed: f.Reversed,
+		}.ToUint32(),
+	}
+}
+
 type Repository struct {
 	ledger ledger
 }
@@ -251,7 +307,22 @@ func (r Repository) list(_ context.Context, ids []*big.Int) ([]transfer, error) 
 	return res, nil
 }
 
+func (r Repository) listByAccount(_ context.Context, f accountFilter) ([]transfer, error) {
+	transfers, err := r.ledger.GetAccountTransfers(f.toLedger())
+	if err != nil {
+		return nil, fmt.Errorf("error listing account transfers: %w: %v", ledgerError, err)
+	}
+
+	res := make([]transfer, 0, len(transfers))
+	for i := range transfers {
+		res = append(res, newTransferFromLedger(transfers[i]))
+	}
+
+	return res, nil
+}
+
 type ledger interface {
 	CreateTransfers([]beetle.Transfer) ([]beetle.CreateTransferResult, error)
 	LookupTransfers([]beetle.Uint128) ([]beetle.Transfer, error)
+	GetAccountTransfers(beetle.AccountFilter) ([]beetle.Transfer, error)
 }
