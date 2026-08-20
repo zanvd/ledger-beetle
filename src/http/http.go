@@ -55,6 +55,7 @@ func NewServer(l *slog.Logger, as accountService, ts transferService, address st
 	th := newTransferHandler(ts)
 	mux.HandleFunc("POST /transfer", reqLogger(s.logger, jsonMiddleware(shutdownGuard(s, th.Create))))
 	mux.HandleFunc("GET /transfer", reqLogger(s.logger, jsonMiddleware(shutdownGuard(s, th.List))))
+	mux.HandleFunc("GET /transfer/query", reqLogger(s.logger, jsonMiddleware(shutdownGuard(s, th.Query))))
 	// Implemented where the common models are, instead of matching the URL path.
 	mux.HandleFunc("GET /account/{id}/transfer", reqLogger(s.logger, jsonMiddleware(shutdownGuard(s, th.ListByAccount))))
 

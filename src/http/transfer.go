@@ -254,7 +254,7 @@ func (h *transferHandler) List(r *http.Request) (*response[[]Transfer], error) {
 	}, nil
 }
 
-const defaultAccountTransfersLimit = 100
+const defaultTransferListLimit = 100
 
 type ListByAccountRequest struct {
 	AccountID    string
@@ -326,15 +326,15 @@ func (r ListByAccountRequest) parse() (*transfer.AccountFilter, []validationErr)
 	collect(vErr)
 	limit, vErr := parseUintQuery(r.Limit, 32, "limit", "Limit")
 	collect(vErr)
-	if vErr == nil && limit > transfer.MaxAccountFilterLimit {
+	if vErr == nil && limit > transfer.MaxFilterLimit {
 		collect(&validationErr{
 			Field: "limit",
 			Key:   "out_of_bounds_limit",
-			Msg:   fmt.Sprintf("Limit should be at most %d.", transfer.MaxAccountFilterLimit),
+			Msg:   fmt.Sprintf("Limit should be at most %d.", transfer.MaxFilterLimit),
 		})
 	}
 	if limit == 0 {
-		limit = defaultAccountTransfersLimit
+		limit = defaultTransferListLimit
 	}
 
 	debits, vErr := parseBoolQuery(r.Debits, "debits", "Debits")
@@ -395,8 +395,124 @@ func (h *transferHandler) ListByAccount(r *http.Request) (*response[[]Transfer],
 	}, nil
 }
 
+type QueryTransfersRequest struct {
+	UserData128  string
+	UserData64   string
+	UserData32   string
+	Ledger       string
+	Code         string
+	TimestampMin string
+	TimestampMax string
+	Limit        string
+	Reversed     string
+}
+
+func newQueryTransfersRequest(r *http.Request) QueryTransfersRequest {
+	q := r.URL.Query()
+	return QueryTransfersRequest{
+		UserData128:  q.Get("user_data_128"),
+		UserData64:   q.Get("user_data_64"),
+		UserData32:   q.Get("user_data_32"),
+		Ledger:       q.Get("ledger"),
+		Code:         q.Get("code"),
+		TimestampMin: q.Get("timestamp_min"),
+		TimestampMax: q.Get("timestamp_max"),
+		Limit:        q.Get("limit"),
+		Reversed:     q.Get("reversed"),
+	}
+}
+
+func (r QueryTransfersRequest) parse() (*transfer.QueryFilter, []validationErr) {
+	var vErrs []validationErr
+	collect := func(vErr *validationErr) {
+		if vErr != nil {
+			vErrs = append(vErrs, *vErr)
+		}
+	}
+
+	var userData128 *big.Int
+	var vErr *validationErr
+	if r.UserData128 != "" {
+		userData128, vErr = parseStrToBigInt(r.UserData128, "user_data_128", "User data 128")
+		collect(vErr)
+	}
+
+	userData64, vErr := parseUintQuery(r.UserData64, 64, "user_data_64", "User data 64")
+	collect(vErr)
+	userData32, vErr := parseUintQuery(r.UserData32, 32, "user_data_32", "User data 32")
+	collect(vErr)
+	ledger, vErr := parseUintQuery(r.Ledger, 32, "ledger", "Ledger")
+	collect(vErr)
+	code, vErr := parseUintQuery(r.Code, 16, "code", "Code")
+	collect(vErr)
+	// A timestamp_min above timestamp_max is left as-is: TigerBeetle answers
+	// an unsatisfiable filter with an empty result, not an error.
+	timestampMin, vErr := parseUintQuery(r.TimestampMin, 64, "timestamp_min", "Timestamp min")
+	collect(vErr)
+	timestampMax, vErr := parseUintQuery(r.TimestampMax, 64, "timestamp_max", "Timestamp max")
+	collect(vErr)
+	limit, vErr := parseUintQuery(r.Limit, 32, "limit", "Limit")
+	collect(vErr)
+	if vErr == nil && limit > transfer.MaxFilterLimit {
+		collect(&validationErr{
+			Field: "limit",
+			Key:   "out_of_bounds_limit",
+			Msg:   fmt.Sprintf("Limit should be at most %d.", transfer.MaxFilterLimit),
+		})
+	}
+	if limit == 0 {
+		limit = defaultTransferListLimit
+	}
+
+	reversed, vErr := parseBoolQuery(r.Reversed, "reversed", "Reversed")
+	collect(vErr)
+
+	if vErrs != nil {
+		return nil, vErrs
+	}
+
+	return &transfer.QueryFilter{
+		UserData128:  userData128,
+		UserData64:   userData64,
+		UserData32:   uint32(userData32),
+		Ledger:       uint32(ledger),
+		Code:         uint16(code),
+		TimestampMin: timestampMin,
+		TimestampMax: timestampMax,
+		Limit:        uint32(limit),
+		Reversed:     reversed,
+	}, nil
+}
+
+func (h *transferHandler) Query(r *http.Request) (*response[[]Transfer], error) {
+	logger := logging.LoggerFromContext(r.Context())
+
+	filter, vErrs := newQueryTransfersRequest(r).parse()
+	if vErrs != nil {
+		logger.WarnContext(r.Context(), "error parsing transfer query filter", "error", vErrs)
+		return nil, newHandlerValidationError("validation_error", "failed to validate request", vErrs)
+	}
+
+	transfers, err := h.transferService.Query(r.Context(), *filter)
+	if err != nil {
+		logger.ErrorContext(r.Context(), "error querying transfers", "error", err)
+		return nil, newHandlerError(http.StatusInternalServerError, "server_error", "error querying transfers")
+	}
+
+	resp := make([]Transfer, 0, len(transfers))
+	for i := range transfers {
+		resp = append(resp, newTransferFromService(transfers[i]))
+	}
+
+	return &response[[]Transfer]{
+		Code: http.StatusOK,
+		Data: resp,
+	}, nil
+}
+
 type transferService interface {
 	Create(context.Context, []transfer.Transfer) (transfer.CreateResult, error)
 	List(context.Context, []*big.Int) ([]transfer.Transfer, error)
 	ListByAccount(context.Context, transfer.AccountFilter) ([]transfer.Transfer, error)
+	Query(context.Context, transfer.QueryFilter) ([]transfer.Transfer, error)
 }

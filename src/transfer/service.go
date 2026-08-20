@@ -196,10 +196,59 @@ func (s Service) ListByAccount(ctx context.Context, f AccountFilter) ([]Transfer
 	return ts, nil
 }
 
+// QueryFilter selects transfers by their own fields, with no account
+// involved. Limit is required; every other field is an optional filter that
+// is skipped when it is zero, so a filter setting none of them matches every
+// transfer. Reversed returns newest-first instead of the default
+// chronological order.
+type QueryFilter struct {
+	UserData128  *big.Int
+	UserData64   uint64
+	UserData32   uint32
+	Ledger       uint32
+	Code         uint16
+	TimestampMin uint64
+	TimestampMax uint64
+	Limit        uint32
+	Reversed     bool
+}
+
+func (f QueryFilter) toRepo() queryFilter {
+	return queryFilter{
+		UserData128:  f.UserData128,
+		UserData64:   f.UserData64,
+		UserData32:   f.UserData32,
+		Ledger:       f.Ledger,
+		Code:         f.Code,
+		TimestampMin: f.TimestampMin,
+		TimestampMax: f.TimestampMax,
+		Limit:        f.Limit,
+		Reversed:     f.Reversed,
+	}
+}
+
+func (s Service) Query(ctx context.Context, f QueryFilter) ([]Transfer, error) {
+	logger := logging.LoggerFromContext(ctx)
+
+	transfers, err := s.repo.query(ctx, f.toRepo())
+	if err != nil {
+		logger.ErrorContext(ctx, "error querying transfers", "error", err)
+		return nil, fmt.Errorf("error querying transfers: %w", err)
+	}
+
+	ts := make([]Transfer, 0, len(transfers))
+	for i := range transfers {
+		ts = append(ts, newTransferFromRepo(transfers[i]))
+	}
+
+	return ts, nil
+}
+
 type repo interface {
 	create(context.Context, []transfer) (repoCreateResult, error)
 	list(context.Context, []*big.Int) ([]transfer, error)
 	listByAccount(context.Context, accountFilter) ([]transfer, error)
+	query(context.Context, queryFilter) ([]transfer, error)
 }
 
 type publisher interface {

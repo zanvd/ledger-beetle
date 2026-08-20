@@ -91,12 +91,11 @@ func (t *transfer) toLedger() beetle.Transfer {
 	}
 }
 
-// MaxAccountFilterLimit is TigerBeetle's per-batch result cap for
-// get_account_transfers. Asking for more is a hard error (ErrTooMuchData)
-// rather than a truncated response, so a request has to be capped before it
-// goes out. Exported so the layer accepting a client-supplied limit caps it
-// against the same number this package enforces.
-const MaxAccountFilterLimit = 8189
+// MaxFilterLimit is TigerBeetle's per-batch result cap. Asking for more is a
+// hard error (ErrTooMuchData) rather than a truncated response, so a request
+// has to be capped before it goes out. Exported so the layer accepting a
+// client-supplied limit caps it against the same number this package enforces.
+const MaxFilterLimit = 8189
 
 // accountFilter selects the transfers touching a single account. Every field
 // except AccountID and Limit is an optional equality/range filter that
@@ -117,8 +116,8 @@ type accountFilter struct {
 
 func (f accountFilter) toLedger() beetle.AccountFilter {
 	limit := f.Limit
-	if limit > MaxAccountFilterLimit {
-		limit = MaxAccountFilterLimit
+	if limit > MaxFilterLimit {
+		limit = MaxFilterLimit
 	}
 
 	accountID := f.AccountID
@@ -144,6 +143,46 @@ func (f accountFilter) toLedger() beetle.AccountFilter {
 			Credits:  f.Credits,
 			Reversed: f.Reversed,
 		}.ToUint32(),
+	}
+}
+
+// queryFilter selects transfers by their own fields, with no account
+// involved. Every field except Limit is an optional equality/range filter
+// that TigerBeetle skips when it is zero, so a filter that sets none of them
+// matches every transfer.
+type queryFilter struct {
+	UserData128  *big.Int
+	UserData64   uint64
+	UserData32   uint32
+	Ledger       uint32
+	Code         uint16
+	TimestampMin uint64
+	TimestampMax uint64
+	Limit        uint32
+	Reversed     bool
+}
+
+func (f queryFilter) toLedger() beetle.QueryFilter {
+	limit := f.Limit
+	if limit > MaxFilterLimit {
+		limit = MaxFilterLimit
+	}
+
+	userData128 := f.UserData128
+	if userData128 == nil {
+		userData128 = new(big.Int)
+	}
+
+	return beetle.QueryFilter{
+		UserData128:  beetle.BigIntToUint128(userData128),
+		UserData64:   f.UserData64,
+		UserData32:   f.UserData32,
+		Ledger:       f.Ledger,
+		Code:         f.Code,
+		TimestampMin: f.TimestampMin,
+		TimestampMax: f.TimestampMax,
+		Limit:        limit,
+		Flags:        beetle.QueryFilterFlags{Reversed: f.Reversed}.ToUint32(),
 	}
 }
 
@@ -321,8 +360,30 @@ func (r Repository) listByAccount(_ context.Context, f accountFilter) ([]transfe
 	return res, nil
 }
 
+// query returns the transfers matching f. A filter nothing matches and one
+// TigerBeetle considers unsatisfiable both come back as an empty result
+// rather than an error.
+//
+// A query is not a point-in-time snapshot: transfers created concurrently
+// may or may not be included, so two queries run back to back can disagree.
+// That is TigerBeetle's documented behaviour, not something handled here.
+func (r Repository) query(_ context.Context, f queryFilter) ([]transfer, error) {
+	transfers, err := r.ledger.QueryTransfers(f.toLedger())
+	if err != nil {
+		return nil, fmt.Errorf("error querying transfers: %w: %v", ledgerError, err)
+	}
+
+	res := make([]transfer, 0, len(transfers))
+	for i := range transfers {
+		res = append(res, newTransferFromLedger(transfers[i]))
+	}
+
+	return res, nil
+}
+
 type ledger interface {
 	CreateTransfers([]beetle.Transfer) ([]beetle.CreateTransferResult, error)
 	LookupTransfers([]beetle.Uint128) ([]beetle.Transfer, error)
 	GetAccountTransfers(beetle.AccountFilter) ([]beetle.Transfer, error)
+	QueryTransfers(beetle.QueryFilter) ([]beetle.Transfer, error)
 }

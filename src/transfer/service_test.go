@@ -387,6 +387,123 @@ func TestService_ListByAccount(t *testing.T) {
 	})
 }
 
+func TestService_Query(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("transfers are returned", func(t *testing.T) {
+		transfers := []Transfer{{ID: big.NewInt(1)}, {ID: big.NewInt(2)}}
+		r := &mockRepo{
+			queryMock: func(_ queryFilter) ([]transfer, error) {
+				repoTransfers := make([]transfer, 0, len(transfers))
+				for _, tx := range transfers {
+					repoTransfers = append(repoTransfers, tx.toRepo())
+				}
+				return repoTransfers, nil
+			},
+		}
+		s := NewService(&mockPublisher{}, r)
+
+		got, gotErr := s.Query(ctx, QueryFilter{Limit: 10, Code: 1})
+		if gotErr != nil {
+			t.Errorf("got %v, want nil", gotErr)
+		}
+		if len(got) != len(transfers) {
+			t.Errorf("number of transfers doesn't match, got %d, want %d", len(got), len(transfers))
+		}
+	})
+
+	t.Run("no match yields an empty, non-nil result", func(t *testing.T) {
+		r := &mockRepo{
+			queryMock: func(_ queryFilter) ([]transfer, error) { return []transfer{}, nil },
+		}
+		s := NewService(&mockPublisher{}, r)
+
+		got, gotErr := s.Query(ctx, QueryFilter{Limit: 10})
+		if gotErr != nil {
+			t.Errorf("got %v, want nil", gotErr)
+		}
+		if got == nil {
+			t.Error("expected an empty slice, got nil")
+		}
+		if len(got) != 0 {
+			t.Errorf("expected no transfers, got %d", len(got))
+		}
+	})
+
+	t.Run("a repository error is propagated", func(t *testing.T) {
+		r := &mockRepo{
+			queryMock: func(_ queryFilter) ([]transfer, error) {
+				return nil, errors.New("repo error")
+			},
+		}
+		s := NewService(&mockPublisher{}, r)
+
+		got, gotErr := s.Query(ctx, QueryFilter{Limit: 10})
+		if gotErr == nil {
+			t.Error("expected an error, got nil")
+		}
+		if got != nil {
+			t.Errorf("expected no transfers, got %d", len(got))
+		}
+	})
+
+	t.Run("the filter reaches the repository", func(t *testing.T) {
+		var got queryFilter
+		r := &mockRepo{
+			queryMock: func(f queryFilter) ([]transfer, error) {
+				got = f
+				return nil, nil
+			},
+		}
+		s := NewService(&mockPublisher{}, r)
+
+		want := QueryFilter{
+			UserData128:  big.NewInt(43),
+			UserData64:   44,
+			UserData32:   45,
+			Ledger:       46,
+			Code:         47,
+			TimestampMin: 48,
+			TimestampMax: 49,
+			Limit:        50,
+			Reversed:     true,
+		}
+		if _, err := s.Query(ctx, want); err != nil {
+			t.Fatalf("expected no error, got %v", err)
+		}
+
+		// Compared field by field rather than with cmp.Diff, which panics on
+		// big.Int's unexported fields.
+		if got.UserData128.Cmp(want.UserData128) != 0 {
+			t.Errorf("expected UserData128 %s, got %s", want.UserData128, got.UserData128)
+		}
+		if got.UserData64 != want.UserData64 {
+			t.Errorf("expected UserData64 %d, got %d", want.UserData64, got.UserData64)
+		}
+		if got.UserData32 != want.UserData32 {
+			t.Errorf("expected UserData32 %d, got %d", want.UserData32, got.UserData32)
+		}
+		if got.Ledger != want.Ledger {
+			t.Errorf("expected Ledger %d, got %d", want.Ledger, got.Ledger)
+		}
+		if got.Code != want.Code {
+			t.Errorf("expected Code %d, got %d", want.Code, got.Code)
+		}
+		if got.TimestampMin != want.TimestampMin {
+			t.Errorf("expected TimestampMin %d, got %d", want.TimestampMin, got.TimestampMin)
+		}
+		if got.TimestampMax != want.TimestampMax {
+			t.Errorf("expected TimestampMax %d, got %d", want.TimestampMax, got.TimestampMax)
+		}
+		if got.Limit != want.Limit {
+			t.Errorf("expected Limit %d, got %d", want.Limit, got.Limit)
+		}
+		if got.Reversed != want.Reversed {
+			t.Errorf("expected Reversed %t, got %t", want.Reversed, got.Reversed)
+		}
+	})
+}
+
 type mockPublisher struct {
 	publishMock func(ctx context.Context, dest string, payload []byte) error
 }
@@ -402,10 +519,15 @@ type mockRepo struct {
 	createMock        func() (repoCreateResult, error)
 	listMock          func() ([]transfer, error)
 	listByAccountMock func(accountFilter) ([]transfer, error)
+	queryMock         func(queryFilter) ([]transfer, error)
 }
 
 func (r mockRepo) listByAccount(_ context.Context, f accountFilter) ([]transfer, error) {
 	return r.listByAccountMock(f)
+}
+
+func (r mockRepo) query(_ context.Context, f queryFilter) ([]transfer, error) {
+	return r.queryMock(f)
 }
 
 func (r mockRepo) create(_ context.Context, _ []transfer) (repoCreateResult, error) {

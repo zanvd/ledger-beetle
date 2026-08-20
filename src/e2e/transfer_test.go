@@ -478,6 +478,147 @@ func TestTransferListByAccount(t *testing.T) {
 	})
 }
 
+func TestTransferQuery(t *testing.T) {
+	ctx := context.Background()
+	c := newClient(baseURL)
+
+	accRes := c.createAccounts(ctx, t, []lbhttp.CreateAccountReq{
+		{Ledger: testLedger, Code: 1},
+		{Ledger: testLedger, Code: 1},
+	})
+	if len(accRes.Created) != 2 {
+		t.Fatalf("got %d created accounts, want 2 (failed: %+v)", len(accRes.Created), accRes.Failed)
+	}
+	debitID, creditID := accRes.Created[0].ID, accRes.Created[1].ID
+
+	// The e2e data directory survives between runs and other tests write to
+	// the same ledger, so every transfer here carries a per-run random
+	// user_data_128 that the queries filter on. Without it the assertions
+	// would count transfers left behind by earlier runs.
+	tag := randomID()
+	amount1, amount2 := "10", "20"
+	txRes := c.createTransfers(ctx, t, []lbhttp.CreateTransferRequest{
+		{
+			DebitAccountID: &debitID, CreditAccountID: &creditID, Amount: &amount1,
+			UserData128: &tag, Ledger: ptr(uint32(testLedger)), Code: ptr(uint16(1)),
+		},
+		{
+			DebitAccountID: &debitID, CreditAccountID: &creditID, Amount: &amount2,
+			UserData128: &tag, Ledger: ptr(uint32(testLedger)), Code: ptr(uint16(2)),
+		},
+	})
+	if len(txRes.Created) != 2 {
+		t.Fatalf("got %d created transfers, want 2 (failed: %+v)", len(txRes.Created), txRes.Failed)
+	}
+	first, second := txRes.Created[0].ID, txRes.Created[1].ID
+
+	t.Run("a user_data_128 filter returns the tagged transfers, oldest first", func(t *testing.T) {
+		listed := c.queryTransfers(ctx, t, url.Values{"user_data_128": {tag}})
+		if len(listed) != 2 {
+			t.Fatalf("got %d transfers, want 2", len(listed))
+		}
+		if listed[0].ID != first || listed[1].ID != second {
+			t.Errorf("got order [%s %s], want [%s %s]", listed[0].ID, listed[1].ID, first, second)
+		}
+	})
+
+	t.Run("reversed returns newest first", func(t *testing.T) {
+		listed := c.queryTransfers(ctx, t, url.Values{"user_data_128": {tag}, "reversed": {"true"}})
+		if len(listed) != 2 {
+			t.Fatalf("got %d transfers, want 2", len(listed))
+		}
+		if listed[0].ID != second || listed[1].ID != first {
+			t.Errorf("got order [%s %s], want [%s %s]", listed[0].ID, listed[1].ID, second, first)
+		}
+	})
+
+	t.Run("filters combine", func(t *testing.T) {
+		listed := c.queryTransfers(ctx, t, url.Values{
+			"user_data_128": {tag},
+			"ledger":        {"1"},
+			"code":          {"2"},
+		})
+		if len(listed) != 1 {
+			t.Fatalf("got %d transfers, want 1", len(listed))
+		}
+		if listed[0].ID != second {
+			t.Errorf("got transfer %s, want %s", listed[0].ID, second)
+		}
+	})
+
+	t.Run("limit caps the result", func(t *testing.T) {
+		listed := c.queryTransfers(ctx, t, url.Values{"user_data_128": {tag}, "limit": {"1"}})
+		if len(listed) != 1 {
+			t.Fatalf("got %d transfers, want 1", len(listed))
+		}
+	})
+
+	t.Run("a filter matching nothing returns an empty list, not an error", func(t *testing.T) {
+		listed := c.queryTransfers(ctx, t, url.Values{"user_data_128": {randomID()}})
+		if len(listed) != 0 {
+			t.Fatalf("got %d transfers, want 0", len(listed))
+		}
+	})
+
+	t.Run("an unfiltered query is allowed and bounded by the limit", func(t *testing.T) {
+		listed := c.queryTransfers(ctx, t, url.Values{"limit": {"3"}})
+		if len(listed) == 0 {
+			t.Fatal("got 0 transfers, want at least 1")
+		}
+		if len(listed) > 3 {
+			t.Fatalf("got %d transfers, want at most 3", len(listed))
+		}
+	})
+
+	t.Run("an inverted timestamp range returns an empty list, not an error", func(t *testing.T) {
+		listed := c.queryTransfers(ctx, t, url.Values{
+			"user_data_128": {tag},
+			"timestamp_min": {"10"},
+			"timestamp_max": {"5"},
+		})
+		if len(listed) != 0 {
+			t.Fatalf("got %d transfers, want 0", len(listed))
+		}
+	})
+
+	t.Run("unknown query parameters are ignored", func(t *testing.T) {
+		listed := c.queryTransfers(ctx, t, url.Values{"user_data_128": {tag}, "not_a_filter": {"x"}})
+		if len(listed) != 2 {
+			t.Fatalf("got %d transfers, want 2", len(listed))
+		}
+	})
+
+	t.Run("a limit at TigerBeetle's batch cap is accepted", func(t *testing.T) {
+		listed := c.queryTransfers(ctx, t, url.Values{"user_data_128": {tag}, "limit": {"8189"}})
+		if len(listed) != 2 {
+			t.Fatalf("got %d transfers, want 2", len(listed))
+		}
+	})
+
+	t.Run("a limit above TigerBeetle's batch cap is rejected", func(t *testing.T) {
+		status, apiErr := c.queryTransfersErr(ctx, t, url.Values{"limit": {"100000"}})
+		if status != http.StatusUnprocessableEntity {
+			t.Errorf("got status %d, want %d", status, http.StatusUnprocessableEntity)
+		}
+		if apiErr.Key != "validation_error" {
+			t.Errorf("got key %q, want %q", apiErr.Key, "validation_error")
+		}
+	})
+
+	t.Run("a malformed query is rejected with a validation error", func(t *testing.T) {
+		status, apiErr := c.queryTransfersErr(ctx, t, url.Values{
+			"ledger":   {"abc"},
+			"reversed": {"perhaps"},
+		})
+		if status != http.StatusUnprocessableEntity {
+			t.Errorf("got status %d, want %d", status, http.StatusUnprocessableEntity)
+		}
+		if apiErr.Key != "validation_error" {
+			t.Errorf("got key %q, want %q", apiErr.Key, "validation_error")
+		}
+	})
+}
+
 func TestTransferBatchCreateAndList(t *testing.T) {
 	ctx := context.Background()
 	c := newClient(baseURL)

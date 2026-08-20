@@ -316,16 +316,16 @@ func TestAccountFilter_toLedger(t *testing.T) {
 	})
 
 	t.Run("a limit above TigerBeetle's batch cap is clamped", func(t *testing.T) {
-		got := accountFilter{AccountID: big.NewInt(1), Limit: MaxAccountFilterLimit + 1}.toLedger()
-		if got.Limit != MaxAccountFilterLimit {
-			t.Errorf("expected limit clamped to %d, got %d", MaxAccountFilterLimit, got.Limit)
+		got := accountFilter{AccountID: big.NewInt(1), Limit: MaxFilterLimit + 1}.toLedger()
+		if got.Limit != MaxFilterLimit {
+			t.Errorf("expected limit clamped to %d, got %d", MaxFilterLimit, got.Limit)
 		}
 	})
 
 	t.Run("a limit at the batch cap is left alone", func(t *testing.T) {
-		got := accountFilter{AccountID: big.NewInt(1), Limit: MaxAccountFilterLimit}.toLedger()
-		if got.Limit != MaxAccountFilterLimit {
-			t.Errorf("expected limit %d, got %d", MaxAccountFilterLimit, got.Limit)
+		got := accountFilter{AccountID: big.NewInt(1), Limit: MaxFilterLimit}.toLedger()
+		if got.Limit != MaxFilterLimit {
+			t.Errorf("expected limit %d, got %d", MaxFilterLimit, got.Limit)
 		}
 	})
 
@@ -431,14 +431,202 @@ func TestRepository_listByAccount(t *testing.T) {
 	})
 }
 
+func TestQueryFilter_toLedger(t *testing.T) {
+	t.Run("every field is carried over", func(t *testing.T) {
+		got := queryFilter{
+			UserData128:  big.NewInt(8),
+			UserData64:   9,
+			UserData32:   10,
+			Ledger:       11,
+			Code:         12,
+			TimestampMin: 13,
+			TimestampMax: 14,
+			Limit:        15,
+			Reversed:     true,
+		}.toLedger()
+
+		if got.UserData128 != beetle.ToUint128(8) {
+			t.Errorf("expected UserData128 8, got %v", got.UserData128.BigInt())
+		}
+		if got.UserData64 != 9 {
+			t.Errorf("expected UserData64 9, got %d", got.UserData64)
+		}
+		if got.UserData32 != 10 {
+			t.Errorf("expected UserData32 10, got %d", got.UserData32)
+		}
+		if got.Ledger != 11 {
+			t.Errorf("expected Ledger 11, got %d", got.Ledger)
+		}
+		if got.Code != 12 {
+			t.Errorf("expected Code 12, got %d", got.Code)
+		}
+		if got.TimestampMin != 13 {
+			t.Errorf("expected TimestampMin 13, got %d", got.TimestampMin)
+		}
+		if got.TimestampMax != 14 {
+			t.Errorf("expected TimestampMax 14, got %d", got.TimestampMax)
+		}
+		if got.Limit != 15 {
+			t.Errorf("expected Limit 15, got %d", got.Limit)
+		}
+		if got.Flags != 1 {
+			t.Errorf("expected the reversed bit set, got %b", got.Flags)
+		}
+	})
+
+	t.Run("reversed is the only flag bit", func(t *testing.T) {
+		if got := (queryFilter{}).toLedger().Flags; got != 0 {
+			t.Errorf("expected no flags, got %b", got)
+		}
+		if got := (queryFilter{Reversed: true}).toLedger().Flags; got != 1<<0 {
+			t.Errorf("expected flags %b, got %b", 1<<0, got)
+		}
+	})
+
+	t.Run("a limit above TigerBeetle's batch cap is clamped", func(t *testing.T) {
+		got := queryFilter{Limit: MaxFilterLimit + 1}.toLedger()
+		if got.Limit != MaxFilterLimit {
+			t.Errorf("expected limit clamped to %d, got %d", MaxFilterLimit, got.Limit)
+		}
+	})
+
+	t.Run("a limit at the batch cap is left alone", func(t *testing.T) {
+		got := queryFilter{Limit: MaxFilterLimit}.toLedger()
+		if got.Limit != MaxFilterLimit {
+			t.Errorf("expected limit %d, got %d", MaxFilterLimit, got.Limit)
+		}
+	})
+
+	t.Run("a nil UserData128 becomes zero instead of panicking", func(t *testing.T) {
+		got := queryFilter{}.toLedger()
+		if got.UserData128 != (beetle.Uint128{}) {
+			t.Errorf("expected a zero UserData128, got %v", got.UserData128.BigInt())
+		}
+	})
+
+	t.Run("reserved bytes are left zero", func(t *testing.T) {
+		got := queryFilter{Limit: 10}.toLedger()
+		if got.Reserved != ([6]uint8{}) {
+			t.Errorf("expected zeroed reserved bytes, got %v", got.Reserved)
+		}
+	})
+}
+
+func TestRepository_query(t *testing.T) {
+	ctx := context.Background()
+	transfers := sampleTransfers()
+
+	tests := []struct {
+		name        string
+		mockFn      func(beetle.QueryFilter) ([]beetle.Transfer, error)
+		expectedLen int
+		expectedErr error
+	}{
+		{
+			name: "transfers are returned",
+			mockFn: func(_ beetle.QueryFilter) ([]beetle.Transfer, error) {
+				ledgerTransfers := make([]beetle.Transfer, 0, len(transfers))
+				for _, tx := range transfers {
+					tx.initDefaults()
+					ledgerTransfers = append(ledgerTransfers, tx.toLedger())
+				}
+				return ledgerTransfers, nil
+			},
+			expectedLen: len(transfers),
+		},
+		{
+			name: "no match is an empty result, not an error",
+			mockFn: func(_ beetle.QueryFilter) ([]beetle.Transfer, error) {
+				return []beetle.Transfer{}, nil
+			},
+			expectedLen: 0,
+		},
+		{
+			name: "an error is handled",
+			mockFn: func(_ beetle.QueryFilter) ([]beetle.Transfer, error) {
+				return nil, errors.New("ledger error")
+			},
+			expectedLen: 0,
+			expectedErr: ledgerError,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			l := &mockLedger{queryTransfersMock: tt.mockFn}
+			r := NewRepository(l)
+
+			got, gotErr := r.query(ctx, queryFilter{Limit: 10, Code: 1})
+			if !errors.Is(gotErr, tt.expectedErr) {
+				t.Errorf("expected error %v, got %v", tt.expectedErr, gotErr)
+			}
+			if len(got) != tt.expectedLen {
+				t.Errorf("number of transfers doesn't match, got %d, want %d", len(got), tt.expectedLen)
+			}
+		})
+	}
+
+	t.Run("the filter reaches the ledger", func(t *testing.T) {
+		var got beetle.QueryFilter
+		l := &mockLedger{queryTransfersMock: func(f beetle.QueryFilter) ([]beetle.Transfer, error) {
+			got = f
+			return nil, nil
+		}}
+
+		_, err := NewRepository(l).query(ctx, queryFilter{
+			Ledger:   3,
+			Code:     7,
+			Limit:    5,
+			Reversed: true,
+		})
+		if err != nil {
+			t.Fatalf("expected no error, got %v", err)
+		}
+		if got.Ledger != 3 {
+			t.Errorf("expected Ledger 3, got %d", got.Ledger)
+		}
+		if got.Code != 7 {
+			t.Errorf("expected Code 7, got %d", got.Code)
+		}
+		if got.Limit != 5 {
+			t.Errorf("expected Limit 5, got %d", got.Limit)
+		}
+		if got.Flags != 1 {
+			t.Errorf("expected the reversed bit set, got %b", got.Flags)
+		}
+	})
+
+	t.Run("an unfiltered query is passed through as an all-zero filter", func(t *testing.T) {
+		var got beetle.QueryFilter
+		l := &mockLedger{queryTransfersMock: func(f beetle.QueryFilter) ([]beetle.Transfer, error) {
+			got = f
+			return nil, nil
+		}}
+
+		if _, err := NewRepository(l).query(ctx, queryFilter{Limit: 10}); err != nil {
+			t.Fatalf("expected no error, got %v", err)
+		}
+		if got.UserData64 != 0 || got.UserData32 != 0 || got.Ledger != 0 || got.Code != 0 {
+			t.Errorf("expected every filter field zeroed, got %+v", got)
+		}
+		if got.Limit != 10 {
+			t.Errorf("expected Limit 10, got %d", got.Limit)
+		}
+	})
+}
+
 type mockLedger struct {
 	createTransfersMock     func() ([]beetle.CreateTransferResult, error)
 	listTransfersMock       func() ([]beetle.Transfer, error)
 	getAccountTransfersMock func(beetle.AccountFilter) ([]beetle.Transfer, error)
+	queryTransfersMock      func(beetle.QueryFilter) ([]beetle.Transfer, error)
 }
 
 func (l mockLedger) GetAccountTransfers(f beetle.AccountFilter) ([]beetle.Transfer, error) {
 	return l.getAccountTransfersMock(f)
+}
+
+func (l mockLedger) QueryTransfers(f beetle.QueryFilter) ([]beetle.Transfer, error) {
+	return l.queryTransfersMock(f)
 }
 
 func (l mockLedger) CreateTransfers(_ []beetle.Transfer) ([]beetle.CreateTransferResult, error) {
