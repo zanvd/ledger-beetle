@@ -39,6 +39,7 @@ func newAccountFromLedger(a beetle.Account) account {
 		UserData128:    a.UserData128.BigInt(),
 		UserData64:     a.UserData64,
 		UserData32:     a.UserData32,
+		Reserved:       a.Reserved,
 		Ledger:         a.Ledger,
 		Code:           a.Code,
 		Flags:          a.Flags,
