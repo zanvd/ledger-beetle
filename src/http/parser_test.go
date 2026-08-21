@@ -2,7 +2,14 @@ package http
 
 import (
 	"math/big"
+	"net/http"
+	"net/http/httptest"
 	"testing"
+
+	"github.com/google/go-cmp/cmp"
+
+	"ledger-beetle/account"
+	"ledger-beetle/transfer"
 )
 
 func TestParseStrToBigInt(t *testing.T) {
@@ -331,4 +338,299 @@ func TestParseIDListQuery(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestNewQueryRequest(t *testing.T) {
+	r := httptest.NewRequest(
+		http.MethodGet,
+		"/transfer/query?user_data_128=1&user_data_64=2&user_data_32=3&ledger=4&code=5"+
+			"&timestamp_min=6&timestamp_max=7&limit=8&reversed=true&something_unknown=ignored",
+		nil,
+	)
+
+	want := queryRequest{
+		UserData128:  "1",
+		UserData64:   "2",
+		UserData32:   "3",
+		Ledger:       "4",
+		Code:         "5",
+		TimestampMin: "6",
+		TimestampMax: "7",
+		Limit:        "8",
+		Reversed:     "true",
+	}
+	if diff := cmp.Diff(want, newQueryRequest(r)); diff != "" {
+		t.Errorf("mismatch (-want +got):\n%s", diff)
+	}
+}
+
+type wantErr struct {
+	Field string
+	Key   string
+}
+
+func TestQueryRequest_Parse(t *testing.T) {
+	bounds := []struct {
+		name         string
+		maxLimit     uint64
+		defaultLimit uint64
+	}{
+		{"account", account.MaxFilterLimit, defaultAccountListLimit},
+		{"transfer", transfer.MaxFilterLimit, defaultTransferListLimit},
+	}
+
+	tests := []struct {
+		name string
+		req  queryRequest
+		// expected is the filter a valid request parses to. A zero Limit
+		// stands for the caller's default limit, which is what an absent or
+		// zero limit falls back to and is never a parse result itself.
+		expected     queryFilter
+		limitAtCap   bool
+		expectedErrs []wantErr
+	}{
+		{
+			name: "parses every filter",
+			req: queryRequest{
+				UserData128:  "1",
+				UserData64:   "2",
+				UserData32:   "3",
+				Ledger:       "4",
+				Code:         "5",
+				TimestampMin: "6",
+				TimestampMax: "7",
+				Limit:        "8",
+				Reversed:     "true",
+			},
+			expected: queryFilter{
+				UserData128:  big.NewInt(1),
+				UserData64:   2,
+				UserData32:   3,
+				Ledger:       4,
+				Code:         5,
+				TimestampMin: 6,
+				TimestampMax: 7,
+				Limit:        8,
+				Reversed:     true,
+			},
+		},
+		{
+			name:     "an empty request matches everything under the default limit",
+			req:      queryRequest{},
+			expected: queryFilter{},
+		},
+		{
+			name: "explicit zero filters are treated as disabled",
+			req: queryRequest{
+				UserData64:   "0",
+				UserData32:   "0",
+				Ledger:       "0",
+				Code:         "0",
+				TimestampMin: "0",
+				TimestampMax: "0",
+			},
+			expected: queryFilter{},
+		},
+		{
+			name:     "an explicit zero limit falls back to the default",
+			req:      queryRequest{Limit: "0"},
+			expected: queryFilter{},
+		},
+		{
+			name:       "a limit at the cap is left alone",
+			req:        queryRequest{Limit: "8189"},
+			limitAtCap: true,
+		},
+		{
+			name:     "reversed defaults to false",
+			req:      queryRequest{Ledger: "1"},
+			expected: queryFilter{Ledger: 1},
+		},
+		{
+			name:     "an explicitly disabled reversed stays false",
+			req:      queryRequest{Reversed: "false"},
+			expected: queryFilter{},
+		},
+		{
+			name:     "an inverted timestamp range is accepted",
+			req:      queryRequest{TimestampMin: "10", TimestampMax: "5"},
+			expected: queryFilter{TimestampMin: 10, TimestampMax: 5},
+		},
+		{
+			name:         "a non-numeric user_data_128 is rejected",
+			req:          queryRequest{UserData128: "abc"},
+			expectedErrs: []wantErr{{"user_data_128", "invalid_user_data_128"}},
+		},
+		{
+			name:         "a negative user_data_128 is rejected",
+			req:          queryRequest{UserData128: "-1"},
+			expectedErrs: []wantErr{{"user_data_128", "negative_user_data_128"}},
+		},
+		{
+			name:         "a user_data_128 past 128 bits is rejected",
+			req:          queryRequest{UserData128: new(big.Int).Lsh(big.NewInt(1), 128).String()},
+			expectedErrs: []wantErr{{"user_data_128", "out_of_bounds_user_data_128"}},
+		},
+		{
+			name:         "a non-numeric user_data_64 is rejected",
+			req:          queryRequest{UserData64: "abc"},
+			expectedErrs: []wantErr{{"user_data_64", "invalid_user_data_64"}},
+		},
+		{
+			name:         "a user_data_32 past uint32 is rejected",
+			req:          queryRequest{UserData32: "4294967296"},
+			expectedErrs: []wantErr{{"user_data_32", "invalid_user_data_32"}},
+		},
+		{
+			name:         "a ledger past uint32 is rejected",
+			req:          queryRequest{Ledger: "4294967296"},
+			expectedErrs: []wantErr{{"ledger", "invalid_ledger"}},
+		},
+		{
+			name:         "a negative ledger is rejected",
+			req:          queryRequest{Ledger: "-1"},
+			expectedErrs: []wantErr{{"ledger", "invalid_ledger"}},
+		},
+		{
+			name:         "a code past uint16 is rejected",
+			req:          queryRequest{Code: "65536"},
+			expectedErrs: []wantErr{{"code", "invalid_code"}},
+		},
+		{
+			name:         "a non-numeric timestamp_min is rejected",
+			req:          queryRequest{TimestampMin: "abc"},
+			expectedErrs: []wantErr{{"timestamp_min", "invalid_timestamp_min"}},
+		},
+		{
+			name:         "a non-numeric timestamp_max is rejected",
+			req:          queryRequest{TimestampMax: "abc"},
+			expectedErrs: []wantErr{{"timestamp_max", "invalid_timestamp_max"}},
+		},
+		{
+			name:         "a limit past uint32 is rejected",
+			req:          queryRequest{Limit: "4294967296"},
+			expectedErrs: []wantErr{{"limit", "invalid_limit"}},
+		},
+		{
+			name:         "a limit one past the cap is rejected rather than capped",
+			req:          queryRequest{Limit: "8190"},
+			expectedErrs: []wantErr{{"limit", "out_of_bounds_limit"}},
+		},
+		{
+			name:         "a limit far above the cap is rejected",
+			req:          queryRequest{Limit: "100000"},
+			expectedErrs: []wantErr{{"limit", "out_of_bounds_limit"}},
+		},
+		{
+			name:         "a non-boolean reversed is rejected",
+			req:          queryRequest{Reversed: "maybe"},
+			expectedErrs: []wantErr{{"reversed", "invalid_reversed"}},
+		},
+		{
+			name: "every problem is collected at once, in field order",
+			req: queryRequest{
+				UserData128:  "abc",
+				UserData64:   "-1",
+				UserData32:   "nope",
+				Ledger:       "nope",
+				Code:         "70000",
+				TimestampMin: "abc",
+				TimestampMax: "abc",
+				Limit:        "100000",
+				Reversed:     "maybe",
+			},
+			expectedErrs: []wantErr{
+				{"user_data_128", "invalid_user_data_128"},
+				{"user_data_64", "invalid_user_data_64"},
+				{"user_data_32", "invalid_user_data_32"},
+				{"ledger", "invalid_ledger"},
+				{"code", "invalid_code"},
+				{"timestamp_min", "invalid_timestamp_min"},
+				{"timestamp_max", "invalid_timestamp_max"},
+				{"limit", "out_of_bounds_limit"},
+				{"reversed", "invalid_reversed"},
+			},
+		},
+	}
+
+	for _, b := range bounds {
+		t.Run(b.name, func(t *testing.T) {
+			for _, tt := range tests {
+				t.Run(tt.name, func(t *testing.T) {
+					got, vErrs := tt.req.parse(b.maxLimit, b.defaultLimit)
+
+					if tt.expectedErrs != nil {
+						gotErrs := make([]wantErr, 0, len(vErrs))
+						for _, vErr := range vErrs {
+							gotErrs = append(gotErrs, wantErr{vErr.Field, vErr.Key})
+						}
+						if diff := cmp.Diff(tt.expectedErrs, gotErrs); diff != "" {
+							t.Errorf("validation errors mismatch (-want +got):\n%s", diff)
+						}
+						if diff := cmp.Diff(queryFilter{}, got, cmpHTTPBigInt); diff != "" {
+							t.Errorf("expected a zero filter alongside validation errors:\n%s", diff)
+						}
+						return
+					}
+
+					if vErrs != nil {
+						t.Fatalf("expected no validation errors, got %+v", vErrs)
+					}
+
+					expected := tt.expected
+					switch {
+					case tt.limitAtCap:
+						expected.Limit = uint32(b.maxLimit)
+					case expected.Limit == 0:
+						expected.Limit = uint32(b.defaultLimit)
+					}
+					if diff := cmp.Diff(expected, got, cmpHTTPBigInt); diff != "" {
+						t.Errorf("mismatch (-want +got):\n%s", diff)
+					}
+				})
+			}
+		})
+	}
+}
+
+func TestQueryRequest_ParseLimitBounds(t *testing.T) {
+	const maxLimit, defaultLimit = 5, 3
+
+	t.Run("a limit above the caller's cap is rejected and the cap named", func(t *testing.T) {
+		got, vErrs := queryRequest{Limit: "6"}.parse(maxLimit, defaultLimit)
+		if got != (queryFilter{}) {
+			t.Errorf("expected a zero filter, got %+v", got)
+		}
+		if len(vErrs) != 1 {
+			t.Fatalf("expected 1 validation error, got %d: %v", len(vErrs), vErrs)
+		}
+		if vErrs[0].Field != "limit" || vErrs[0].Key != "out_of_bounds_limit" {
+			t.Errorf("expected an out_of_bounds_limit error on limit, got %+v", vErrs[0])
+		}
+		if vErrs[0].Msg != "Limit should be at most 5." {
+			t.Errorf("expected the caller's cap in the message, got %q", vErrs[0].Msg)
+		}
+	})
+
+	t.Run("a limit at the caller's cap is left alone", func(t *testing.T) {
+		got, vErrs := queryRequest{Limit: "5"}.parse(maxLimit, defaultLimit)
+		if vErrs != nil {
+			t.Fatalf("expected no validation errors, got %v", vErrs)
+		}
+		if got.Limit != maxLimit {
+			t.Errorf("expected limit %d, got %d", maxLimit, got.Limit)
+		}
+	})
+
+	t.Run("an absent or zero limit falls back to the caller's default", func(t *testing.T) {
+		for _, raw := range []string{"", "0"} {
+			got, vErrs := queryRequest{Limit: raw}.parse(maxLimit, defaultLimit)
+			if vErrs != nil {
+				t.Fatalf("expected no validation errors for limit %q, got %v", raw, vErrs)
+			}
+			if got.Limit != defaultLimit {
+				t.Errorf("expected limit %d for %q, got %d", defaultLimit, raw, got.Limit)
+			}
+		}
+	})
 }

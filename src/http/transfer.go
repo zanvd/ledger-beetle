@@ -394,92 +394,28 @@ func (h *transferHandler) ListByAccount(r *http.Request) (*response[[]Transfer],
 	}, nil
 }
 
-type QueryTransfersRequest struct {
-	UserData128  string
-	UserData64   string
-	UserData32   string
-	Ledger       string
-	Code         string
-	TimestampMin string
-	TimestampMax string
-	Limit        string
-	Reversed     string
-}
+type QueryTransfersRequest queryRequest
 
 func newQueryTransfersRequest(r *http.Request) QueryTransfersRequest {
-	q := r.URL.Query()
-	return QueryTransfersRequest{
-		UserData128:  q.Get("user_data_128"),
-		UserData64:   q.Get("user_data_64"),
-		UserData32:   q.Get("user_data_32"),
-		Ledger:       q.Get("ledger"),
-		Code:         q.Get("code"),
-		TimestampMin: q.Get("timestamp_min"),
-		TimestampMax: q.Get("timestamp_max"),
-		Limit:        q.Get("limit"),
-		Reversed:     q.Get("reversed"),
-	}
+	return QueryTransfersRequest(newQueryRequest(r))
 }
 
 func (r QueryTransfersRequest) parse() (*transfer.QueryFilter, []validationErr) {
-	var vErrs []validationErr
-	collect := func(vErr *validationErr) {
-		if vErr != nil {
-			vErrs = append(vErrs, *vErr)
-		}
-	}
-
-	var userData128 *big.Int
-	var vErr *validationErr
-	if r.UserData128 != "" {
-		userData128, vErr = parseStrToBigInt(r.UserData128, "user_data_128", "User data 128")
-		collect(vErr)
-	}
-
-	userData64, vErr := parseUintQuery(r.UserData64, 64, "user_data_64", "User data 64")
-	collect(vErr)
-	userData32, vErr := parseUintQuery(r.UserData32, 32, "user_data_32", "User data 32")
-	collect(vErr)
-	ledger, vErr := parseUintQuery(r.Ledger, 32, "ledger", "Ledger")
-	collect(vErr)
-	code, vErr := parseUintQuery(r.Code, 16, "code", "Code")
-	collect(vErr)
-	// A timestamp_min above timestamp_max is left as-is: TigerBeetle answers
-	// an unsatisfiable filter with an empty result, not an error.
-	timestampMin, vErr := parseUintQuery(r.TimestampMin, 64, "timestamp_min", "Timestamp min")
-	collect(vErr)
-	timestampMax, vErr := parseUintQuery(r.TimestampMax, 64, "timestamp_max", "Timestamp max")
-	collect(vErr)
-	limit, vErr := parseUintQuery(r.Limit, 32, "limit", "Limit")
-	collect(vErr)
-	if vErr == nil && limit > transfer.MaxFilterLimit {
-		collect(&validationErr{
-			Field: "limit",
-			Key:   "out_of_bounds_limit",
-			Msg:   fmt.Sprintf("Limit should be at most %d.", transfer.MaxFilterLimit),
-		})
-	}
-	if limit == 0 {
-		limit = defaultTransferListLimit
-	}
-
-	reversed, vErr := parseBoolQuery(r.Reversed, "reversed", "Reversed")
-	collect(vErr)
-
+	f, vErrs := queryRequest(r).parse(transfer.MaxFilterLimit, defaultTransferListLimit)
 	if vErrs != nil {
 		return nil, vErrs
 	}
 
 	return &transfer.QueryFilter{
-		UserData128:  userData128,
-		UserData64:   userData64,
-		UserData32:   uint32(userData32),
-		Ledger:       uint32(ledger),
-		Code:         uint16(code),
-		TimestampMin: timestampMin,
-		TimestampMax: timestampMax,
-		Limit:        uint32(limit),
-		Reversed:     reversed,
+		UserData128:  f.UserData128,
+		UserData64:   f.UserData64,
+		UserData32:   f.UserData32,
+		Ledger:       f.Ledger,
+		Code:         f.Code,
+		TimestampMin: f.TimestampMin,
+		TimestampMax: f.TimestampMax,
+		Limit:        f.Limit,
+		Reversed:     f.Reversed,
 	}, nil
 }
 

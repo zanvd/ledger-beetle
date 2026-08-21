@@ -351,92 +351,28 @@ func (h *accountHandler) ListBalances(r *http.Request) (*response[[]AccountBalan
 	}, nil
 }
 
-type QueryAccountsRequest struct {
-	UserData128  string
-	UserData64   string
-	UserData32   string
-	Ledger       string
-	Code         string
-	TimestampMin string
-	TimestampMax string
-	Limit        string
-	Reversed     string
-}
+type QueryAccountsRequest queryRequest
 
 func newQueryAccountsRequest(r *http.Request) QueryAccountsRequest {
-	q := r.URL.Query()
-	return QueryAccountsRequest{
-		UserData128:  q.Get("user_data_128"),
-		UserData64:   q.Get("user_data_64"),
-		UserData32:   q.Get("user_data_32"),
-		Ledger:       q.Get("ledger"),
-		Code:         q.Get("code"),
-		TimestampMin: q.Get("timestamp_min"),
-		TimestampMax: q.Get("timestamp_max"),
-		Limit:        q.Get("limit"),
-		Reversed:     q.Get("reversed"),
-	}
+	return QueryAccountsRequest(newQueryRequest(r))
 }
 
 func (r QueryAccountsRequest) parse() (*account.QueryFilter, []validationErr) {
-	var vErrs []validationErr
-	collect := func(vErr *validationErr) {
-		if vErr != nil {
-			vErrs = append(vErrs, *vErr)
-		}
-	}
-
-	var userData128 *big.Int
-	var vErr *validationErr
-	if r.UserData128 != "" {
-		userData128, vErr = parseStrToBigInt(r.UserData128, "user_data_128", "User data 128")
-		collect(vErr)
-	}
-
-	userData64, vErr := parseUintQuery(r.UserData64, 64, "user_data_64", "User data 64")
-	collect(vErr)
-	userData32, vErr := parseUintQuery(r.UserData32, 32, "user_data_32", "User data 32")
-	collect(vErr)
-	ledger, vErr := parseUintQuery(r.Ledger, 32, "ledger", "Ledger")
-	collect(vErr)
-	code, vErr := parseUintQuery(r.Code, 16, "code", "Code")
-	collect(vErr)
-	// A timestamp_min above timestamp_max is left as-is: TigerBeetle answers
-	// an unsatisfiable filter with an empty result, not an error.
-	timestampMin, vErr := parseUintQuery(r.TimestampMin, 64, "timestamp_min", "Timestamp min")
-	collect(vErr)
-	timestampMax, vErr := parseUintQuery(r.TimestampMax, 64, "timestamp_max", "Timestamp max")
-	collect(vErr)
-	limit, vErr := parseUintQuery(r.Limit, 32, "limit", "Limit")
-	collect(vErr)
-	if vErr == nil && limit > account.MaxFilterLimit {
-		collect(&validationErr{
-			Field: "limit",
-			Key:   "out_of_bounds_limit",
-			Msg:   fmt.Sprintf("Limit should be at most %d.", account.MaxFilterLimit),
-		})
-	}
-	if limit == 0 {
-		limit = defaultAccountListLimit
-	}
-
-	reversed, vErr := parseBoolQuery(r.Reversed, "reversed", "Reversed")
-	collect(vErr)
-
+	f, vErrs := queryRequest(r).parse(account.MaxFilterLimit, defaultAccountListLimit)
 	if vErrs != nil {
 		return nil, vErrs
 	}
 
 	return &account.QueryFilter{
-		UserData128:  userData128,
-		TimestampMin: timestampMin,
-		TimestampMax: timestampMax,
-		UserData64:   userData64,
-		Ledger:       uint32(ledger),
-		Limit:        uint32(limit),
-		UserData32:   uint32(userData32),
-		Code:         uint16(code),
-		Reversed:     reversed,
+		UserData128:  f.UserData128,
+		TimestampMin: f.TimestampMin,
+		TimestampMax: f.TimestampMax,
+		UserData64:   f.UserData64,
+		Ledger:       f.Ledger,
+		Limit:        f.Limit,
+		UserData32:   f.UserData32,
+		Code:         f.Code,
+		Reversed:     f.Reversed,
 	}, nil
 }
 

@@ -1140,205 +1140,62 @@ func TestTransferHandler_ListByAccount(t *testing.T) {
 }
 
 func TestQueryTransfersRequest_Parse(t *testing.T) {
-	t.Run("a full query is parsed", func(t *testing.T) {
-		got, vErrs := QueryTransfersRequest{
-			UserData128:  "42",
-			UserData64:   "43",
-			UserData32:   "44",
-			Ledger:       "45",
-			Code:         "46",
-			TimestampMin: "47",
-			TimestampMax: "48",
-			Limit:        "49",
-			Reversed:     "true",
-		}.parse()
+	t.Run("maps every filter onto the transfer filter", func(t *testing.T) {
+		r := httptest.NewRequest(
+			http.MethodGet,
+			"/transfer/query?user_data_128=1&user_data_64=2&user_data_32=3&ledger=4&code=5"+
+				"&timestamp_min=6&timestamp_max=7&limit=8&reversed=true",
+			nil,
+		)
+
+		got, vErrs := newQueryTransfersRequest(r).parse()
 		if vErrs != nil {
-			t.Fatalf("expected no validation errors, got %v", vErrs)
+			t.Fatalf("expected no validation errors, got %+v", vErrs)
 		}
 
-		if got.UserData128.Cmp(big.NewInt(42)) != 0 {
-			t.Errorf("expected UserData128 42, got %s", got.UserData128)
+		expected := transfer.QueryFilter{
+			UserData128:  big.NewInt(1),
+			UserData64:   2,
+			UserData32:   3,
+			Ledger:       4,
+			Code:         5,
+			TimestampMin: 6,
+			TimestampMax: 7,
+			Limit:        8,
+			Reversed:     true,
 		}
-		if got.UserData64 != 43 {
-			t.Errorf("expected UserData64 43, got %d", got.UserData64)
-		}
-		if got.UserData32 != 44 {
-			t.Errorf("expected UserData32 44, got %d", got.UserData32)
-		}
-		if got.Ledger != 45 {
-			t.Errorf("expected Ledger 45, got %d", got.Ledger)
-		}
-		if got.Code != 46 {
-			t.Errorf("expected Code 46, got %d", got.Code)
-		}
-		if got.TimestampMin != 47 {
-			t.Errorf("expected TimestampMin 47, got %d", got.TimestampMin)
-		}
-		if got.TimestampMax != 48 {
-			t.Errorf("expected TimestampMax 48, got %d", got.TimestampMax)
-		}
-		if got.Limit != 49 {
-			t.Errorf("expected Limit 49, got %d", got.Limit)
-		}
-		if !got.Reversed {
-			t.Error("expected reversed to be set")
+		if diff := cmp.Diff(expected, *got, cmpHTTPBigInt); diff != "" {
+			t.Errorf("mismatch (-want +got):\n%s", diff)
 		}
 	})
 
-	t.Run("an entirely empty query is valid", func(t *testing.T) {
+	t.Run("an empty query falls back to the transfer default limit", func(t *testing.T) {
 		got, vErrs := QueryTransfersRequest{}.parse()
 		if vErrs != nil {
-			t.Fatalf("expected no validation errors, got %v", vErrs)
+			t.Fatalf("expected no validation errors, got %+v", vErrs)
 		}
-		if got.UserData128 != nil {
-			t.Errorf("expected a nil UserData128, got %s", got.UserData128)
-		}
-		if got.UserData64 != 0 || got.UserData32 != 0 || got.Ledger != 0 || got.Code != 0 {
-			t.Error("expected every equality filter to stay zero")
-		}
-		if got.TimestampMin != 0 || got.TimestampMax != 0 {
-			t.Error("expected the timestamp filters to stay zero")
-		}
-		if got.Reversed {
-			t.Error("expected reversed to default to false")
-		}
-		if got.Limit != defaultTransferListLimit {
-			t.Errorf("expected the default limit %d, got %d", defaultTransferListLimit, got.Limit)
+		if diff := cmp.Diff(transfer.QueryFilter{Limit: defaultTransferListLimit}, *got, cmpHTTPBigInt); diff != "" {
+			t.Errorf("mismatch (-want +got):\n%s", diff)
 		}
 	})
 
-	t.Run("an absent or zero limit falls back to the default", func(t *testing.T) {
-		for _, raw := range []string{"", "0"} {
-			got, vErrs := QueryTransfersRequest{Limit: raw}.parse()
-			if vErrs != nil {
-				t.Fatalf("expected no validation errors for limit %q, got %v", raw, vErrs)
-			}
-			if got.Limit != defaultTransferListLimit {
-				t.Errorf("expected limit %d for %q, got %d", defaultTransferListLimit, raw, got.Limit)
-			}
-		}
-	})
-
-	t.Run("a limit above the cap is rejected rather than capped", func(t *testing.T) {
-		for _, raw := range []string{"8190", "100000", "4294967295"} {
-			got, vErrs := QueryTransfersRequest{Limit: raw}.parse()
-			if got != nil {
-				t.Errorf("expected no filter for limit %q, got %+v", raw, got)
-			}
-			if len(vErrs) != 1 {
-				t.Fatalf("expected 1 validation error for limit %q, got %d: %v", raw, len(vErrs), vErrs)
-			}
-			if vErrs[0].Field != "limit" || vErrs[0].Key != "out_of_bounds_limit" {
-				t.Errorf("expected an out_of_bounds_limit error on limit, got %+v", vErrs[0])
-			}
-		}
-	})
-
-	t.Run("a limit at the cap is left alone", func(t *testing.T) {
+	t.Run("the transfer cap bounds the limit", func(t *testing.T) {
 		got, vErrs := QueryTransfersRequest{Limit: "8189"}.parse()
 		if vErrs != nil {
-			t.Fatalf("expected no validation errors, got %v", vErrs)
+			t.Fatalf("expected no validation errors, got %+v", vErrs)
 		}
 		if got.Limit != transfer.MaxFilterLimit {
 			t.Errorf("expected limit %d, got %d", transfer.MaxFilterLimit, got.Limit)
 		}
-	})
 
-	t.Run("an inverted timestamp range is accepted", func(t *testing.T) {
-		got, vErrs := QueryTransfersRequest{TimestampMin: "10", TimestampMax: "5"}.parse()
-		if vErrs != nil {
-			t.Fatalf("expected no validation errors, got %v", vErrs)
+		got, vErrs = QueryTransfersRequest{Limit: "8190"}.parse()
+		if got != nil {
+			t.Errorf("expected no filter alongside validation errors, got %+v", got)
 		}
-		if got.TimestampMin != 10 || got.TimestampMax != 5 {
-			t.Errorf("expected the range left as-is, got min=%d max=%d", got.TimestampMin, got.TimestampMax)
+		if len(vErrs) != 1 || vErrs[0].Key != "out_of_bounds_limit" {
+			t.Fatalf("expected a single out_of_bounds_limit error, got %+v", vErrs)
 		}
 	})
-
-	t.Run("invalid values are rejected", func(t *testing.T) {
-		tests := []struct {
-			name  string
-			req   QueryTransfersRequest
-			field string
-			key   string
-		}{
-			{"non-numeric user_data_128", QueryTransfersRequest{UserData128: "abc"}, "user_data_128", "invalid_user_data_128"},
-			{
-				"user_data_128 over 128 bits",
-				QueryTransfersRequest{UserData128: new(big.Int).Lsh(big.NewInt(1), 128).String()},
-				"user_data_128", "out_of_bounds_user_data_128",
-			},
-			{"negative user_data_128", QueryTransfersRequest{UserData128: "-1"}, "user_data_128", "negative_user_data_128"},
-			{"non-numeric user_data_64", QueryTransfersRequest{UserData64: "abc"}, "user_data_64", "invalid_user_data_64"},
-			{"oversized user_data_32", QueryTransfersRequest{UserData32: "4294967296"}, "user_data_32", "invalid_user_data_32"},
-			{"oversized ledger", QueryTransfersRequest{Ledger: "4294967296"}, "ledger", "invalid_ledger"},
-			{"negative ledger", QueryTransfersRequest{Ledger: "-1"}, "ledger", "invalid_ledger"},
-			{"oversized code", QueryTransfersRequest{Code: "65536"}, "code", "invalid_code"},
-			{"non-numeric timestamp_min", QueryTransfersRequest{TimestampMin: "abc"}, "timestamp_min", "invalid_timestamp_min"},
-			{"non-numeric timestamp_max", QueryTransfersRequest{TimestampMax: "abc"}, "timestamp_max", "invalid_timestamp_max"},
-			{"limit past uint32", QueryTransfersRequest{Limit: "4294967296"}, "limit", "invalid_limit"},
-			{"limit past the batch cap", QueryTransfersRequest{Limit: "8190"}, "limit", "out_of_bounds_limit"},
-			{"non-boolean reversed", QueryTransfersRequest{Reversed: "perhaps"}, "reversed", "invalid_reversed"},
-		}
-		for _, tt := range tests {
-			t.Run(tt.name, func(t *testing.T) {
-				got, vErrs := tt.req.parse()
-				if got != nil {
-					t.Errorf("expected no filter, got %+v", got)
-				}
-				if len(vErrs) != 1 {
-					t.Fatalf("expected 1 validation error, got %d: %v", len(vErrs), vErrs)
-				}
-				if vErrs[0].Field != tt.field {
-					t.Errorf("expected field %s, got %s", tt.field, vErrs[0].Field)
-				}
-				if vErrs[0].Key != tt.key {
-					t.Errorf("expected key %s, got %s", tt.key, vErrs[0].Key)
-				}
-			})
-		}
-	})
-
-	t.Run("every failure is collected, not just the first", func(t *testing.T) {
-		_, vErrs := QueryTransfersRequest{
-			Ledger:   "not a number",
-			Code:     "nope",
-			Limit:    "100000",
-			Reversed: "perhaps",
-		}.parse()
-
-		gotKeys := make([]string, 0, len(vErrs))
-		for _, vErr := range vErrs {
-			gotKeys = append(gotKeys, vErr.Key)
-		}
-		wantKeys := []string{"invalid_ledger", "invalid_code", "out_of_bounds_limit", "invalid_reversed"}
-		if diff := cmp.Diff(wantKeys, gotKeys); diff != "" {
-			t.Errorf("mismatch (-want +got):\n%s", diff)
-		}
-	})
-}
-
-func TestNewQueryTransfersRequest(t *testing.T) {
-	r := httptest.NewRequest(
-		http.MethodGet,
-		"/transfer/query?user_data_128=1&user_data_64=2&user_data_32=3&ledger=4&code=5"+
-			"&timestamp_min=6&timestamp_max=7&limit=8&reversed=true&something_unknown=ignored",
-		nil,
-	)
-
-	want := QueryTransfersRequest{
-		UserData128:  "1",
-		UserData64:   "2",
-		UserData32:   "3",
-		Ledger:       "4",
-		Code:         "5",
-		TimestampMin: "6",
-		TimestampMax: "7",
-		Limit:        "8",
-		Reversed:     "true",
-	}
-	if diff := cmp.Diff(want, newQueryTransfersRequest(r)); diff != "" {
-		t.Errorf("mismatch (-want +got):\n%s", diff)
-	}
 }
 
 func TestTransferHandler_Query(t *testing.T) {

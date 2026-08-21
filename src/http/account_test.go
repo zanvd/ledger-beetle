@@ -899,144 +899,62 @@ var baseBalance = func(timestamp uint64) account.Balance {
 }
 
 func TestQueryAccountsRequest_Parse(t *testing.T) {
-	tests := []struct {
-		name         string
-		query        string
-		expected     account.QueryFilter
-		expectedKeys []string
-	}{
-		{
-			name:  "parses every filter",
-			query: "user_data_128=1&user_data_64=2&user_data_32=3&ledger=4&code=5&timestamp_min=6&timestamp_max=7&limit=8&reversed=true",
-			expected: account.QueryFilter{
-				UserData128:  big.NewInt(1),
-				UserData64:   2,
-				UserData32:   3,
-				Ledger:       4,
-				Code:         5,
-				TimestampMin: 6,
-				TimestampMax: 7,
-				Limit:        8,
-				Reversed:     true,
-			},
-		},
-		{
-			name:  "an empty query matches everything under the default limit",
-			query: "",
-			expected: account.QueryFilter{
-				Limit: defaultAccountListLimit,
-			},
-		},
-		{
-			name:  "explicit zero filters are treated as disabled",
-			query: "user_data_64=0&user_data_32=0&ledger=0&code=0&timestamp_min=0&timestamp_max=0",
-			expected: account.QueryFilter{
-				Limit: defaultAccountListLimit,
-			},
-		},
-		{
-			name:  "an explicit zero limit falls back to the default",
-			query: "limit=0",
-			expected: account.QueryFilter{
-				Limit: defaultAccountListLimit,
-			},
-		},
-		{
-			name:  "a limit at the cap is left alone",
-			query: "limit=8189",
-			expected: account.QueryFilter{
-				Limit: account.MaxFilterLimit,
-			},
-		},
-		{
-			name:  "reversed defaults to false",
-			query: "ledger=1",
-			expected: account.QueryFilter{
-				Ledger: 1,
-				Limit:  defaultAccountListLimit,
-			},
-		},
-		{
-			name:         "a limit above the cap is rejected rather than capped",
-			query:        "limit=100000",
-			expectedKeys: []string{"out_of_bounds_limit"},
-		},
-		{
-			name:         "a limit one past the cap is rejected",
-			query:        "limit=8190",
-			expectedKeys: []string{"out_of_bounds_limit"},
-		},
-		{
-			name:         "an invalid user_data_128 is rejected",
-			query:        "user_data_128=abc",
-			expectedKeys: []string{"invalid_user_data_128"},
-		},
-		{
-			name:         "a negative user_data_128 is rejected",
-			query:        "user_data_128=-1",
-			expectedKeys: []string{"negative_user_data_128"},
-		},
-		{
-			name:         "a user_data_128 past 128 bits is rejected",
-			query:        "user_data_128=" + new(big.Int).Lsh(big.NewInt(1), 128).String(),
-			expectedKeys: []string{"out_of_bounds_user_data_128"},
-		},
-		{
-			name:         "a ledger past uint32 is rejected",
-			query:        "ledger=4294967296",
-			expectedKeys: []string{"invalid_ledger"},
-		},
-		{
-			name:         "a code past uint16 is rejected",
-			query:        "code=70000",
-			expectedKeys: []string{"invalid_code"},
-		},
-		{
-			name:         "a non-boolean reversed is rejected",
-			query:        "reversed=maybe",
-			expectedKeys: []string{"invalid_reversed"},
-		},
-		{
-			name:  "every problem is collected at once",
-			query: "user_data_128=abc&user_data_64=-1&ledger=nope&code=70000&limit=100000&reversed=maybe",
-			expectedKeys: []string{
-				"invalid_user_data_128",
-				"invalid_user_data_64",
-				"invalid_ledger",
-				"invalid_code",
-				"out_of_bounds_limit",
-				"invalid_reversed",
-			},
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			r := httptest.NewRequest(http.MethodGet, "/account/query?"+tt.query, nil)
+	t.Run("maps every filter onto the account filter", func(t *testing.T) {
+		r := httptest.NewRequest(
+			http.MethodGet,
+			"/account/query?user_data_128=1&user_data_64=2&user_data_32=3&ledger=4&code=5"+
+				"&timestamp_min=6&timestamp_max=7&limit=8&reversed=true",
+			nil,
+		)
 
-			got, vErrs := newQueryAccountsRequest(r).parse()
+		got, vErrs := newQueryAccountsRequest(r).parse()
+		if vErrs != nil {
+			t.Fatalf("expected no validation errors, got %+v", vErrs)
+		}
 
-			if tt.expectedKeys != nil {
-				gotKeys := make([]string, 0, len(vErrs))
-				for _, vErr := range vErrs {
-					gotKeys = append(gotKeys, vErr.Key)
-				}
-				if diff := cmp.Diff(tt.expectedKeys, gotKeys); diff != "" {
-					t.Errorf("validation error keys mismatch (-want +got):\n%s", diff)
-				}
-				if got != nil {
-					t.Errorf("expected a nil filter alongside validation errors, got %+v", got)
-				}
-				return
-			}
+		expected := account.QueryFilter{
+			UserData128:  big.NewInt(1),
+			UserData64:   2,
+			UserData32:   3,
+			Ledger:       4,
+			Code:         5,
+			TimestampMin: 6,
+			TimestampMax: 7,
+			Limit:        8,
+			Reversed:     true,
+		}
+		if diff := cmp.Diff(expected, *got, cmpHTTPBigInt); diff != "" {
+			t.Errorf("mismatch (-want +got):\n%s", diff)
+		}
+	})
 
-			if vErrs != nil {
-				t.Fatalf("expected no validation errors, got %+v", vErrs)
-			}
-			if diff := cmp.Diff(tt.expected, *got, cmpHTTPBigInt); diff != "" {
-				t.Errorf("mismatch (-want +got):\n%s", diff)
-			}
-		})
-	}
+	t.Run("an empty query falls back to the account default limit", func(t *testing.T) {
+		got, vErrs := QueryAccountsRequest{}.parse()
+		if vErrs != nil {
+			t.Fatalf("expected no validation errors, got %+v", vErrs)
+		}
+		if diff := cmp.Diff(account.QueryFilter{Limit: defaultAccountListLimit}, *got, cmpHTTPBigInt); diff != "" {
+			t.Errorf("mismatch (-want +got):\n%s", diff)
+		}
+	})
+
+	t.Run("the account cap bounds the limit", func(t *testing.T) {
+		got, vErrs := QueryAccountsRequest{Limit: "8189"}.parse()
+		if vErrs != nil {
+			t.Fatalf("expected no validation errors, got %+v", vErrs)
+		}
+		if got.Limit != account.MaxFilterLimit {
+			t.Errorf("expected limit %d, got %d", account.MaxFilterLimit, got.Limit)
+		}
+
+		got, vErrs = QueryAccountsRequest{Limit: "8190"}.parse()
+		if got != nil {
+			t.Errorf("expected no filter alongside validation errors, got %+v", got)
+		}
+		if len(vErrs) != 1 || vErrs[0].Key != "out_of_bounds_limit" {
+			t.Fatalf("expected a single out_of_bounds_limit error, got %+v", vErrs)
+		}
+	})
 }
 
 func TestAccountHandler_Query(t *testing.T) {
