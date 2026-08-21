@@ -477,6 +477,43 @@ func TestRabbitMQ_Publish(t *testing.T) {
 			t.Errorf("got %v, want it to wrap ErrPublisherClosed", err)
 		}
 	})
+	t.Run("Close racing a reconnect after a dead publish reports the publisher closed", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			var r *RabbitMQ
+			calls := 0
+			dead := &mockRMQChannel{
+				publishMock: func(context.Context, string, string, bool, bool, amqp.Publishing) error {
+					calls++
+					// Simulate Close landing the instant this publish
+					// discovers the session is dead, before the reconnect
+					// it triggers gets a chance to run.
+					if err := r.Close(); err != nil {
+						t.Errorf("got %v error closing, want nil error", err)
+					}
+					return amqp.ErrClosed
+				},
+			}
+			r = newConnectedRabbitMQ(t, &mockRMQConnection{}, dead, func(string) (rmqConnection, rmqChannel, error) {
+				t.Error("dialed after the publisher closed, want no dial")
+				return nil, nil, errors.New("unexpected dial")
+			})
+
+			start := time.Now()
+			if err := r.Publish(ctx, "account.create", []byte(`{}`)); !errors.Is(err, ErrPublisherClosed) {
+				t.Errorf("got %v, want it to wrap ErrPublisherClosed", err)
+			}
+			if calls != 1 {
+				t.Errorf("got %d publish attempts, want 1", calls)
+			}
+			// A second attempt would have burned a jittered backoff first;
+			// seeing none confirms the reconnect's ErrPublisherClosed itself
+			// stopped the retry loop, rather than the loop falling through to
+			// a second attempt that catches the same error one call later.
+			if elapsed := time.Since(start); elapsed != 0 {
+				t.Errorf("got %v elapsed, want 0: the retry loop kept going instead of failing fast on the reconnect's ErrPublisherClosed", elapsed)
+			}
+		})
+	})
 	t.Run("closing while publishes are in flight is safe", func(t *testing.T) {
 		const publishers = 8
 

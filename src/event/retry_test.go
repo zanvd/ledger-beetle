@@ -122,6 +122,29 @@ func TestRetryWithJitter(t *testing.T) {
 			}
 		})
 	})
+	t.Run("stops retrying when fn returns ErrPublisherClosed", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			attempts := 0
+			fn := func() error {
+				attempts++
+				return ErrPublisherClosed
+			}
+
+			start := time.Now()
+			err := retryWithJitter(t.Context(), 5, defaultConnectInitialDelay, defaultConnectMaxDelay, fn)
+			if !errors.Is(err, ErrPublisherClosed) {
+				t.Fatalf("got %v, want it to wrap ErrPublisherClosed", err)
+			}
+			if attempts != 1 {
+				t.Errorf("got %d attempts, want 1", attempts)
+			}
+			// A closed publisher won't open back up on the next attempt, so
+			// this must not wait out a backoff before giving up.
+			if elapsed := time.Since(start); elapsed != 0 {
+				t.Errorf("got %v elapsed, want 0", elapsed)
+			}
+		})
+	})
 	t.Run("stops retrying when the context is canceled", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			cancelCtx, cancel := context.WithCancel(t.Context())

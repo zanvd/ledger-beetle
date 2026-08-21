@@ -15,9 +15,6 @@ import (
 
 const dialTimeout = 5 * time.Second
 
-// ErrPublisherClosed reports an attempt to use a publisher that has been shut down.
-var ErrPublisherClosed = errors.New("event: RabbitMQ publisher is closed")
-
 type rmqChannel interface {
 	PublishWithContext(ctx context.Context, exchange, key string, mandatory, immediate bool, msg amqp.Publishing) error
 	QueueDeclare(name string, durable, autoDelete, exclusive, noWait bool, args amqp.Table) (amqp.Queue, error)
@@ -85,11 +82,6 @@ func NewRabbitMQ(ctx context.Context, logger *slog.Logger, url string, queues []
 // Publish routes payload to a queue named dest via the default exchange.
 // dest must already have been declared at setup (see NewRabbitMQ).
 func (r *RabbitMQ) Publish(ctx context.Context, dest string, payload []byte) error {
-	// Fail fast on a closed publisher.
-	if _, err := r.session(); err != nil {
-		return err
-	}
-
 	attempt := 0
 	if err := retryWithJitter(ctx, defaultPublishMaxAttempts, defaultPublishInitialDelay, defaultPublishMaxDelay, func() error {
 		attempt++
@@ -112,6 +104,9 @@ func (r *RabbitMQ) Publish(ctx context.Context, dest string, payload []byte) err
 		// The session died under this attempt. Retry publish on successful reconnect.
 		freshCh, reErr := r.connect(ch)
 		if reErr != nil {
+			if errors.Is(reErr, ErrPublisherClosed) {
+				return reErr
+			}
 			r.logger.WarnContext(ctx, "failed to connect to RabbitMQ", "queue", dest, "attempt", attempt, "error", reErr)
 			return err
 		}

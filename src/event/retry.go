@@ -2,6 +2,7 @@ package event
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math/rand/v2"
 	"time"
@@ -16,6 +17,9 @@ const (
 	defaultPublishInitialDelay = 100 * time.Millisecond
 	defaultPublishMaxDelay     = 2 * time.Second
 )
+
+// ErrPublisherClosed reports an attempt to use a publisher that has been shut down.
+var ErrPublisherClosed = errors.New("publisher is closed")
 
 // retryWithJitter calls fn until it succeeds or maxAttempts is reached,
 // backing off exponentially between attempts with full jitter (see
@@ -55,6 +59,8 @@ func retryWithJitter(ctx context.Context, maxAttempts int, initialDelay, maxDela
 
 		if err = fn(); err == nil {
 			return nil
+		} else if errors.Is(err, ErrPublisherClosed) {
+			return err
 		}
 	}
 
