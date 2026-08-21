@@ -3,11 +3,8 @@ package http
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"math/big"
 	"net/http"
-	"net/url"
-	"strings"
 
 	"ledger-beetle/account"
 	"ledger-beetle/logging"
@@ -242,99 +239,43 @@ func newAccountBalanceFromService(b account.Balance) AccountBalance {
 
 const defaultAccountListLimit = 100
 
-func parseBalanceFilter(id string, q url.Values) (account.BalanceFilter, []validationErr) {
-	var vErrs []validationErr
-	collect := func(vErr *validationErr) {
-		if vErr != nil {
-			vErrs = append(vErrs, *vErr)
-		}
-	}
+type ListBalancesRequest byAccountRequest
 
-	accountID, vErr := parseStrToBigInt(strings.TrimSpace(id), "id", "ID")
-	collect(vErr)
-	if vErr == nil && accountID.Sign() == 0 {
-		collect(&validationErr{
-			Field: "id",
-			Key:   "zero_id",
-			Msg:   "ID should not be zero.",
-		})
-	}
+func newListBalancesRequest(r *http.Request) ListBalancesRequest {
+	return ListBalancesRequest(newByAccountRequest(r))
+}
 
-	// Left nil when absent: that reads as "filter disabled" downstream,
-	// whereas parseStrToBigInt would report an empty string as malformed.
-	var userData128 *big.Int
-	if raw := q.Get("user_data_128"); raw != "" {
-		userData128, vErr = parseStrToBigInt(raw, "user_data_128", "User data 128")
-		collect(vErr)
-	}
-
-	userData64, vErr := parseUintQuery(q.Get("user_data_64"), 64, "user_data_64", "User data 64")
-	collect(vErr)
-	userData32, vErr := parseUintQuery(q.Get("user_data_32"), 32, "user_data_32", "User data 32")
-	collect(vErr)
-	code, vErr := parseUintQuery(q.Get("code"), 16, "code", "Code")
-	collect(vErr)
-	timestampMin, vErr := parseUintQuery(q.Get("timestamp_min"), 64, "timestamp_min", "Timestamp min")
-	collect(vErr)
-	timestampMax, vErr := parseUintQuery(q.Get("timestamp_max"), 64, "timestamp_max", "Timestamp max")
-	collect(vErr)
-	limit, vErr := parseUintQuery(q.Get("limit"), 32, "limit", "Limit")
-	collect(vErr)
-	if vErr == nil && limit > account.MaxFilterLimit {
-		collect(&validationErr{
-			Field: "limit",
-			Key:   "out_of_bounds_limit",
-			Msg:   fmt.Sprintf("Limit should be at most %d.", account.MaxFilterLimit),
-		})
-	}
-	if limit == 0 {
-		limit = defaultAccountListLimit
-	}
-
-	debits, vErr := parseBoolQuery(q.Get("debits"), "debits", "Debits")
-	collect(vErr)
-	credits, vErr := parseBoolQuery(q.Get("credits"), "credits", "Credits")
-	collect(vErr)
-	reversed, vErr := parseBoolQuery(q.Get("reversed"), "reversed", "Reversed")
-	collect(vErr)
-
-	// With neither side selected TigerBeetle matches nothing, so a caller
-	// that named neither is taken to mean "both" rather than handed an
-	// unexplained empty list. An empty value counts as not naming it at all.
-	named := func(key string) bool { return q.Get(key) != "" }
-	if !named("debits") && !named("credits") {
-		debits, credits = true, true
-	}
-
+func (r ListBalancesRequest) parse() (*account.BalanceFilter, []validationErr) {
+	f, vErrs := byAccountRequest(r).parse(account.MaxFilterLimit, defaultAccountListLimit)
 	if vErrs != nil {
-		return account.BalanceFilter{}, vErrs
+		return nil, vErrs
 	}
 
-	return account.BalanceFilter{
-		AccountID:    accountID,
-		UserData128:  userData128,
-		TimestampMin: timestampMin,
-		TimestampMax: timestampMax,
-		UserData64:   userData64,
-		Limit:        uint32(limit),
-		UserData32:   uint32(userData32),
-		Code:         uint16(code),
-		Debits:       debits,
-		Credits:      credits,
-		Reversed:     reversed,
+	return &account.BalanceFilter{
+		AccountID:    f.AccountID,
+		UserData128:  f.UserData128,
+		TimestampMin: f.TimestampMin,
+		TimestampMax: f.TimestampMax,
+		UserData64:   f.UserData64,
+		Limit:        f.Limit,
+		UserData32:   f.UserData32,
+		Code:         f.Code,
+		Debits:       f.Debits,
+		Credits:      f.Credits,
+		Reversed:     f.Reversed,
 	}, nil
 }
 
 func (h *accountHandler) ListBalances(r *http.Request) (*response[[]AccountBalance], error) {
 	logger := logging.LoggerFromContext(r.Context())
 
-	filter, vErrs := parseBalanceFilter(r.PathValue("id"), r.URL.Query())
+	filter, vErrs := newListBalancesRequest(r).parse()
 	if vErrs != nil {
 		logger.WarnContext(r.Context(), "error parsing account balance filter", "error", vErrs)
 		return nil, newHandlerValidationError("validation_error", "failed to validate request", vErrs)
 	}
 
-	balances, err := h.accountService.ListBalances(r.Context(), filter)
+	balances, err := h.accountService.ListBalances(r.Context(), *filter)
 	if err != nil {
 		logger.ErrorContext(r.Context(), "error listing account balances", "error", err)
 		return nil, newHandlerError(http.StatusInternalServerError, "server_error", "error listing account balances")

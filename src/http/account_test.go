@@ -10,7 +10,6 @@ import (
 	"math/big"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"reflect"
 	"strings"
 	"testing"
@@ -515,215 +514,73 @@ func TestAccountHandler_List(t *testing.T) {
 	}
 }
 
-func TestParseBalanceFilter(t *testing.T) {
-	tests := []struct {
-		name         string
-		id           string
-		query        string
-		expected     account.BalanceFilter
-		expectedKeys []string
-	}{
-		{
-			name:  "parses every filter",
-			id:    "1",
-			query: "user_data_128=2&user_data_64=3&user_data_32=4&code=5&timestamp_min=6&timestamp_max=7&limit=8&debits=true&credits=true&reversed=true",
-			expected: account.BalanceFilter{
-				AccountID:    big.NewInt(1),
-				UserData128:  big.NewInt(2),
-				UserData64:   3,
-				UserData32:   4,
-				Code:         5,
-				TimestampMin: 6,
-				TimestampMax: 7,
-				Limit:        8,
-				Debits:       true,
-				Credits:      true,
-				Reversed:     true,
-			},
-		},
-		{
-			name:  "defaults debits and credits when neither is given",
-			id:    "1",
-			query: "",
-			expected: account.BalanceFilter{
-				AccountID: big.NewInt(1),
-				Limit:     defaultAccountListLimit,
-				Debits:    true,
-				Credits:   true,
-			},
-		},
-		{
-			name:  "honours an explicit false when only one side is given",
-			id:    "1",
-			query: "debits=false",
-			expected: account.BalanceFilter{
-				AccountID: big.NewInt(1),
-				Limit:     defaultAccountListLimit,
-				Debits:    false,
-				Credits:   false,
-			},
-		},
-		{
-			name:  "defaults when the given sides are blank",
-			id:    "1",
-			query: "debits=&credits=",
-			expected: account.BalanceFilter{
-				AccountID: big.NewInt(1),
-				Limit:     defaultAccountListLimit,
-				Debits:    true,
-				Credits:   true,
-			},
-		},
-		{
-			name:  "does not default when only credits is given",
-			id:    "1",
-			query: "credits=true",
-			expected: account.BalanceFilter{
-				AccountID: big.NewInt(1),
-				Limit:     defaultAccountListLimit,
-				Debits:    false,
-				Credits:   true,
-			},
-		},
-		{
-			name:  "defaults an absent limit",
-			id:    "1",
-			query: "debits=true&credits=true",
-			expected: account.BalanceFilter{
-				AccountID: big.NewInt(1),
-				Limit:     defaultAccountListLimit,
-				Debits:    true,
-				Credits:   true,
-			},
-		},
-		{
-			name:  "defaults an explicit zero limit",
-			id:    "1",
-			query: "limit=0&debits=true&credits=true",
-			expected: account.BalanceFilter{
-				AccountID: big.NewInt(1),
-				Limit:     defaultAccountListLimit,
-				Debits:    true,
-				Credits:   true,
-			},
-		},
-		{
-			name:         "rejects a limit above the ledger maximum",
-			id:           "1",
-			query:        "limit=100000&debits=true&credits=true",
-			expectedKeys: []string{"out_of_bounds_limit"},
-		},
-		{
-			name:         "rejects a limit one past the ledger maximum",
-			id:           "1",
-			query:        "limit=8190&debits=true&credits=true",
-			expectedKeys: []string{"out_of_bounds_limit"},
-		},
-		{
-			name:  "keeps a limit at the ledger maximum",
-			id:    "1",
-			query: "limit=8189&debits=true&credits=true",
-			expected: account.BalanceFilter{
-				AccountID: big.NewInt(1),
-				Limit:     account.MaxFilterLimit,
-				Debits:    true,
-				Credits:   true,
-			},
-		},
-		{
-			name:  "treats explicit zero filters as disabled",
-			id:    "1",
-			query: "user_data_64=0&user_data_32=0&code=0&timestamp_min=0&timestamp_max=0&debits=true&credits=true",
-			expected: account.BalanceFilter{
-				AccountID: big.NewInt(1),
-				Limit:     defaultAccountListLimit,
-				Debits:    true,
-				Credits:   true,
-			},
-		},
-		{
-			name:         "rejects a zero id",
-			id:           "0",
-			expectedKeys: []string{"zero_id"},
-		},
-		{
-			name:         "rejects a non-numeric id",
-			id:           "abc",
-			expectedKeys: []string{"invalid_id"},
-		},
-		{
-			name:         "rejects a negative id",
-			id:           "-1",
-			expectedKeys: []string{"negative_id"},
-		},
-		{
-			name:         "rejects an id exceeding 128 bits",
-			id:           new(big.Int).Lsh(big.NewInt(1), 128).String(),
-			expectedKeys: []string{"out_of_bounds_id"},
-		},
-		{
-			name:         "rejects an invalid user_data_128",
-			id:           "1",
-			query:        "user_data_128=abc",
-			expectedKeys: []string{"invalid_user_data_128"},
-		},
-		{
-			name:         "rejects an invalid code",
-			id:           "1",
-			query:        "code=70000",
-			expectedKeys: []string{"invalid_code"},
-		},
-		{
-			name:         "rejects an invalid boolean",
-			id:           "1",
-			query:        "reversed=maybe",
-			expectedKeys: []string{"invalid_reversed"},
-		},
-		{
-			name:  "collects every problem at once",
-			id:    "0",
-			query: "user_data_128=abc&user_data_64=-1&code=70000&limit=nope&debits=maybe",
-			expectedKeys: []string{
-				"zero_id",
-				"invalid_user_data_128",
-				"invalid_user_data_64",
-				"invalid_code",
-				"invalid_limit",
-				"invalid_debits",
-			},
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			q, err := url.ParseQuery(tt.query)
-			if err != nil {
-				t.Fatalf("error parsing test query: %v", err)
-			}
+func TestListBalancesRequest_Parse(t *testing.T) {
+	t.Run("maps every filter onto the balance filter", func(t *testing.T) {
+		r := httptest.NewRequest(
+			http.MethodGet,
+			"/account/1/balance?user_data_128=2&user_data_64=3&user_data_32=4&code=5"+
+				"&timestamp_min=6&timestamp_max=7&limit=8&debits=true&credits=true&reversed=true",
+			nil,
+		)
+		r.SetPathValue("id", "1")
 
-			got, vErrs := parseBalanceFilter(tt.id, q)
+		got, vErrs := newListBalancesRequest(r).parse()
+		if vErrs != nil {
+			t.Fatalf("expected no validation errors, got %+v", vErrs)
+		}
 
-			if tt.expectedKeys != nil {
-				gotKeys := make([]string, 0, len(vErrs))
-				for _, vErr := range vErrs {
-					gotKeys = append(gotKeys, vErr.Key)
-				}
-				if diff := cmp.Diff(tt.expectedKeys, gotKeys); diff != "" {
-					t.Errorf("validation error keys mismatch (-want +got):\n%s", diff)
-				}
-				if !reflect.DeepEqual(got, account.BalanceFilter{}) {
-					t.Errorf("expected a zero filter alongside validation errors, got %+v", got)
-				}
-				return
-			}
+		expected := account.BalanceFilter{
+			AccountID:    big.NewInt(1),
+			UserData128:  big.NewInt(2),
+			UserData64:   3,
+			UserData32:   4,
+			Code:         5,
+			TimestampMin: 6,
+			TimestampMax: 7,
+			Limit:        8,
+			Debits:       true,
+			Credits:      true,
+			Reversed:     true,
+		}
+		if diff := cmp.Diff(expected, *got, cmpHTTPBigInt); diff != "" {
+			t.Errorf("mismatch (-want +got):\n%s", diff)
+		}
+	})
 
-			if vErrs != nil {
-				t.Fatalf("expected no validation errors, got %+v", vErrs)
-			}
-			if diff := cmp.Diff(tt.expected, got, cmpHTTPBigInt); diff != "" {
-				t.Errorf("mismatch (-want +got):\n%s", diff)
-			}
-		})
-	}
+	t.Run("an id alone falls back to the account default limit and both sides", func(t *testing.T) {
+		got, vErrs := ListBalancesRequest{AccountID: "1"}.parse()
+		if vErrs != nil {
+			t.Fatalf("expected no validation errors, got %+v", vErrs)
+		}
+
+		expected := account.BalanceFilter{
+			AccountID: big.NewInt(1),
+			Limit:     defaultAccountListLimit,
+			Debits:    true,
+			Credits:   true,
+		}
+		if diff := cmp.Diff(expected, *got, cmpHTTPBigInt); diff != "" {
+			t.Errorf("mismatch (-want +got):\n%s", diff)
+		}
+	})
+
+	t.Run("the account cap bounds the limit", func(t *testing.T) {
+		got, vErrs := ListBalancesRequest{AccountID: "1", Limit: "8189"}.parse()
+		if vErrs != nil {
+			t.Fatalf("expected no validation errors, got %+v", vErrs)
+		}
+		if got.Limit != account.MaxFilterLimit {
+			t.Errorf("expected limit %d, got %d", account.MaxFilterLimit, got.Limit)
+		}
+
+		got, vErrs = ListBalancesRequest{AccountID: "1", Limit: "8190"}.parse()
+		if got != nil {
+			t.Errorf("expected no filter alongside validation errors, got %+v", got)
+		}
+		if len(vErrs) != 1 || vErrs[0].Key != "out_of_bounds_limit" {
+			t.Fatalf("expected a single out_of_bounds_limit error, got %+v", vErrs)
+		}
+	})
 }
 
 func TestNewAccountBalanceFromService(t *testing.T) {

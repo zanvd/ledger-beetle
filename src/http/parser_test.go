@@ -364,9 +364,443 @@ func TestNewQueryRequest(t *testing.T) {
 	}
 }
 
+func TestNewByAccountRequest(t *testing.T) {
+	r := httptest.NewRequest(
+		http.MethodGet,
+		"/account/1/transfer?user_data_128=2&user_data_64=3&user_data_32=4&code=5"+
+			"&timestamp_min=6&timestamp_max=7&limit=8&debits=true&credits=false&reversed=true"+
+			"&something_unknown=ignored",
+		nil,
+	)
+	r.SetPathValue("id", "1")
+
+	want := byAccountRequest{
+		AccountID:    "1",
+		UserData128:  "2",
+		UserData64:   "3",
+		UserData32:   "4",
+		Code:         "5",
+		TimestampMin: "6",
+		TimestampMax: "7",
+		Limit:        "8",
+		Debits:       "true",
+		Credits:      "false",
+		Reversed:     "true",
+	}
+	if diff := cmp.Diff(want, newByAccountRequest(r)); diff != "" {
+		t.Errorf("mismatch (-want +got):\n%s", diff)
+	}
+}
+
 type wantErr struct {
 	Field string
 	Key   string
+}
+
+func TestByAccountRequest_Parse(t *testing.T) {
+	bounds := []struct {
+		name         string
+		maxLimit     uint64
+		defaultLimit uint64
+	}{
+		{"account", account.MaxFilterLimit, defaultAccountListLimit},
+		{"transfer", transfer.MaxFilterLimit, defaultTransferListLimit},
+	}
+
+	tests := []struct {
+		name string
+		req  byAccountRequest
+		// expected is the filter a valid request parses to. A zero Limit
+		// stands for the caller's default limit, which is what an absent or
+		// zero limit falls back to and is never a parse result itself.
+		expected     byAccountFilter
+		limitAtCap   bool
+		expectedErrs []wantErr
+	}{
+		{
+			name: "parses every filter",
+			req: byAccountRequest{
+				AccountID:    "1",
+				UserData128:  "2",
+				UserData64:   "3",
+				UserData32:   "4",
+				Code:         "5",
+				TimestampMin: "6",
+				TimestampMax: "7",
+				Limit:        "8",
+				Debits:       "true",
+				Credits:      "true",
+				Reversed:     "true",
+			},
+			expected: byAccountFilter{
+				AccountID:    big.NewInt(1),
+				UserData128:  big.NewInt(2),
+				UserData64:   3,
+				UserData32:   4,
+				Code:         5,
+				TimestampMin: 6,
+				TimestampMax: 7,
+				Limit:        8,
+				Debits:       true,
+				Credits:      true,
+				Reversed:     true,
+			},
+		},
+		{
+			name: "an id alone matches everything under the default limit",
+			req:  byAccountRequest{AccountID: "1"},
+			expected: byAccountFilter{
+				AccountID: big.NewInt(1),
+				Debits:    true,
+				Credits:   true,
+			},
+		},
+		{
+			name: "surrounding whitespace on the id is trimmed",
+			req:  byAccountRequest{AccountID: "  1  "},
+			expected: byAccountFilter{
+				AccountID: big.NewInt(1),
+				Debits:    true,
+				Credits:   true,
+			},
+		},
+		{
+			name: "explicit zero filters are treated as disabled",
+			req: byAccountRequest{
+				AccountID:    "1",
+				UserData64:   "0",
+				UserData32:   "0",
+				Code:         "0",
+				TimestampMin: "0",
+				TimestampMax: "0",
+			},
+			expected: byAccountFilter{
+				AccountID: big.NewInt(1),
+				Debits:    true,
+				Credits:   true,
+			},
+		},
+		{
+			name: "an explicit zero limit falls back to the default",
+			req:  byAccountRequest{AccountID: "1", Limit: "0"},
+			expected: byAccountFilter{
+				AccountID: big.NewInt(1),
+				Debits:    true,
+				Credits:   true,
+			},
+		},
+		{
+			name:       "a limit at the cap is left alone",
+			req:        byAccountRequest{AccountID: "1", Limit: "8189"},
+			limitAtCap: true,
+			expected: byAccountFilter{
+				AccountID: big.NewInt(1),
+				Debits:    true,
+				Credits:   true,
+			},
+		},
+		{
+			name: "a limit below the cap is passed through untouched",
+			req:  byAccountRequest{AccountID: "1", Limit: "7"},
+			expected: byAccountFilter{
+				AccountID: big.NewInt(1),
+				Limit:     7,
+				Debits:    true,
+				Credits:   true,
+			},
+		},
+		{
+			name: "debits and credits default to both when neither is named",
+			req:  byAccountRequest{AccountID: "1"},
+			expected: byAccountFilter{
+				AccountID: big.NewInt(1),
+				Debits:    true,
+				Credits:   true,
+			},
+		},
+		{
+			name: "blank sides count as unnamed and still default to both",
+			req:  byAccountRequest{AccountID: "1", Debits: "", Credits: ""},
+			expected: byAccountFilter{
+				AccountID: big.NewInt(1),
+				Debits:    true,
+				Credits:   true,
+			},
+		},
+		{
+			name: "naming only debits leaves credits off",
+			req:  byAccountRequest{AccountID: "1", Debits: "true"},
+			expected: byAccountFilter{
+				AccountID: big.NewInt(1),
+				Debits:    true,
+			},
+		},
+		{
+			name: "naming only credits leaves debits off",
+			req:  byAccountRequest{AccountID: "1", Credits: "true"},
+			expected: byAccountFilter{
+				AccountID: big.NewInt(1),
+				Credits:   true,
+			},
+		},
+		{
+			name: "an explicit false on one side disables both rather than defaulting",
+			req:  byAccountRequest{AccountID: "1", Debits: "false"},
+			expected: byAccountFilter{
+				AccountID: big.NewInt(1),
+			},
+		},
+		{
+			name: "both sides explicitly off are honoured",
+			req:  byAccountRequest{AccountID: "1", Debits: "false", Credits: "false"},
+			expected: byAccountFilter{
+				AccountID: big.NewInt(1),
+			},
+		},
+		{
+			name: "an explicitly disabled reversed stays false",
+			req:  byAccountRequest{AccountID: "1", Reversed: "false"},
+			expected: byAccountFilter{
+				AccountID: big.NewInt(1),
+				Debits:    true,
+				Credits:   true,
+			},
+		},
+		{
+			name: "an inverted timestamp range is accepted",
+			req:  byAccountRequest{AccountID: "1", TimestampMin: "10", TimestampMax: "5"},
+			expected: byAccountFilter{
+				AccountID:    big.NewInt(1),
+				TimestampMin: 10,
+				TimestampMax: 5,
+				Debits:       true,
+				Credits:      true,
+			},
+		},
+		{
+			name:         "a zero id is rejected",
+			req:          byAccountRequest{AccountID: "0"},
+			expectedErrs: []wantErr{{"id", "zero_id"}},
+		},
+		{
+			name:         "a non-numeric id is rejected",
+			req:          byAccountRequest{AccountID: "abc"},
+			expectedErrs: []wantErr{{"id", "invalid_id"}},
+		},
+		{
+			name:         "an absent id is rejected",
+			req:          byAccountRequest{},
+			expectedErrs: []wantErr{{"id", "invalid_id"}},
+		},
+		{
+			name:         "a negative id is rejected",
+			req:          byAccountRequest{AccountID: "-1"},
+			expectedErrs: []wantErr{{"id", "negative_id"}},
+		},
+		{
+			name:         "an id past 128 bits is rejected",
+			req:          byAccountRequest{AccountID: new(big.Int).Lsh(big.NewInt(1), 128).String()},
+			expectedErrs: []wantErr{{"id", "out_of_bounds_id"}},
+		},
+		{
+			name:         "a non-numeric user_data_128 is rejected",
+			req:          byAccountRequest{AccountID: "1", UserData128: "abc"},
+			expectedErrs: []wantErr{{"user_data_128", "invalid_user_data_128"}},
+		},
+		{
+			name:         "a user_data_128 past 128 bits is rejected",
+			req:          byAccountRequest{AccountID: "1", UserData128: new(big.Int).Lsh(big.NewInt(1), 128).String()},
+			expectedErrs: []wantErr{{"user_data_128", "out_of_bounds_user_data_128"}},
+		},
+		{
+			name:         "a non-numeric user_data_64 is rejected",
+			req:          byAccountRequest{AccountID: "1", UserData64: "abc"},
+			expectedErrs: []wantErr{{"user_data_64", "invalid_user_data_64"}},
+		},
+		{
+			name:         "a negative user_data_64 is rejected",
+			req:          byAccountRequest{AccountID: "1", UserData64: "-1"},
+			expectedErrs: []wantErr{{"user_data_64", "invalid_user_data_64"}},
+		},
+		{
+			name:         "a user_data_32 past uint32 is rejected",
+			req:          byAccountRequest{AccountID: "1", UserData32: "4294967296"},
+			expectedErrs: []wantErr{{"user_data_32", "invalid_user_data_32"}},
+		},
+		{
+			name:         "a code past uint16 is rejected",
+			req:          byAccountRequest{AccountID: "1", Code: "65536"},
+			expectedErrs: []wantErr{{"code", "invalid_code"}},
+		},
+		{
+			name:         "a non-numeric timestamp_min is rejected",
+			req:          byAccountRequest{AccountID: "1", TimestampMin: "abc"},
+			expectedErrs: []wantErr{{"timestamp_min", "invalid_timestamp_min"}},
+		},
+		{
+			name:         "a non-numeric timestamp_max is rejected",
+			req:          byAccountRequest{AccountID: "1", TimestampMax: "abc"},
+			expectedErrs: []wantErr{{"timestamp_max", "invalid_timestamp_max"}},
+		},
+		{
+			name:         "a limit past uint32 is rejected",
+			req:          byAccountRequest{AccountID: "1", Limit: "4294967296"},
+			expectedErrs: []wantErr{{"limit", "invalid_limit"}},
+		},
+		{
+			name:         "a limit one past the cap is rejected rather than capped",
+			req:          byAccountRequest{AccountID: "1", Limit: "8190"},
+			expectedErrs: []wantErr{{"limit", "out_of_bounds_limit"}},
+		},
+		{
+			name:         "a limit far above the cap is rejected",
+			req:          byAccountRequest{AccountID: "1", Limit: "100000"},
+			expectedErrs: []wantErr{{"limit", "out_of_bounds_limit"}},
+		},
+		{
+			name:         "a non-boolean debits is rejected",
+			req:          byAccountRequest{AccountID: "1", Debits: "yes please"},
+			expectedErrs: []wantErr{{"debits", "invalid_debits"}},
+		},
+		{
+			name:         "a non-boolean credits is rejected",
+			req:          byAccountRequest{AccountID: "1", Credits: "maybe"},
+			expectedErrs: []wantErr{{"credits", "invalid_credits"}},
+		},
+		{
+			name:         "a non-boolean reversed is rejected",
+			req:          byAccountRequest{AccountID: "1", Reversed: "nope"},
+			expectedErrs: []wantErr{{"reversed", "invalid_reversed"}},
+		},
+		{
+			name: "an over-cap limit is aggregated with the other failures",
+			req:  byAccountRequest{AccountID: "0", Limit: "100000"},
+			expectedErrs: []wantErr{
+				{"id", "zero_id"},
+				{"limit", "out_of_bounds_limit"},
+			},
+		},
+		{
+			name: "every problem is collected at once, in field order",
+			req: byAccountRequest{
+				AccountID:    "0",
+				UserData128:  "abc",
+				UserData64:   "-1",
+				UserData32:   "nope",
+				Code:         "70000",
+				TimestampMin: "abc",
+				TimestampMax: "abc",
+				Limit:        "nope",
+				Debits:       "maybe",
+				Credits:      "perhaps",
+				Reversed:     "possibly",
+			},
+			expectedErrs: []wantErr{
+				{"id", "zero_id"},
+				{"user_data_128", "invalid_user_data_128"},
+				{"user_data_64", "invalid_user_data_64"},
+				{"user_data_32", "invalid_user_data_32"},
+				{"code", "invalid_code"},
+				{"timestamp_min", "invalid_timestamp_min"},
+				{"timestamp_max", "invalid_timestamp_max"},
+				{"limit", "invalid_limit"},
+				{"debits", "invalid_debits"},
+				{"credits", "invalid_credits"},
+				{"reversed", "invalid_reversed"},
+			},
+		},
+	}
+
+	for _, b := range bounds {
+		t.Run(b.name, func(t *testing.T) {
+			for _, tt := range tests {
+				t.Run(tt.name, func(t *testing.T) {
+					got, vErrs := tt.req.parse(b.maxLimit, b.defaultLimit)
+
+					if tt.expectedErrs != nil {
+						gotErrs := make([]wantErr, 0, len(vErrs))
+						for _, vErr := range vErrs {
+							gotErrs = append(gotErrs, wantErr{vErr.Field, vErr.Key})
+						}
+						if diff := cmp.Diff(tt.expectedErrs, gotErrs); diff != "" {
+							t.Errorf("validation errors mismatch (-want +got):\n%s", diff)
+						}
+						if diff := cmp.Diff(byAccountFilter{}, got, cmpHTTPBigInt); diff != "" {
+							t.Errorf("expected a zero filter alongside validation errors:\n%s", diff)
+						}
+						return
+					}
+
+					if vErrs != nil {
+						t.Fatalf("expected no validation errors, got %+v", vErrs)
+					}
+
+					expected := tt.expected
+					switch {
+					case tt.limitAtCap:
+						expected.Limit = uint32(b.maxLimit)
+					case expected.Limit == 0:
+						expected.Limit = uint32(b.defaultLimit)
+					}
+					if diff := cmp.Diff(expected, got, cmpHTTPBigInt); diff != "" {
+						t.Errorf("mismatch (-want +got):\n%s", diff)
+					}
+				})
+			}
+		})
+	}
+}
+
+func TestByAccountRequest_ParseLimitBounds(t *testing.T) {
+	const maxLimit, defaultLimit = 5, 3
+
+	t.Run("a limit above the caller's cap is rejected and the cap named", func(t *testing.T) {
+		got, vErrs := byAccountRequest{AccountID: "1", Limit: "6"}.parse(maxLimit, defaultLimit)
+		if diff := cmp.Diff(byAccountFilter{}, got, cmpHTTPBigInt); diff != "" {
+			t.Errorf("expected a zero filter:\n%s", diff)
+		}
+		if len(vErrs) != 1 {
+			t.Fatalf("expected 1 validation error, got %d: %v", len(vErrs), vErrs)
+		}
+		if vErrs[0].Field != "limit" || vErrs[0].Key != "out_of_bounds_limit" {
+			t.Errorf("expected an out_of_bounds_limit error on limit, got %+v", vErrs[0])
+		}
+		if vErrs[0].Msg != "Limit should be at most 5." {
+			t.Errorf("expected the caller's cap in the message, got %q", vErrs[0].Msg)
+		}
+	})
+
+	t.Run("a limit at the caller's cap is left alone", func(t *testing.T) {
+		got, vErrs := byAccountRequest{AccountID: "1", Limit: "5"}.parse(maxLimit, defaultLimit)
+		if vErrs != nil {
+			t.Fatalf("expected no validation errors, got %v", vErrs)
+		}
+		if got.Limit != maxLimit {
+			t.Errorf("expected limit %d, got %d", maxLimit, got.Limit)
+		}
+	})
+
+	t.Run("an absent or zero limit falls back to the caller's default", func(t *testing.T) {
+		for _, raw := range []string{"", "0"} {
+			got, vErrs := byAccountRequest{AccountID: "1", Limit: raw}.parse(maxLimit, defaultLimit)
+			if vErrs != nil {
+				t.Fatalf("expected no validation errors for limit %q, got %v", raw, vErrs)
+			}
+			if got.Limit != defaultLimit {
+				t.Errorf("expected limit %d for %q, got %d", defaultLimit, raw, got.Limit)
+			}
+		}
+	})
+}
+
+func TestByAccountRequest_ParseZeroIDMessage(t *testing.T) {
+	_, vErrs := byAccountRequest{AccountID: "0"}.parse(account.MaxFilterLimit, defaultAccountListLimit)
+	if len(vErrs) != 1 {
+		t.Fatalf("expected 1 validation error, got %d: %v", len(vErrs), vErrs)
+	}
+	if vErrs[0].Msg != "Account ID should not be zero." {
+		t.Errorf("unexpected message: %q", vErrs[0].Msg)
+	}
 }
 
 func TestQueryRequest_Parse(t *testing.T) {

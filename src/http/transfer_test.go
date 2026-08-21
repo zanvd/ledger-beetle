@@ -714,281 +714,71 @@ var baseTransfer = func(id int64) transfer.Transfer {
 }
 
 func TestListByAccountRequest_Parse(t *testing.T) {
-	t.Run("a full query is parsed", func(t *testing.T) {
-		got, vErrs := ListByAccountRequest{
-			AccountID:    "42",
-			UserData128:  "43",
-			UserData64:   "44",
-			UserData32:   "45",
-			Code:         "46",
-			TimestampMin: "47",
-			TimestampMax: "48",
-			Limit:        "49",
-			Debits:       "true",
-			Credits:      "false",
-			Reversed:     "1",
-		}.parse()
+	t.Run("maps every filter onto the account filter", func(t *testing.T) {
+		r := httptest.NewRequest(
+			http.MethodGet,
+			"/account/42/transfer?user_data_128=43&user_data_64=44&user_data_32=45&code=46"+
+				"&timestamp_min=47&timestamp_max=48&limit=49&debits=true&credits=false&reversed=1",
+			nil,
+		)
+		r.SetPathValue("id", "42")
+
+		got, vErrs := newListByAccountRequest(r).parse()
 		if vErrs != nil {
-			t.Fatalf("expected no validation errors, got %v", vErrs)
+			t.Fatalf("expected no validation errors, got %+v", vErrs)
 		}
 
-		if got.AccountID.Cmp(big.NewInt(42)) != 0 {
-			t.Errorf("expected AccountID 42, got %s", got.AccountID)
+		expected := transfer.AccountFilter{
+			AccountID:    big.NewInt(42),
+			UserData128:  big.NewInt(43),
+			UserData64:   44,
+			UserData32:   45,
+			Code:         46,
+			TimestampMin: 47,
+			TimestampMax: 48,
+			Limit:        49,
+			Debits:       true,
+			Reversed:     true,
 		}
-		if got.UserData128.Cmp(big.NewInt(43)) != 0 {
-			t.Errorf("expected UserData128 43, got %s", got.UserData128)
-		}
-		if got.UserData64 != 44 {
-			t.Errorf("expected UserData64 44, got %d", got.UserData64)
-		}
-		if got.UserData32 != 45 {
-			t.Errorf("expected UserData32 45, got %d", got.UserData32)
-		}
-		if got.Code != 46 {
-			t.Errorf("expected Code 46, got %d", got.Code)
-		}
-		if got.TimestampMin != 47 {
-			t.Errorf("expected TimestampMin 47, got %d", got.TimestampMin)
-		}
-		if got.TimestampMax != 48 {
-			t.Errorf("expected TimestampMax 48, got %d", got.TimestampMax)
-		}
-		if got.Limit != 49 {
-			t.Errorf("expected Limit 49, got %d", got.Limit)
-		}
-		if !got.Debits || got.Credits || !got.Reversed {
-			t.Errorf("expected debits+reversed only, got debits=%t credits=%t reversed=%t", got.Debits, got.Credits, got.Reversed)
+		if diff := cmp.Diff(expected, *got, cmpHTTPBigInt); diff != "" {
+			t.Errorf("mismatch (-want +got):\n%s", diff)
 		}
 	})
 
-	t.Run("omitted filters are left disabled", func(t *testing.T) {
+	t.Run("an id alone falls back to the transfer default limit and both sides", func(t *testing.T) {
 		got, vErrs := ListByAccountRequest{AccountID: "1"}.parse()
 		if vErrs != nil {
-			t.Fatalf("expected no validation errors, got %v", vErrs)
+			t.Fatalf("expected no validation errors, got %+v", vErrs)
 		}
-		if got.UserData128 != nil {
-			t.Errorf("expected a nil UserData128, got %s", got.UserData128)
+
+		expected := transfer.AccountFilter{
+			AccountID: big.NewInt(1),
+			Limit:     defaultTransferListLimit,
+			Debits:    true,
+			Credits:   true,
 		}
-		if got.UserData64 != 0 || got.UserData32 != 0 || got.Code != 0 {
-			t.Error("expected the user data and code filters to stay zero")
-		}
-		if got.TimestampMin != 0 || got.TimestampMax != 0 {
-			t.Error("expected the timestamp filters to stay zero")
-		}
-		if got.Reversed {
-			t.Error("expected reversed to default to false")
+		if diff := cmp.Diff(expected, *got, cmpHTTPBigInt); diff != "" {
+			t.Errorf("mismatch (-want +got):\n%s", diff)
 		}
 	})
 
-	t.Run("debits and credits default to both when neither is named", func(t *testing.T) {
-		got, vErrs := ListByAccountRequest{AccountID: "1"}.parse()
-		if vErrs != nil {
-			t.Fatalf("expected no validation errors, got %v", vErrs)
-		}
-		if !got.Debits || !got.Credits {
-			t.Errorf("expected both sides, got debits=%t credits=%t", got.Debits, got.Credits)
-		}
-	})
-
-	t.Run("naming one side does not default the other", func(t *testing.T) {
-		tests := []struct {
-			name            string
-			req             ListByAccountRequest
-			debits, credits bool
-		}{
-			{"debits only", ListByAccountRequest{AccountID: "1", Debits: "true"}, true, false},
-			{"credits only", ListByAccountRequest{AccountID: "1", Credits: "true"}, false, true},
-			{"debits explicitly off", ListByAccountRequest{AccountID: "1", Debits: "false"}, false, false},
-			{"both explicitly off", ListByAccountRequest{AccountID: "1", Debits: "false", Credits: "false"}, false, false},
-		}
-		for _, tt := range tests {
-			t.Run(tt.name, func(t *testing.T) {
-				got, vErrs := tt.req.parse()
-				if vErrs != nil {
-					t.Fatalf("expected no validation errors, got %v", vErrs)
-				}
-				if got.Debits != tt.debits || got.Credits != tt.credits {
-					t.Errorf(
-						"expected debits=%t credits=%t, got debits=%t credits=%t",
-						tt.debits, tt.credits, got.Debits, got.Credits,
-					)
-				}
-			})
-		}
-	})
-
-	t.Run("an absent or zero limit falls back to the default", func(t *testing.T) {
-		for _, raw := range []string{"", "0"} {
-			got, vErrs := ListByAccountRequest{AccountID: "1", Limit: raw}.parse()
-			if vErrs != nil {
-				t.Fatalf("expected no validation errors for limit %q, got %v", raw, vErrs)
-			}
-			if got.Limit != defaultTransferListLimit {
-				t.Errorf("expected limit %d for %q, got %d", defaultTransferListLimit, raw, got.Limit)
-			}
-		}
-	})
-
-	t.Run("a limit above the cap is rejected rather than capped", func(t *testing.T) {
-		for _, raw := range []string{"8190", "100000", "4294967295"} {
-			got, vErrs := ListByAccountRequest{AccountID: "1", Limit: raw}.parse()
-			if got != nil {
-				t.Errorf("expected no filter for limit %q, got %+v", raw, got)
-			}
-			if len(vErrs) != 1 {
-				t.Fatalf("expected 1 validation error for limit %q, got %d: %v", raw, len(vErrs), vErrs)
-			}
-			if vErrs[0].Field != "limit" || vErrs[0].Key != "out_of_bounds_limit" {
-				t.Errorf("expected an out_of_bounds_limit error on limit, got %+v", vErrs[0])
-			}
-		}
-	})
-
-	t.Run("a limit at the cap is left alone", func(t *testing.T) {
+	t.Run("the transfer cap bounds the limit", func(t *testing.T) {
 		got, vErrs := ListByAccountRequest{AccountID: "1", Limit: "8189"}.parse()
 		if vErrs != nil {
-			t.Fatalf("expected no validation errors, got %v", vErrs)
+			t.Fatalf("expected no validation errors, got %+v", vErrs)
 		}
 		if got.Limit != transfer.MaxFilterLimit {
 			t.Errorf("expected limit %d, got %d", transfer.MaxFilterLimit, got.Limit)
 		}
-	})
 
-	t.Run("a limit below the cap is passed through untouched", func(t *testing.T) {
-		got, vErrs := ListByAccountRequest{AccountID: "1", Limit: "7"}.parse()
-		if vErrs != nil {
-			t.Fatalf("expected no validation errors, got %v", vErrs)
+		got, vErrs = ListByAccountRequest{AccountID: "1", Limit: "8190"}.parse()
+		if got != nil {
+			t.Errorf("expected no filter alongside validation errors, got %+v", got)
 		}
-		if got.Limit != 7 {
-			t.Errorf("expected limit 7, got %d", got.Limit)
+		if len(vErrs) != 1 || vErrs[0].Key != "out_of_bounds_limit" {
+			t.Fatalf("expected a single out_of_bounds_limit error, got %+v", vErrs)
 		}
 	})
-
-	t.Run("an inverted timestamp range is accepted", func(t *testing.T) {
-		got, vErrs := ListByAccountRequest{AccountID: "1", TimestampMin: "10", TimestampMax: "5"}.parse()
-		if vErrs != nil {
-			t.Fatalf("expected no validation errors, got %v", vErrs)
-		}
-		if got.TimestampMin != 10 || got.TimestampMax != 5 {
-			t.Errorf("expected the range left as-is, got min=%d max=%d", got.TimestampMin, got.TimestampMax)
-		}
-	})
-
-	t.Run("invalid values are rejected", func(t *testing.T) {
-		tests := []struct {
-			name  string
-			req   ListByAccountRequest
-			field string
-			key   string
-		}{
-			{"non-numeric id", ListByAccountRequest{AccountID: "abc"}, "id", "invalid_id"},
-			{"negative id", ListByAccountRequest{AccountID: "-1"}, "id", "negative_id"},
-			{"empty id", ListByAccountRequest{AccountID: ""}, "id", "invalid_id"},
-			{"zero id", ListByAccountRequest{AccountID: "0"}, "id", "zero_id"},
-			{
-				"id over 128 bits",
-				ListByAccountRequest{AccountID: new(big.Int).Lsh(big.NewInt(1), 128).String()},
-				"id", "out_of_bounds_id",
-			},
-			{
-				"non-numeric user_data_128",
-				ListByAccountRequest{AccountID: "1", UserData128: "abc"},
-				"user_data_128", "invalid_user_data_128",
-			},
-			{
-				"user_data_128 over 128 bits",
-				ListByAccountRequest{AccountID: "1", UserData128: new(big.Int).Lsh(big.NewInt(1), 128).String()},
-				"user_data_128", "out_of_bounds_user_data_128",
-			},
-			{"non-numeric user_data_64", ListByAccountRequest{AccountID: "1", UserData64: "abc"}, "user_data_64", "invalid_user_data_64"},
-			{"negative user_data_64", ListByAccountRequest{AccountID: "1", UserData64: "-1"}, "user_data_64", "invalid_user_data_64"},
-			{"oversized user_data_32", ListByAccountRequest{AccountID: "1", UserData32: "4294967296"}, "user_data_32", "invalid_user_data_32"},
-			{"oversized code", ListByAccountRequest{AccountID: "1", Code: "65536"}, "code", "invalid_code"},
-			{"non-numeric timestamp_min", ListByAccountRequest{AccountID: "1", TimestampMin: "abc"}, "timestamp_min", "invalid_timestamp_min"},
-			{"non-numeric timestamp_max", ListByAccountRequest{AccountID: "1", TimestampMax: "abc"}, "timestamp_max", "invalid_timestamp_max"},
-			{"limit past uint32", ListByAccountRequest{AccountID: "1", Limit: "4294967296"}, "limit", "invalid_limit"},
-			{"limit past the batch cap", ListByAccountRequest{AccountID: "1", Limit: "8190"}, "limit", "out_of_bounds_limit"},
-			{"non-boolean debits", ListByAccountRequest{AccountID: "1", Debits: "yes please"}, "debits", "invalid_debits"},
-			{"non-boolean credits", ListByAccountRequest{AccountID: "1", Credits: "maybe"}, "credits", "invalid_credits"},
-			{"non-boolean reversed", ListByAccountRequest{AccountID: "1", Reversed: "nope"}, "reversed", "invalid_reversed"},
-		}
-		for _, tt := range tests {
-			t.Run(tt.name, func(t *testing.T) {
-				got, vErrs := tt.req.parse()
-				if got != nil {
-					t.Errorf("expected no filter, got %+v", got)
-				}
-				if len(vErrs) != 1 {
-					t.Fatalf("expected 1 validation error, got %d: %v", len(vErrs), vErrs)
-				}
-				if vErrs[0].Field != tt.field {
-					t.Errorf("expected field %s, got %s", tt.field, vErrs[0].Field)
-				}
-				if vErrs[0].Key != tt.key {
-					t.Errorf("expected key %s, got %s", tt.key, vErrs[0].Key)
-				}
-			})
-		}
-	})
-
-	t.Run("every failure is collected, not just the first", func(t *testing.T) {
-		_, vErrs := ListByAccountRequest{
-			AccountID: "abc",
-			Code:      "not a number",
-			Limit:     "nope",
-			Reversed:  "perhaps",
-		}.parse()
-
-		gotKeys := make([]string, 0, len(vErrs))
-		for _, vErr := range vErrs {
-			gotKeys = append(gotKeys, vErr.Key)
-		}
-		wantKeys := []string{"invalid_id", "invalid_code", "invalid_limit", "invalid_reversed"}
-		if diff := cmp.Diff(wantKeys, gotKeys); diff != "" {
-			t.Errorf("mismatch (-want +got):\n%s", diff)
-		}
-	})
-
-	t.Run("an over-cap limit is aggregated with the other failures", func(t *testing.T) {
-		_, vErrs := ListByAccountRequest{AccountID: "0", Limit: "100000"}.parse()
-
-		gotKeys := make([]string, 0, len(vErrs))
-		for _, vErr := range vErrs {
-			gotKeys = append(gotKeys, vErr.Key)
-		}
-		wantKeys := []string{"zero_id", "out_of_bounds_limit"}
-		if diff := cmp.Diff(wantKeys, gotKeys); diff != "" {
-			t.Errorf("mismatch (-want +got):\n%s", diff)
-		}
-	})
-}
-
-func TestNewListByAccountRequest(t *testing.T) {
-	r := httptest.NewRequest(
-		http.MethodGet,
-		"/account/1/transfer?user_data_128=2&user_data_64=3&user_data_32=4&code=5"+
-			"&timestamp_min=6&timestamp_max=7&limit=8&debits=true&credits=false&reversed=true"+
-			"&something_unknown=ignored",
-		nil,
-	)
-	r.SetPathValue("id", "1")
-
-	want := ListByAccountRequest{
-		AccountID:    "1",
-		UserData128:  "2",
-		UserData64:   "3",
-		UserData32:   "4",
-		Code:         "5",
-		TimestampMin: "6",
-		TimestampMax: "7",
-		Limit:        "8",
-		Debits:       "true",
-		Credits:      "false",
-		Reversed:     "true",
-	}
-	if diff := cmp.Diff(want, newListByAccountRequest(r)); diff != "" {
-		t.Errorf("mismatch (-want +got):\n%s", diff)
-	}
 }
 
 func TestTransferHandler_ListByAccount(t *testing.T) {
