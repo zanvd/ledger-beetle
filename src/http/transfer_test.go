@@ -884,7 +884,7 @@ func TestListByAccountRequest_Parse(t *testing.T) {
 			{"non-numeric id", ListByAccountRequest{AccountID: "abc"}, "id", "invalid_id"},
 			{"negative id", ListByAccountRequest{AccountID: "-1"}, "id", "negative_id"},
 			{"empty id", ListByAccountRequest{AccountID: ""}, "id", "invalid_id"},
-			{"zero id", ListByAccountRequest{AccountID: "0"}, "id", "missing_id"},
+			{"zero id", ListByAccountRequest{AccountID: "0"}, "id", "zero_id"},
 			{
 				"id over 128 bits",
 				ListByAccountRequest{AccountID: new(big.Int).Lsh(big.NewInt(1), 128).String()},
@@ -956,7 +956,7 @@ func TestListByAccountRequest_Parse(t *testing.T) {
 		for _, vErr := range vErrs {
 			gotKeys = append(gotKeys, vErr.Key)
 		}
-		wantKeys := []string{"missing_id", "out_of_bounds_limit"}
+		wantKeys := []string{"zero_id", "out_of_bounds_limit"}
 		if diff := cmp.Diff(wantKeys, gotKeys); diff != "" {
 			t.Errorf("mismatch (-want +got):\n%s", diff)
 		}

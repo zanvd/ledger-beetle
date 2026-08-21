@@ -296,12 +296,11 @@ func (r ListByAccountRequest) parse() (*transfer.AccountFilter, []validationErr)
 	}
 
 	accountID, vErr := parseStrToBigInt(r.AccountID, "id", "Account ID")
-	if vErr != nil {
-		collect(vErr)
-	} else if accountID.Sign() == 0 {
+	collect(vErr)
+	if vErr == nil && accountID.Sign() == 0 {
 		collect(&validationErr{
 			Field: "id",
-			Key:   "missing_id",
+			Key:   "zero_id",
 			Msg:   "Account ID should not be zero.",
 		})
 	}
