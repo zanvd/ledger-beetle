@@ -262,7 +262,7 @@ func newListByAccountRequest(r *http.Request) ListByAccountRequest {
 }
 
 func (r ListByAccountRequest) parse() (*transfer.AccountFilter, []validationErr) {
-	f, vErrs := byAccountRequest(r).parse(transfer.MaxFilterLimit, defaultTransferListLimit)
+	f, vErrs := byAccountRequest(r).parse(transfer.MaxDataSize, defaultTransferListLimit)
 	if vErrs != nil {
 		return nil, vErrs
 	}
@@ -315,7 +315,7 @@ func newQueryTransfersRequest(r *http.Request) QueryTransfersRequest {
 }
 
 func (r QueryTransfersRequest) parse() (*transfer.QueryFilter, []validationErr) {
-	f, vErrs := queryRequest(r).parse(transfer.MaxFilterLimit, defaultTransferListLimit)
+	f, vErrs := queryRequest(r).parse(transfer.MaxDataSize, defaultTransferListLimit)
 	if vErrs != nil {
 		return nil, vErrs
 	}

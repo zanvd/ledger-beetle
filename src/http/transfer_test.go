@@ -767,8 +767,8 @@ func TestListByAccountRequest_Parse(t *testing.T) {
 		if vErrs != nil {
 			t.Fatalf("expected no validation errors, got %+v", vErrs)
 		}
-		if got.Limit != transfer.MaxFilterLimit {
-			t.Errorf("expected limit %d, got %d", transfer.MaxFilterLimit, got.Limit)
+		if got.Limit != transfer.MaxDataSize {
+			t.Errorf("expected limit %d, got %d", transfer.MaxDataSize, got.Limit)
 		}
 
 		got, vErrs = ListByAccountRequest{AccountID: "1", Limit: "8190"}.parse()
@@ -974,8 +974,8 @@ func TestQueryTransfersRequest_Parse(t *testing.T) {
 		if vErrs != nil {
 			t.Fatalf("expected no validation errors, got %+v", vErrs)
 		}
-		if got.Limit != transfer.MaxFilterLimit {
-			t.Errorf("expected limit %d, got %d", transfer.MaxFilterLimit, got.Limit)
+		if got.Limit != transfer.MaxDataSize {
+			t.Errorf("expected limit %d, got %d", transfer.MaxDataSize, got.Limit)
 		}
 
 		got, vErrs = QueryTransfersRequest{Limit: "8190"}.parse()

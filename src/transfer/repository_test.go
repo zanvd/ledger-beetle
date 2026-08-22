@@ -6,6 +6,7 @@ import (
 	"math/big"
 	"testing"
 
+	"github.com/google/go-cmp/cmp"
 	beetle "github.com/tigerbeetle/tigerbeetle-go"
 )
 
@@ -94,14 +95,14 @@ func TestRepository_create(t *testing.T) {
 
 	tests := []struct {
 		name              string
-		mockFn            func() ([]beetle.CreateTransferResult, error)
+		mockFn            func([]beetle.Transfer) ([]beetle.CreateTransferResult, error)
 		expectedTxCount   int
 		expectedResErrKey string
 		expectErr         bool
 	}{
 		{
 			name: "transfers are created",
-			mockFn: func() ([]beetle.CreateTransferResult, error) {
+			mockFn: func(_ []beetle.Transfer) ([]beetle.CreateTransferResult, error) {
 				return []beetle.CreateTransferResult{
 					{
 						Status: beetle.TransferCreated,
@@ -119,7 +120,7 @@ func TestRepository_create(t *testing.T) {
 		},
 		{
 			name: "a ledger error is handled",
-			mockFn: func() ([]beetle.CreateTransferResult, error) {
+			mockFn: func(_ []beetle.Transfer) ([]beetle.CreateTransferResult, error) {
 				return nil, ledgerErr
 			},
 			expectedTxCount: 0,
@@ -127,7 +128,7 @@ func TestRepository_create(t *testing.T) {
 		},
 		{
 			name: "a result error is handled",
-			mockFn: func() ([]beetle.CreateTransferResult, error) {
+			mockFn: func(_ []beetle.Transfer) ([]beetle.CreateTransferResult, error) {
 				return []beetle.CreateTransferResult{
 					{
 						Status: beetle.TransferCreated,
@@ -178,7 +179,7 @@ func TestRepository_create(t *testing.T) {
 // panicking.
 func TestRepository_create_nilAccountIDs(t *testing.T) {
 	ctx := context.Background()
-	l := &mockLedger{createTransfersMock: func() ([]beetle.CreateTransferResult, error) {
+	l := &mockLedger{createTransfersMock: func(_ []beetle.Transfer) ([]beetle.CreateTransferResult, error) {
 		return []beetle.CreateTransferResult{{Status: beetle.TransferCreated}}, nil
 	}}
 	r := NewRepository(l)
@@ -200,6 +201,174 @@ func TestRepository_create_nilAccountIDs(t *testing.T) {
 	if len(res.created) != 1 {
 		t.Fatalf("expected 1 created transfer, got %d", len(res.created))
 	}
+}
+
+// batchTransfers builds n transfers, with the Linked flag set on every index
+// listed in linkedAt so a test can lay out chains across batch boundaries.
+func batchTransfers(n int, linkedAt ...int) []transfer {
+	linkedFlag := beetle.TransferFlags{Linked: true}.ToUint16()
+
+	ts := make([]transfer, n)
+	for i := range ts {
+		ts[i] = transfer{
+			ID:              big.NewInt(int64(i + 1)),
+			DebitAccountID:  big.NewInt(10),
+			CreditAccountID: big.NewInt(20),
+			Amount:          big.NewInt(1),
+			Ledger:          1,
+			Code:            1,
+		}
+	}
+	for _, i := range linkedAt {
+		ts[i].Flags |= linkedFlag
+	}
+	return ts
+}
+
+func linkedRange(start, end int) []int {
+	linked := make([]int, 0, end-start-1)
+	for i := start; i < end-1; i++ {
+		linked = append(linked, i)
+	}
+	return linked
+}
+
+func assertFailures(t *testing.T, failed []repoCreateFailure, firstIndex, count int, key string) {
+	t.Helper()
+
+	if len(failed) != count {
+		t.Fatalf("expected %d failures, got %d", count, len(failed))
+	}
+	for i, f := range failed {
+		if f.index != firstIndex+i {
+			t.Fatalf("expected failure %d to carry index %d, got %d", i, firstIndex+i, f.index)
+		}
+		if f.key != key {
+			t.Fatalf("expected failure %d to carry key %q, got %q", i, key, f.key)
+		}
+	}
+}
+
+func TestRepository_create_batching(t *testing.T) {
+	ctx := context.Background()
+	ledgerErr := errors.New("ledger error")
+
+	t.Run("a request within the cap goes out as one batch", func(t *testing.T) {
+		l := newBatchLedger()
+
+		res, err := l.repository().create(ctx, batchTransfers(MaxDataSize))
+		if err != nil {
+			t.Fatalf("expected no error, got %v", err)
+		}
+		if diff := cmp.Diff([]int{MaxDataSize}, l.sizes); diff != "" {
+			t.Errorf("unexpected batch sizes (-want +got):\n%s", diff)
+		}
+		if len(res.created) != MaxDataSize {
+			t.Errorf("expected %d created transfers, got %d", MaxDataSize, len(res.created))
+		}
+	})
+
+	t.Run("an empty request is not sent to the ledger at all", func(t *testing.T) {
+		l := newBatchLedger()
+
+		res, err := l.repository().create(ctx, nil)
+		if err != nil {
+			t.Fatalf("expected no error, got %v", err)
+		}
+		if len(l.sizes) != 0 {
+			t.Errorf("expected no ledger call, got %d", len(l.sizes))
+		}
+		if len(res.created) != 0 || len(res.failed) != 0 {
+			t.Errorf("expected an empty result, got %+v", res)
+		}
+	})
+
+	t.Run("a request above the cap is split into batches", func(t *testing.T) {
+		l := newBatchLedger()
+		transfers := batchTransfers(MaxDataSize + 1)
+
+		res, err := l.repository().create(ctx, transfers)
+		if err != nil {
+			t.Fatalf("expected no error, got %v", err)
+		}
+		if diff := cmp.Diff([]int{MaxDataSize, 1}, l.sizes); diff != "" {
+			t.Errorf("unexpected batch sizes (-want +got):\n%s", diff)
+		}
+		if len(res.created) != len(transfers) {
+			t.Errorf("expected %d created transfers, got %d", len(transfers), len(res.created))
+		}
+		if len(res.failed) != 0 {
+			t.Errorf("expected no failures, got %d", len(res.failed))
+		}
+	})
+
+	t.Run("a failure in a later batch keeps the caller's index", func(t *testing.T) {
+		l := newBatchLedger()
+		l.statuses = map[int]beetle.CreateTransferStatus{
+			MaxDataSize + 1: beetle.TransferExists,
+		}
+
+		res, err := l.repository().create(ctx, batchTransfers(MaxDataSize+2))
+		if err != nil {
+			t.Fatalf("expected no error, got %v", err)
+		}
+		if len(res.created) != MaxDataSize+1 {
+			t.Errorf("expected %d created transfers, got %d", MaxDataSize+1, len(res.created))
+		}
+		assertFailures(t, res.failed, MaxDataSize+1, 1, "transfer_exists")
+	})
+
+	t.Run("a failed batch does not discard the batches before it", func(t *testing.T) {
+		l := newBatchLedger()
+		l.failAt, l.err = 1, ledgerErr
+
+		res, err := l.repository().create(ctx, batchTransfers(3*MaxDataSize))
+		if err != nil {
+			t.Fatalf("expected no error, got %v", err)
+		}
+		if diff := cmp.Diff([]int{MaxDataSize, MaxDataSize}, l.sizes); diff != "" {
+			t.Errorf("unexpected batch sizes (-want +got):\n%s", diff)
+		}
+		if len(res.created) != MaxDataSize {
+			t.Errorf("expected %d created transfers, got %d", MaxDataSize, len(res.created))
+		}
+		assertFailures(t, res.failed, MaxDataSize, 2*MaxDataSize, "transfer_batch_unconfirmed")
+	})
+
+	t.Run("a chain longer than the cap fails as a whole", func(t *testing.T) {
+		l := newBatchLedger()
+		n := MaxDataSize + 1
+
+		res, err := l.repository().create(ctx, batchTransfers(n, linkedRange(0, n)...))
+		if err != nil {
+			t.Fatalf("expected no error, got %v", err)
+		}
+		if len(l.sizes) != 0 {
+			t.Errorf("expected no ledger call, got %d", len(l.sizes))
+		}
+		if len(res.created) != 0 {
+			t.Errorf("expected no created transfers, got %d", len(res.created))
+		}
+		assertFailures(t, res.failed, 0, n, "transfer_chain_too_long")
+	})
+
+	t.Run("a chain longer than the cap leaves its neighbors alone", func(t *testing.T) {
+		l := newBatchLedger()
+		chainEnd := MaxDataSize + 2
+		transfers := batchTransfers(chainEnd+1, linkedRange(1, chainEnd)...)
+
+		res, err := l.repository().create(ctx, transfers)
+		if err != nil {
+			t.Fatalf("expected no error, got %v", err)
+		}
+		if diff := cmp.Diff([]int{1, 1}, l.sizes); diff != "" {
+			t.Errorf("unexpected batch sizes (-want +got):\n%s", diff)
+		}
+		if len(res.created) != 2 {
+			t.Errorf("expected 2 created transfers, got %d", len(res.created))
+		}
+		assertFailures(t, res.failed, 1, chainEnd-1, "transfer_chain_too_long")
+	})
 }
 
 func TestRepository_list(t *testing.T) {
@@ -316,16 +485,16 @@ func TestAccountFilter_toLedger(t *testing.T) {
 	})
 
 	t.Run("a limit above TigerBeetle's batch cap is clamped", func(t *testing.T) {
-		got := accountFilter{AccountID: big.NewInt(1), Limit: MaxFilterLimit + 1}.toLedger()
-		if got.Limit != MaxFilterLimit {
-			t.Errorf("expected limit clamped to %d, got %d", MaxFilterLimit, got.Limit)
+		got := accountFilter{AccountID: big.NewInt(1), Limit: MaxDataSize + 1}.toLedger()
+		if got.Limit != MaxDataSize {
+			t.Errorf("expected limit clamped to %d, got %d", MaxDataSize, got.Limit)
 		}
 	})
 
 	t.Run("a limit at the batch cap is left alone", func(t *testing.T) {
-		got := accountFilter{AccountID: big.NewInt(1), Limit: MaxFilterLimit}.toLedger()
-		if got.Limit != MaxFilterLimit {
-			t.Errorf("expected limit %d, got %d", MaxFilterLimit, got.Limit)
+		got := accountFilter{AccountID: big.NewInt(1), Limit: MaxDataSize}.toLedger()
+		if got.Limit != MaxDataSize {
+			t.Errorf("expected limit %d, got %d", MaxDataSize, got.Limit)
 		}
 	})
 
@@ -484,16 +653,16 @@ func TestQueryFilter_toLedger(t *testing.T) {
 	})
 
 	t.Run("a limit above TigerBeetle's batch cap is clamped", func(t *testing.T) {
-		got := queryFilter{Limit: MaxFilterLimit + 1}.toLedger()
-		if got.Limit != MaxFilterLimit {
-			t.Errorf("expected limit clamped to %d, got %d", MaxFilterLimit, got.Limit)
+		got := queryFilter{Limit: MaxDataSize + 1}.toLedger()
+		if got.Limit != MaxDataSize {
+			t.Errorf("expected limit clamped to %d, got %d", MaxDataSize, got.Limit)
 		}
 	})
 
 	t.Run("a limit at the batch cap is left alone", func(t *testing.T) {
-		got := queryFilter{Limit: MaxFilterLimit}.toLedger()
-		if got.Limit != MaxFilterLimit {
-			t.Errorf("expected limit %d, got %d", MaxFilterLimit, got.Limit)
+		got := queryFilter{Limit: MaxDataSize}.toLedger()
+		if got.Limit != MaxDataSize {
+			t.Errorf("expected limit %d, got %d", MaxDataSize, got.Limit)
 		}
 	})
 
@@ -615,7 +784,7 @@ func TestRepository_query(t *testing.T) {
 }
 
 type mockLedger struct {
-	createTransfersMock     func() ([]beetle.CreateTransferResult, error)
+	createTransfersMock     func([]beetle.Transfer) ([]beetle.CreateTransferResult, error)
 	listTransfersMock       func() ([]beetle.Transfer, error)
 	getAccountTransfersMock func(beetle.AccountFilter) ([]beetle.Transfer, error)
 	queryTransfersMock      func(beetle.QueryFilter) ([]beetle.Transfer, error)
@@ -629,8 +798,50 @@ func (l mockLedger) QueryTransfers(f beetle.QueryFilter) ([]beetle.Transfer, err
 	return l.queryTransfersMock(f)
 }
 
-func (l mockLedger) CreateTransfers(_ []beetle.Transfer) ([]beetle.CreateTransferResult, error) {
-	return l.createTransfersMock()
+func (l mockLedger) CreateTransfers(ts []beetle.Transfer) ([]beetle.CreateTransferResult, error) {
+	return l.createTransfersMock(ts)
+}
+
+// batchLedger creates every transfer handed to it, one CreateTransfers call at
+// a time, so a test can drive a request split across several batches. It
+// records the size of each batch it is given, reports the statuses listed for
+// individual indices in the whole request rather than in the batch, and fails
+// the call at index failAt (-1 to never fail).
+type batchLedger struct {
+	sizes    []int
+	statuses map[int]beetle.CreateTransferStatus
+	err      error
+	failAt   int
+}
+
+func newBatchLedger() *batchLedger {
+	return &batchLedger{failAt: -1}
+}
+
+func (l *batchLedger) create(ts []beetle.Transfer) ([]beetle.CreateTransferResult, error) {
+	start := 0
+	for _, s := range l.sizes {
+		start += s
+	}
+	l.sizes = append(l.sizes, len(ts))
+
+	if len(l.sizes)-1 == l.failAt {
+		return nil, l.err
+	}
+
+	res := make([]beetle.CreateTransferResult, len(ts))
+	for i := range ts {
+		status := beetle.TransferCreated
+		if s, ok := l.statuses[start+i]; ok {
+			status = s
+		}
+		res[i] = beetle.CreateTransferResult{Status: status, Timestamp: uint64(start + i + 1)}
+	}
+	return res, nil
+}
+
+func (l *batchLedger) repository() *Repository {
+	return NewRepository(&mockLedger{createTransfersMock: l.create})
 }
 
 func (l mockLedger) LookupTransfers(_ []beetle.Uint128) ([]beetle.Transfer, error) {

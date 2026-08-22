@@ -8,8 +8,16 @@ import (
 
 	beetle "github.com/tigerbeetle/tigerbeetle-go"
 
+	"ledger-beetle/chunk"
 	"ledger-beetle/logging"
 )
+
+// MaxDataSize is how many events TigerBeetle handles in one physical batch,
+// both asked for and sent. Exceeding it is a hard error (ErrTooMuchData)
+// rather than a truncated response, so a query has to be capped and a
+// creation split before it goes out. Exported so the layer accepting a
+// client-supplied limit caps it against the same number this package enforces.
+const MaxDataSize = 8189
 
 var ledgerError = errors.New("ledger error")
 
@@ -91,12 +99,6 @@ func (t *transfer) toLedger() beetle.Transfer {
 	}
 }
 
-// MaxFilterLimit is TigerBeetle's per-batch result cap. Asking for more is a
-// hard error (ErrTooMuchData) rather than a truncated response, so a request
-// has to be capped before it goes out. Exported so the layer accepting a
-// client-supplied limit caps it against the same number this package enforces.
-const MaxFilterLimit = 8189
-
 // accountFilter selects the transfers touching a single account. Every field
 // except AccountID and Limit is an optional equality/range filter that
 // TigerBeetle skips when it is zero.
@@ -116,8 +118,8 @@ type accountFilter struct {
 
 func (f accountFilter) toLedger() beetle.AccountFilter {
 	limit := f.Limit
-	if limit > MaxFilterLimit {
-		limit = MaxFilterLimit
+	if limit > MaxDataSize {
+		limit = MaxDataSize
 	}
 
 	accountID := f.AccountID
@@ -164,8 +166,8 @@ type queryFilter struct {
 
 func (f queryFilter) toLedger() beetle.QueryFilter {
 	limit := f.Limit
-	if limit > MaxFilterLimit {
-		limit = MaxFilterLimit
+	if limit > MaxDataSize {
+		limit = MaxDataSize
 	}
 
 	userData128 := f.UserData128
@@ -200,10 +202,33 @@ type repoCreateFailure struct {
 	msg   string
 }
 
-var createTransferErrors = map[beetle.CreateTransferStatus]struct {
+// createError is the per-item reason a transfer was not created, as reported
+// back to the caller. Most come from a TigerBeetle status, the rest from a
+// batch this package could not submit or could not confirm.
+type createError struct {
 	key string
 	msg string
-}{
+}
+
+var (
+	// errChainTooLong covers a linked chain that outgrows a single
+	// TigerBeetle batch. Splitting it would drop the all-or-nothing
+	// guarantee the chain was asking for, so it is failed instead.
+	errChainTooLong = createError{
+		key: "transfer_chain_too_long",
+		msg: "the transfer is part of a linked chain too long to be created in a single batch",
+	}
+	// errBatchUnconfirmed covers a batch whose outcome is unknown: the
+	// ledger call failed without returning per-transfer results, so whether
+	// the batch landed cannot be told from here. Creation is idempotent by
+	// ID, so resubmitting is safe.
+	errBatchUnconfirmed = createError{
+		key: "transfer_batch_unconfirmed",
+		msg: "the batch containing this transfer could not be confirmed with the ledger; the transfer may or may not have been created and can be safely resubmitted",
+	}
+)
+
+var createTransferErrors = map[beetle.CreateTransferStatus]createError{
 	beetle.TransferLinkedEventFailed:                               {"transfer_linked_event_failed", "a linked event in the same batch failed"},
 	beetle.TransferLinkedEventChainOpen:                            {"transfer_linked_event_chain_open", "the transfer is part of an incomplete linked event chain"},
 	beetle.TransferImportedEventExpected:                           {"transfer_imported_event_expected", "an imported event was expected but not provided"},
@@ -289,6 +314,23 @@ type repoCreateResult struct {
 	failed  []repoCreateFailure
 }
 
+// failRange marks every index the range covers as failed for the same reason,
+// for a batch that failed or was never submitted as a whole.
+func (r *repoCreateResult) failRange(rng chunk.Range, e createError) {
+	for i := rng.Start; i < rng.End; i++ {
+		r.failed = append(r.failed, repoCreateFailure{index: i, key: e.key, msg: e.msg})
+	}
+}
+
+// create submits the transfers to the ledger and reports the outcome of every
+// one of them, by its index in transfers.
+//
+// A request larger than a single TigerBeetle batch goes out as several, split
+// so that no linked chain is broken up. That split is invisible to the caller
+// except in how failures are reported: a request that fits one batch keeps
+// reporting a failed ledger call as a bare error, while a split one folds the
+// failure into the result instead, since transfers created by the batches
+// before it are real and must not be thrown away with it.
 func (r Repository) create(ctx context.Context, transfers []transfer) (repoCreateResult, error) {
 	logger := logging.LoggerFromContext(ctx)
 
@@ -298,29 +340,76 @@ func (r Repository) create(ctx context.Context, transfers []transfer) (repoCreat
 		ledgerTransfers[i] = transfers[i].toLedger()
 	}
 
-	ledgerRes, err := r.ledger.CreateTransfers(ledgerTransfers)
-	if err != nil {
-		return repoCreateResult{}, fmt.Errorf("error creating transfers: %v", err)
-	}
+	chunks, oversized := chunk.Plan(len(transfers), MaxDataSize, func(i int) bool {
+		return ledgerTransfers[i].TransferFlags().Linked
+	})
+	singleBatch := len(chunks) <= 1 && len(oversized) == 0
+
 	res := repoCreateResult{
-		created: make([]transfer, 0),
+		created: make([]transfer, 0, len(transfers)),
 		failed:  make([]repoCreateFailure, 0),
 	}
-	for i := range ledgerRes {
-		if ledgerRes[i].Status == beetle.TransferCreated {
-			t := transfers[i]
-			t.Timestamp = ledgerRes[i].Timestamp
-			res.created = append(res.created, t)
-		} else {
-			e := mapCreateTransferError(i, ledgerRes[i].Status)
-			res.failed = append(res.failed, e)
+
+	unconfirmed := false
+	ci, oi := 0, 0
+	for ci < len(chunks) || oi < len(oversized) {
+		if oi < len(oversized) && (ci == len(chunks) || oversized[oi].Start < chunks[ci].Start) {
+			res.failRange(oversized[oi], errChainTooLong)
 			logger.WarnContext(
 				ctx,
-				"error creating transfer",
-				"id", transfers[i].ID,
-				"resultError", e,
-				"originalStatus", ledgerRes[i].Status.String(),
+				"linked transfer chain too long to be created",
+				"startIndex", oversized[oi].Start,
+				"count", oversized[oi].Len(),
 			)
+			oi++
+			continue
+		}
+
+		c := chunks[ci]
+		ci++
+
+		// A ledger that just dropped a batch is unlikely to recover within
+		// the same request, so the rest is unsubmitted reported rather than attempted.
+		if unconfirmed {
+			res.failRange(c, errBatchUnconfirmed)
+			continue
+		}
+
+		ledgerRes, err := r.ledger.CreateTransfers(ledgerTransfers[c.Start:c.End])
+		if err != nil {
+			if singleBatch {
+				return repoCreateResult{}, fmt.Errorf("error creating transfers: %v", err)
+			}
+
+			unconfirmed = true
+			res.failRange(c, errBatchUnconfirmed)
+			logger.WarnContext(
+				ctx,
+				"error creating transfer batch",
+				"error", err,
+				"batchStart", c.Start,
+				"batchEnd", c.End,
+			)
+			continue
+		}
+
+		for i := range ledgerRes {
+			ix := c.Start + i
+			if ledgerRes[i].Status == beetle.TransferCreated {
+				t := transfers[ix]
+				t.Timestamp = ledgerRes[i].Timestamp
+				res.created = append(res.created, t)
+			} else {
+				e := mapCreateTransferError(ix, ledgerRes[i].Status)
+				res.failed = append(res.failed, e)
+				logger.WarnContext(
+					ctx,
+					"error creating transfer",
+					"id", transfers[ix].ID,
+					"resultError", e,
+					"originalStatus", ledgerRes[i].Status.String(),
+				)
+			}
 		}
 	}
 

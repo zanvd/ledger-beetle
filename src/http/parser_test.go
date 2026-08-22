@@ -404,7 +404,7 @@ func TestByAccountRequest_Parse(t *testing.T) {
 		defaultLimit uint64
 	}{
 		{"account", account.MaxFilterLimit, defaultAccountListLimit},
-		{"transfer", transfer.MaxFilterLimit, defaultTransferListLimit},
+		{"transfer", transfer.MaxDataSize, defaultTransferListLimit},
 	}
 
 	tests := []struct {
@@ -810,7 +810,7 @@ func TestQueryRequest_Parse(t *testing.T) {
 		defaultLimit uint64
 	}{
 		{"account", account.MaxFilterLimit, defaultAccountListLimit},
-		{"transfer", transfer.MaxFilterLimit, defaultTransferListLimit},
+		{"transfer", transfer.MaxDataSize, defaultTransferListLimit},
 	}
 
 	tests := []struct {
