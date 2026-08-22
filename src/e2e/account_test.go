@@ -326,13 +326,16 @@ func TestAccountQuery(t *testing.T) {
 	c := newClient(baseURL)
 
 	// A ledger of its own keeps these assertions independent of accounts
-	// other tests in this package create.
+	// other tests in this package create. The e2e data directory survives
+	// between runs, though, so a per-run tag keeps this ledger's own
+	// accounts apart from what earlier runs left behind on it.
 	const queryLedger = 7000
 	const queryCode = 77
+	tag := randomID()
 
 	res := c.createAccounts(ctx, t, []lbhttp.CreateAccountReq{
-		{Ledger: queryLedger, Code: queryCode, UserData64: ptr(uint64(11))},
-		{Ledger: queryLedger, Code: queryCode, UserData64: ptr(uint64(22))},
+		{Ledger: queryLedger, Code: queryCode, UserData64: ptr(uint64(11)), UserData128: &tag},
+		{Ledger: queryLedger, Code: queryCode, UserData64: ptr(uint64(22)), UserData128: &tag},
 	})
 	if len(res.Created) != 2 {
 		t.Fatalf("got %d created accounts, want 2 (failed: %+v)", len(res.Created), res.Failed)
@@ -341,8 +344,9 @@ func TestAccountQuery(t *testing.T) {
 
 	t.Run("accounts are returned in commit order with their timestamps", func(t *testing.T) {
 		got := c.queryAccounts(ctx, t, url.Values{
-			"ledger": {strconv.Itoa(queryLedger)},
-			"code":   {strconv.Itoa(queryCode)},
+			"ledger":        {strconv.Itoa(queryLedger)},
+			"code":          {strconv.Itoa(queryCode)},
+			"user_data_128": {tag},
 		})
 		if len(got) != 2 {
 			t.Fatalf("got %d accounts, want 2", len(got))
@@ -360,8 +364,9 @@ func TestAccountQuery(t *testing.T) {
 
 	t.Run("reversed flips the order", func(t *testing.T) {
 		got := c.queryAccounts(ctx, t, url.Values{
-			"ledger":   {strconv.Itoa(queryLedger)},
-			"reversed": {"true"},
+			"ledger":        {strconv.Itoa(queryLedger)},
+			"user_data_128": {tag},
+			"reversed":      {"true"},
 		})
 		if len(got) != 2 {
 			t.Fatalf("got %d accounts, want 2", len(got))
@@ -373,8 +378,9 @@ func TestAccountQuery(t *testing.T) {
 
 	t.Run("a user_data_64 filter narrows the result", func(t *testing.T) {
 		got := c.queryAccounts(ctx, t, url.Values{
-			"ledger":       {strconv.Itoa(queryLedger)},
-			"user_data_64": {"11"},
+			"ledger":        {strconv.Itoa(queryLedger)},
+			"user_data_128": {tag},
+			"user_data_64":  {"11"},
 		})
 		if len(got) != 1 {
 			t.Fatalf("got %d accounts, want 1", len(got))
@@ -386,8 +392,9 @@ func TestAccountQuery(t *testing.T) {
 
 	t.Run("limit bounds the result and timestamp_min pages past it", func(t *testing.T) {
 		page := c.queryAccounts(ctx, t, url.Values{
-			"ledger": {strconv.Itoa(queryLedger)},
-			"limit":  {"1"},
+			"ledger":        {strconv.Itoa(queryLedger)},
+			"user_data_128": {tag},
+			"limit":         {"1"},
 		})
 		if len(page) != 1 {
 			t.Fatalf("got %d accounts, want 1", len(page))
@@ -395,6 +402,7 @@ func TestAccountQuery(t *testing.T) {
 
 		next := c.queryAccounts(ctx, t, url.Values{
 			"ledger":        {strconv.Itoa(queryLedger)},
+			"user_data_128": {tag},
 			"timestamp_min": {strconv.FormatUint(page[0].Timestamp+1, 10)},
 		})
 		if len(next) != 1 {
