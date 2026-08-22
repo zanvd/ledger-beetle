@@ -403,7 +403,7 @@ func TestByAccountRequest_Parse(t *testing.T) {
 		maxLimit     uint64
 		defaultLimit uint64
 	}{
-		{"account", account.MaxFilterLimit, defaultAccountListLimit},
+		{"account", account.MaxDataSize, defaultAccountListLimit},
 		{"transfer", transfer.MaxDataSize, defaultTransferListLimit},
 	}
 
@@ -794,7 +794,7 @@ func TestByAccountRequest_ParseLimitBounds(t *testing.T) {
 }
 
 func TestByAccountRequest_ParseZeroIDMessage(t *testing.T) {
-	_, vErrs := byAccountRequest{AccountID: "0"}.parse(account.MaxFilterLimit, defaultAccountListLimit)
+	_, vErrs := byAccountRequest{AccountID: "0"}.parse(account.MaxDataSize, defaultAccountListLimit)
 	if len(vErrs) != 1 {
 		t.Fatalf("expected 1 validation error, got %d: %v", len(vErrs), vErrs)
 	}
@@ -809,7 +809,7 @@ func TestQueryRequest_Parse(t *testing.T) {
 		maxLimit     uint64
 		defaultLimit uint64
 	}{
-		{"account", account.MaxFilterLimit, defaultAccountListLimit},
+		{"account", account.MaxDataSize, defaultAccountListLimit},
 		{"transfer", transfer.MaxDataSize, defaultTransferListLimit},
 	}
 

@@ -246,7 +246,7 @@ func newListBalancesRequest(r *http.Request) ListBalancesRequest {
 }
 
 func (r ListBalancesRequest) parse() (*account.BalanceFilter, []validationErr) {
-	f, vErrs := byAccountRequest(r).parse(account.MaxFilterLimit, defaultAccountListLimit)
+	f, vErrs := byAccountRequest(r).parse(account.MaxDataSize, defaultAccountListLimit)
 	if vErrs != nil {
 		return nil, vErrs
 	}
@@ -299,7 +299,7 @@ func newQueryAccountsRequest(r *http.Request) QueryAccountsRequest {
 }
 
 func (r QueryAccountsRequest) parse() (*account.QueryFilter, []validationErr) {
-	f, vErrs := queryRequest(r).parse(account.MaxFilterLimit, defaultAccountListLimit)
+	f, vErrs := queryRequest(r).parse(account.MaxDataSize, defaultAccountListLimit)
 	if vErrs != nil {
 		return nil, vErrs
 	}

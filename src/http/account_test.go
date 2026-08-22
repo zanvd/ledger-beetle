@@ -569,8 +569,8 @@ func TestListBalancesRequest_Parse(t *testing.T) {
 		if vErrs != nil {
 			t.Fatalf("expected no validation errors, got %+v", vErrs)
 		}
-		if got.Limit != account.MaxFilterLimit {
-			t.Errorf("expected limit %d, got %d", account.MaxFilterLimit, got.Limit)
+		if got.Limit != account.MaxDataSize {
+			t.Errorf("expected limit %d, got %d", account.MaxDataSize, got.Limit)
 		}
 
 		got, vErrs = ListBalancesRequest{AccountID: "1", Limit: "8190"}.parse()
@@ -800,8 +800,8 @@ func TestQueryAccountsRequest_Parse(t *testing.T) {
 		if vErrs != nil {
 			t.Fatalf("expected no validation errors, got %+v", vErrs)
 		}
-		if got.Limit != account.MaxFilterLimit {
-			t.Errorf("expected limit %d, got %d", account.MaxFilterLimit, got.Limit)
+		if got.Limit != account.MaxDataSize {
+			t.Errorf("expected limit %d, got %d", account.MaxDataSize, got.Limit)
 		}
 
 		got, vErrs = QueryAccountsRequest{Limit: "8190"}.parse()

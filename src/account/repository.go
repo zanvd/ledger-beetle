@@ -8,8 +8,16 @@ import (
 
 	beetle "github.com/tigerbeetle/tigerbeetle-go"
 
+	"ledger-beetle/chunk"
 	"ledger-beetle/logging"
 )
+
+// MaxDataSize is how many events TigerBeetle handles in one request,
+// both asked for and sent. Exceeding it is a hard error (ErrTooMuchData)
+// rather than a truncated response, so a query has to be capped and a
+// creation split before it goes out. Exported so the layer accepting a
+// client-supplied limit caps it against the same number this package enforces.
+const MaxDataSize = 8189
 
 var ledgerError = errors.New("ledger error")
 
@@ -98,10 +106,33 @@ type repoCreateFailure struct {
 	msg   string
 }
 
-var createAccountErrors = map[beetle.CreateAccountStatus]struct {
+// createError is the per-item reason a account was not created, as reported
+// back to the caller. Most come from a TigerBeetle status, the rest from a
+// batch this package could not submit or could not confirm.
+type createError struct {
 	key string
 	msg string
-}{
+}
+
+var (
+	// errChainTooLong covers a linked chain that outgrows a single
+	// TigerBeetle batch. Splitting it would drop the all-or-nothing
+	// guarantee the chain was asking for, so it is failed instead.
+	errChainTooLong = createError{
+		key: "account_chain_too_long",
+		msg: "the account is part of a linked chain too long to be created in a single batch",
+	}
+	// errBatchUnconfirmed covers a batch whose outcome is unknown: the
+	// ledger call failed without returning per-transfer results, so whether
+	// the batch landed cannot be told from here. Creation is idempotent by
+	// ID, so resubmitting is safe.
+	errBatchUnconfirmed = createError{
+		key: "account_batch_unconfirmed",
+		msg: "the ledger did not confirm the batch this account was submitted in, so whether it was created is unknown; creating it again is safe",
+	}
+)
+
+var createAccountErrors = map[beetle.CreateAccountStatus]createError{
 	beetle.AccountLinkedEventFailed:                    {"account_linked_event_failed", "a linked event in the same batch failed"},
 	beetle.AccountLinkedEventChainOpen:                 {"account_linked_event_chain_open", "the account is part of an incomplete linked event chain"},
 	beetle.AccountImportedEventExpected:                {"account_imported_event_expected", "an imported event was expected but not provided"},
@@ -146,6 +177,23 @@ type repoCreateResult struct {
 	failed  []repoCreateFailure
 }
 
+// failRange marks every index the range covers as failed for the same reason,
+// for a batch that failed or was never submitted as a whole.
+func (r *repoCreateResult) failRange(rng chunk.Range, e createError) {
+	for i := rng.Start; i < rng.End; i++ {
+		r.failed = append(r.failed, repoCreateFailure{index: i, key: e.key, msg: e.msg})
+	}
+}
+
+// create submits the transfers to the ledger and reports the outcome of every
+// one of them, by its index in transfers.
+//
+// A request larger than a single TigerBeetle batch goes out as several, split
+// so that no linked chain is broken up. That split is invisible to the caller
+// except in how failures are reported: a request that fits one batch keeps
+// reporting a failed ledger call as a bare error, while a split one folds the
+// failure into the result instead, since transfers created by the batches
+// before it are real and must not be thrown away with it.
 func (r Repository) create(ctx context.Context, accounts []account) (repoCreateResult, error) {
 	logger := logging.LoggerFromContext(ctx)
 
@@ -155,29 +203,76 @@ func (r Repository) create(ctx context.Context, accounts []account) (repoCreateR
 		ledgerAccounts = append(ledgerAccounts, accounts[i].toLedger())
 	}
 
-	ledgerRes, err := r.ledger.CreateAccounts(ledgerAccounts)
-	if err != nil {
-		return repoCreateResult{}, fmt.Errorf("error creating accounts: %v", err)
-	}
+	chunks, oversized := chunk.Plan(len(accounts), MaxDataSize, func(i int) bool {
+		return ledgerAccounts[i].AccountFlags().Linked
+	})
+	singleBatch := len(chunks) <= 1 && len(oversized) == 0
+
 	res := repoCreateResult{
-		created: make([]account, 0),
+		created: make([]account, 0, len(accounts)),
 		failed:  make([]repoCreateFailure, 0),
 	}
-	for i := range ledgerRes {
-		if ledgerRes[i].Status == beetle.AccountCreated {
-			a := accounts[i]
-			a.Timestamp = ledgerRes[i].Timestamp
-			res.created = append(res.created, a)
-		} else {
-			e := mapCreateAccountError(i, ledgerRes[i].Status)
-			res.failed = append(res.failed, e)
+
+	unconfirmed := false
+	ci, oi := 0, 0
+	for ci < len(chunks) || oi < len(oversized) {
+		if oi < len(oversized) && (ci == len(chunks) || oversized[oi].Start < chunks[ci].Start) {
+			res.failRange(oversized[oi], errChainTooLong)
 			logger.WarnContext(
 				ctx,
-				"error creating account",
-				"id", accounts[i].ID,
-				"resultError", e,
-				"originalStatus", ledgerRes[i].Status.String(),
+				"linked account chain too long to be created",
+				"startIndex", oversized[oi].Start,
+				"count", oversized[oi].Len(),
 			)
+			oi++
+			continue
+		}
+
+		c := chunks[ci]
+		ci++
+
+		// A ledger that just dropped a batch is unlikely to recover within
+		// the same request, so the rest is unsubmitted reported rather than attempted.
+		if unconfirmed {
+			res.failRange(c, errBatchUnconfirmed)
+			continue
+		}
+
+		ledgerRes, err := r.ledger.CreateAccounts(ledgerAccounts[c.Start:c.End])
+		if err != nil {
+			if singleBatch {
+				return repoCreateResult{}, fmt.Errorf("error creating accounts: %v", err)
+			}
+
+			unconfirmed = true
+			res.failRange(c, errBatchUnconfirmed)
+			logger.ErrorContext(
+				ctx,
+				"error creating account batch",
+				"error", err,
+				"batchStart", c.Start,
+				"batchEnd", c.End,
+			)
+			continue
+		}
+
+		for i := range ledgerRes {
+			ix := c.Start + i
+			if ledgerRes[i].Status == beetle.AccountCreated {
+				a := accounts[ix]
+				a.Timestamp = ledgerRes[i].Timestamp
+				res.created = append(res.created, a)
+			} else {
+				e := mapCreateAccountError(ix, ledgerRes[i].Status)
+				res.failed = append(res.failed, e)
+				logger.WarnContext(
+					ctx,
+					"error creating account",
+					"id", accounts[ix].ID,
+					"resultError", e,
+					"originalStatus", ledgerRes[i].Status.String(),
+				)
+			}
 		}
 	}
 
@@ -228,13 +323,6 @@ func newBalanceFromLedger(b beetle.AccountBalance) balance {
 	}
 }
 
-// MaxFilterLimit is TigerBeetle's per-batch result cap for
-// get_account_balances. Asking for more is a hard error (ErrTooMuchData)
-// rather than a truncated response, so a request has to be capped before it
-// goes out. Exported so the layer accepting a client-supplied limit checks
-// it against the same number this package enforces.
-const MaxFilterLimit = 8189
-
 // balanceFilter selects which of an account's balance snapshots to return.
 // AccountID and Limit are required; every other filter field is optional and
 // a zero value disables it, mirroring TigerBeetle's own semantics.
@@ -258,8 +346,8 @@ type balanceFilter struct {
 
 func (f balanceFilter) toLedger() beetle.AccountFilter {
 	limit := f.Limit
-	if limit > MaxFilterLimit {
-		limit = MaxFilterLimit
+	if limit > MaxDataSize {
+		limit = MaxDataSize
 	}
 
 	accountID := f.AccountID
@@ -324,8 +412,8 @@ type queryFilter struct {
 
 func (f queryFilter) toLedger() beetle.QueryFilter {
 	limit := f.Limit
-	if limit > MaxFilterLimit {
-		limit = MaxFilterLimit
+	if limit > MaxDataSize {
+		limit = MaxDataSize
 	}
 
 	userData128 := f.UserData128
