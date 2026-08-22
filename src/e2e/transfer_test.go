@@ -6,6 +6,7 @@ import (
 	"context"
 	"net/http"
 	"net/url"
+	"strconv"
 	"testing"
 
 	lbhttp "ledger-beetle/http"
@@ -648,4 +649,129 @@ func TestTransferBatchCreateAndList(t *testing.T) {
 	if len(listed) != 2 {
 		t.Fatalf("got %d listed transfers, want 2", len(listed))
 	}
+}
+
+func TestTransferChunkedCreate(t *testing.T) {
+	ctx := context.Background()
+	c := newClient(baseURL)
+
+	accRes := c.createAccounts(ctx, t, []lbhttp.CreateAccountReq{
+		{Ledger: testLedger, Code: 1},
+		{Ledger: testLedger, Code: 1},
+	})
+	if len(accRes.Created) != 2 {
+		t.Fatalf("got %d created accounts, want 2 (failed: %+v)", len(accRes.Created), accRes.Failed)
+	}
+	debitID, creditID := accRes.Created[0].ID, accRes.Created[1].ID
+
+	// More transfers than TigerBeetle takes in one batch, so the server has
+	// to split the request. The linked chain straddles where that split
+	// would otherwise fall: TigerBeetle only honors a chain within a single
+	// batch and rejects one left open at a batch's end, so the whole chain
+	// has to move into the second batch for every transfer here to succeed.
+	const n = maxBatchSize + 11
+	const chainStart, chainEnd = maxBatchSize - 4, maxBatchSize + 1
+
+	amount := "1"
+	reqs := make([]lbhttp.CreateTransferRequest, n)
+	for i := range reqs {
+		reqs[i] = lbhttp.CreateTransferRequest{
+			DebitAccountID:  &debitID,
+			CreditAccountID: &creditID,
+			Amount:          &amount,
+			UserData64:      ptr(uint64(i)),
+			Ledger:          ptr(uint32(testLedger)),
+			Code:            ptr(uint16(1)),
+		}
+		if i >= chainStart && i < chainEnd-1 {
+			reqs[i].Flags = lbhttp.TransferFlags{Linked: true}
+		}
+	}
+
+	txRes := c.createTransfers(ctx, t, reqs)
+	if len(txRes.Failed) != 0 {
+		t.Fatalf("got %d failed transfers, want 0 (first: %+v)", len(txRes.Failed), txRes.Failed[0])
+	}
+	if len(txRes.Created) != n {
+		t.Fatalf("got %d created transfers, want %d", len(txRes.Created), n)
+	}
+
+	sample := []int{0, chainStart - 1, chainStart, chainEnd - 1, n - 1}
+
+	t.Run("created transfers keep the request's order across the split", func(t *testing.T) {
+		for _, i := range sample {
+			got := txRes.Created[i]
+			if got.UserData64 != uint64(i) {
+				t.Errorf("got user_data_64 %d at index %d, want %d", got.UserData64, i, uint64(i))
+			}
+			want := i >= chainStart && i < chainEnd-1
+			if got.Flags.Linked != want {
+				t.Errorf("got linked %t at index %d, want %t", got.Flags.Linked, i, want)
+			}
+		}
+	})
+
+	t.Run("every created transfer has a distinct id", func(t *testing.T) {
+		ids := make(map[string]bool, n)
+		for _, tr := range txRes.Created {
+			if tr.ID == "0" {
+				t.Fatalf("got a zero id at user_data_64 %d", tr.UserData64)
+			}
+			if ids[tr.ID] {
+				t.Fatalf("got duplicate id %q", tr.ID)
+			}
+			ids[tr.ID] = true
+		}
+	})
+
+	t.Run("transfers from either side of the split can be listed", func(t *testing.T) {
+		ids := make([]string, 0, len(sample))
+		for _, i := range sample {
+			ids = append(ids, txRes.Created[i].ID)
+		}
+
+		listed := c.listTransfers(ctx, t, ids...)
+		if len(listed) != len(sample) {
+			t.Fatalf("got %d listed transfers, want %d", len(listed), len(sample))
+		}
+
+		byID := make(map[string]lbhttp.Transfer, len(listed))
+		for _, tr := range listed {
+			byID[tr.ID] = tr
+		}
+		for _, i := range sample {
+			got, ok := byID[txRes.Created[i].ID]
+			if !ok {
+				t.Errorf("listed transfers missing index %d (id %q)", i, txRes.Created[i].ID)
+				continue
+			}
+			if got.UserData64 != uint64(i) {
+				t.Errorf("got listed user_data_64 %d at index %d, want %d", got.UserData64, i, uint64(i))
+			}
+			if got.Amount != amount {
+				t.Errorf("got listed amount %q at index %d, want %q", got.Amount, i, amount)
+			}
+		}
+	})
+
+	t.Run("both accounts' balances account for every transfer", func(t *testing.T) {
+		accs := c.listAccounts(ctx, t, debitID, creditID)
+		if len(accs) != 2 {
+			t.Fatalf("got %d listed accounts, want 2", len(accs))
+		}
+
+		balances := make(map[string]lbhttp.Account, len(accs))
+		for _, a := range accs {
+			balances[a.ID] = a
+		}
+		// The accounts are this test's own, so every transfer of amount 1
+		// that actually reached TigerBeetle, in either batch, is counted here.
+		want := strconv.Itoa(n)
+		if got := balances[debitID].DebitsPosted; got != want {
+			t.Errorf("got debit account debits_posted %q, want %q", got, want)
+		}
+		if got := balances[creditID].CreditsPosted; got != want {
+			t.Errorf("got credit account credits_posted %q, want %q", got, want)
+		}
+	})
 }

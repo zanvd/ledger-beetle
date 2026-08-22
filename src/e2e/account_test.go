@@ -14,6 +14,11 @@ import (
 
 const testLedger = 1
 
+// maxBatchSize is how many events TigerBeetle handles in one batch. A create
+// request larger than this is split into several by the server, transparently
+// to the caller.
+const maxBatchSize = 8189
+
 func TestAccountCreateAndList(t *testing.T) {
 	ctx := context.Background()
 	c := newClient(baseURL)
@@ -217,6 +222,101 @@ func TestAccountCreateAndList(t *testing.T) {
 		}
 		if res.Failed[0].Key != "account_flags_are_mutually_exclusive" {
 			t.Errorf("got failure key %q, want %q", res.Failed[0].Key, "account_flags_are_mutually_exclusive")
+		}
+	})
+}
+
+func TestAccountChunkedCreate(t *testing.T) {
+	ctx := context.Background()
+	c := newClient(baseURL)
+
+	// More accounts than TigerBeetle takes in one batch, so the server has
+	// to split the request. The linked chain straddles where that split
+	// would otherwise fall: TigerBeetle only honors a chain within a single
+	// batch and rejects one left open at a batch's end, so the whole chain
+	// has to move into the second batch for every account here to succeed.
+	const n = maxBatchSize + 11
+	const chainStart, chainEnd = maxBatchSize - 4, maxBatchSize + 1
+
+	// The e2e data directory survives between runs, so a per-run tag keeps
+	// these accounts apart from the ones earlier runs left behind.
+	tag := randomID()
+	reqs := make([]lbhttp.CreateAccountReq, n)
+	for i := range reqs {
+		reqs[i] = lbhttp.CreateAccountReq{
+			Ledger:      testLedger,
+			Code:        1,
+			UserData128: &tag,
+			UserData64:  ptr(uint64(i)),
+		}
+		if i >= chainStart && i < chainEnd-1 {
+			reqs[i].Flags = lbhttp.AccountFlags{Linked: true}
+		}
+	}
+
+	res := c.createAccounts(ctx, t, reqs)
+	if len(res.Failed) != 0 {
+		t.Fatalf("got %d failed accounts, want 0 (first: %+v)", len(res.Failed), res.Failed[0])
+	}
+	if len(res.Created) != n {
+		t.Fatalf("got %d created accounts, want %d", len(res.Created), n)
+	}
+
+	sample := []int{0, chainStart - 1, chainStart, chainEnd - 1, n - 1}
+
+	t.Run("created accounts keep the request's order across the split", func(t *testing.T) {
+		for _, i := range sample {
+			got := res.Created[i]
+			if got.UserData64 != uint64(i) {
+				t.Errorf("got user_data_64 %d at index %d, want %d", got.UserData64, i, uint64(i))
+			}
+			want := i >= chainStart && i < chainEnd-1
+			if got.Flags.Linked != want {
+				t.Errorf("got linked %t at index %d, want %t", got.Flags.Linked, i, want)
+			}
+		}
+	})
+
+	t.Run("every created account has a distinct id", func(t *testing.T) {
+		ids := make(map[string]bool, n)
+		for _, a := range res.Created {
+			if a.ID == "0" {
+				t.Fatalf("got a zero id at user_data_64 %d", a.UserData64)
+			}
+			if ids[a.ID] {
+				t.Fatalf("got duplicate id %q", a.ID)
+			}
+			ids[a.ID] = true
+		}
+	})
+
+	t.Run("accounts from either side of the split can be listed", func(t *testing.T) {
+		ids := make([]string, 0, len(sample))
+		for _, i := range sample {
+			ids = append(ids, res.Created[i].ID)
+		}
+
+		listed := c.listAccounts(ctx, t, ids...)
+		if len(listed) != len(sample) {
+			t.Fatalf("got %d listed accounts, want %d", len(listed), len(sample))
+		}
+
+		byID := make(map[string]lbhttp.Account, len(listed))
+		for _, a := range listed {
+			byID[a.ID] = a
+		}
+		for _, i := range sample {
+			got, ok := byID[res.Created[i].ID]
+			if !ok {
+				t.Errorf("listed accounts missing index %d (id %q)", i, res.Created[i].ID)
+				continue
+			}
+			if got.UserData64 != uint64(i) {
+				t.Errorf("got listed user_data_64 %d at index %d, want %d", got.UserData64, i, uint64(i))
+			}
+			if got.UserData128 != tag {
+				t.Errorf("got listed user_data_128 %q at index %d, want %q", got.UserData128, i, tag)
+			}
 		}
 	})
 }
