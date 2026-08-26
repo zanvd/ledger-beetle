@@ -775,3 +775,175 @@ func TestTransferChunkedCreate(t *testing.T) {
 		}
 	})
 }
+
+func TestTransferCallerSuppliedID(t *testing.T) {
+	ctx := context.Background()
+	c := newClient(baseURL)
+
+	accRes := c.createAccounts(ctx, t, []lbhttp.CreateAccountReq{
+		{Ledger: testLedger, Code: 1},
+		{Ledger: testLedger, Code: 1},
+	})
+	if len(accRes.Created) != 2 {
+		t.Fatalf("got %d created accounts, want 2 (failed: %+v)", len(accRes.Created), accRes.Failed)
+	}
+	debitID, creditID := accRes.Created[0].ID, accRes.Created[1].ID
+
+	newTransfer := func(id *string, amount string) lbhttp.CreateTransferRequest {
+		return lbhttp.CreateTransferRequest{
+			ID:              id,
+			DebitAccountID:  &debitID,
+			CreditAccountID: &creditID,
+			Amount:          &amount,
+			Ledger:          ptr(uint32(testLedger)),
+			Code:            ptr(uint16(1)),
+		}
+	}
+
+	t.Run("resubmitting the identical request moves the money only once", func(t *testing.T) {
+		id := randomID()
+		req := []lbhttp.CreateTransferRequest{newTransfer(&id, "100")}
+
+		first := c.createTransfers(ctx, t, req)
+		if len(first.Created) != 1 {
+			t.Fatalf("got %d created transfers, want 1 (failed: %+v)", len(first.Created), first.Failed)
+		}
+		if first.Created[0].ID != id {
+			t.Errorf("got id %q, want the supplied %q", first.Created[0].ID, id)
+		}
+		if len(first.Existing) != 0 {
+			t.Errorf("got %d existing entries on a first create, want 0", len(first.Existing))
+		}
+
+		before := c.listAccounts(ctx, t, debitID)
+		if len(before) != 1 {
+			t.Fatalf("got %d accounts, want 1", len(before))
+		}
+
+		second := c.createTransfers(ctx, t, req)
+		if len(second.Failed) != 0 {
+			t.Fatalf("got failures on a retry, want none: %+v", second.Failed)
+		}
+		if len(second.Created) != 1 {
+			t.Fatalf("got %d created transfers on a retry, want 1", len(second.Created))
+		}
+		if len(second.Existing) != 1 {
+			t.Fatalf("got %d existing entries on a retry, want 1", len(second.Existing))
+		}
+		if second.Existing[0].Index != 0 || second.Existing[0].CreatedIndex != 0 {
+			t.Errorf("got existing %+v, want {Index:0 CreatedIndex:0}", second.Existing[0])
+		}
+		if second.Created[0].Timestamp != first.Created[0].Timestamp {
+			t.Errorf(
+				"got timestamp %d on a retry, want the original %d",
+				second.Created[0].Timestamp, first.Created[0].Timestamp,
+			)
+		}
+
+		listed := c.listTransfers(ctx, t, id)
+		if len(listed) != 1 {
+			t.Fatalf("got %d transfers with id %q, want exactly 1", len(listed), id)
+		}
+		after := c.listAccounts(ctx, t, debitID)
+		if len(after) != 1 {
+			t.Fatalf("got %d accounts, want 1", len(after))
+		}
+		if after[0].DebitsPosted != before[0].DebitsPosted {
+			t.Errorf(
+				"debits_posted moved from %q to %q on a retry, want it unchanged",
+				before[0].DebitsPosted, after[0].DebitsPosted,
+			)
+		}
+	})
+
+	t.Run("reusing an id with a different amount is a failure, not a retry", func(t *testing.T) {
+		id := randomID()
+		if res := c.createTransfers(ctx, t, []lbhttp.CreateTransferRequest{
+			newTransfer(&id, "10"),
+		}); len(res.Created) != 1 {
+			t.Fatalf("got %d created transfers, want 1 (failed: %+v)", len(res.Created), res.Failed)
+		}
+
+		res := c.createTransfers(ctx, t, []lbhttp.CreateTransferRequest{
+			newTransfer(&id, "11"),
+		})
+		if len(res.Created) != 0 {
+			t.Errorf("got %d created transfers for a conflicting id, want 0", len(res.Created))
+		}
+		if len(res.Existing) != 0 {
+			t.Errorf("got %d existing entries for a conflicting id, want 0", len(res.Existing))
+		}
+		if len(res.Failed) != 1 {
+			t.Fatalf("got %d failures for a conflicting id, want 1", len(res.Failed))
+		}
+		if res.Failed[0].Key != "transfer_exists" {
+			t.Errorf("got key %q, want %q", res.Failed[0].Key, "transfer_exists")
+		}
+	})
+
+	t.Run("a batch mixes caller-supplied, omitted and already-existing ids", func(t *testing.T) {
+		retried := randomID()
+		if res := c.createTransfers(ctx, t, []lbhttp.CreateTransferRequest{
+			newTransfer(&retried, "5"),
+		}); len(res.Created) != 1 {
+			t.Fatalf("got %d created transfers, want 1 (failed: %+v)", len(res.Created), res.Failed)
+		}
+
+		fresh := randomID()
+		res := c.createTransfers(ctx, t, []lbhttp.CreateTransferRequest{
+			newTransfer(&fresh, "5"),   // index 0: new, caller's id
+			newTransfer(nil, "5"),      // index 1: new, server's id
+			newTransfer(&retried, "5"), // index 2: already there
+		})
+		if len(res.Failed) != 0 {
+			t.Fatalf("got failures, want none: %+v", res.Failed)
+		}
+		if len(res.Created) != 3 {
+			t.Fatalf("got %d created transfers, want 3", len(res.Created))
+		}
+		if res.Created[0].ID != fresh {
+			t.Errorf("got id %q at index 0, want the supplied %q", res.Created[0].ID, fresh)
+		}
+		if res.Created[1].ID == "" || res.Created[1].ID == fresh || res.Created[1].ID == retried {
+			t.Errorf("got id %q at index 1, want a distinct server-generated one", res.Created[1].ID)
+		}
+		if res.Created[2].ID != retried {
+			t.Errorf("got id %q at index 2, want the supplied %q", res.Created[2].ID, retried)
+		}
+		if len(res.Existing) != 1 {
+			t.Fatalf("got %d existing entries, want 1: %+v", len(res.Existing), res.Existing)
+		}
+		if res.Existing[0].Index != 2 || res.Existing[0].CreatedIndex != 2 {
+			t.Errorf("got existing %+v, want {Index:2 CreatedIndex:2}", res.Existing[0])
+		}
+	})
+
+	t.Run("a zero id is rejected by the ledger, per item", func(t *testing.T) {
+		zero := "0"
+		res := c.createTransfers(ctx, t, []lbhttp.CreateTransferRequest{
+			newTransfer(&zero, "1"),
+			newTransfer(nil, "1"),
+		})
+		if len(res.Created) != 1 {
+			t.Fatalf("got %d created transfers, want 1 (failed: %+v)", len(res.Created), res.Failed)
+		}
+		if len(res.Failed) != 1 {
+			t.Fatalf("got %d failures, want 1", len(res.Failed))
+		}
+		if res.Failed[0].Index != 0 {
+			t.Errorf("got failure index %d, want 0", res.Failed[0].Index)
+		}
+		if res.Failed[0].Key != "transfer_id_must_not_be_zero" {
+			t.Errorf("got key %q, want %q", res.Failed[0].Key, "transfer_id_must_not_be_zero")
+		}
+	})
+
+	t.Run("a malformed id is rejected as a validation error", func(t *testing.T) {
+		status, body := c.do(ctx, t, http.MethodPost, "/transfer", []map[string]any{
+			{"id": "not a number", "ledger": testLedger, "code": 1},
+		})
+		if status != http.StatusUnprocessableEntity {
+			t.Fatalf("got status %d, want %d (body: %s)", status, http.StatusUnprocessableEntity, body)
+		}
+	})
+}

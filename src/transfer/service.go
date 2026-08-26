@@ -73,9 +73,27 @@ func (t Transfer) toRepo() transfer {
 	}
 }
 
+// CreateResult reports the outcome of every transfer in a create request.
+// Every index of the request appears in exactly one of Created or Failed.
+//
+// Created also holds the transfers that already existed with exactly the
+// fields submitted, which is what a retry of a create whose response was lost
+// looks like. Existing names those, so a caller that has to tell a fresh
+// transfer apart from a recognised retry still can, while one that only cares
+// that the transfer is now in the ledger can ignore it.
 type CreateResult struct {
-	Created []Transfer
-	Failed  []CreateFailure
+	Created  []Transfer
+	Existing []CreateExisting
+	Failed   []CreateFailure
+}
+
+// CreateExisting marks one transfer of a create request that the ledger
+// reported as already existing with exactly the fields submitted. Index is its
+// position in the request; CreatedIndex is its position in
+// CreateResult.Created.
+type CreateExisting struct {
+	Index        int
+	CreatedIndex int
 }
 
 type CreateFailure struct {
@@ -87,6 +105,11 @@ type CreateFailure struct {
 // CreateTransferDest is the event destination (Kafka topic / RabbitMQ
 // queue) transfer creation events are published to. Exported so callers
 // wiring up the event publisher (e.g. main.go) can declare it upfront.
+//
+// A transfer that already existed is published here again, because it is part
+// of CreateResult.Created: a retried create re-emits the event its lost
+// original already emitted. Consumers that must not process a transfer twice
+// are expected to deduplicate by ID; this service does not attempt to.
 var CreateTransferDest = "transfer.create"
 
 func (s Service) Create(ctx context.Context, transfers []Transfer) (CreateResult, error) {
@@ -104,11 +127,18 @@ func (s Service) Create(ctx context.Context, transfers []Transfer) (CreateResult
 	}
 
 	res := CreateResult{
-		Created: make([]Transfer, 0, len(repoRes.created)),
-		Failed:  make([]CreateFailure, 0, len(repoRes.failed)),
+		Created:  make([]Transfer, 0, len(repoRes.created)),
+		Existing: make([]CreateExisting, 0, len(repoRes.existing)),
+		Failed:   make([]CreateFailure, 0, len(repoRes.failed)),
 	}
 	for i := range repoRes.created {
 		res.Created = append(res.Created, newTransferFromRepo(repoRes.created[i]))
+	}
+	for i := range repoRes.existing {
+		res.Existing = append(res.Existing, CreateExisting{
+			Index:        repoRes.existing[i].index,
+			CreatedIndex: repoRes.existing[i].createdIndex,
+		})
 	}
 	for i := range repoRes.failed {
 		res.Failed = append(res.Failed, CreateFailure{

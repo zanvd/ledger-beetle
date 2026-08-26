@@ -84,7 +84,7 @@ func TestAccountHandler_Create(t *testing.T) {
 						{
 							Index: 2,
 							Key:   "account_exists",
-							Msg:   "an account already exists with this id",
+							Msg:   "an account already exists with the same id but a different ledger",
 						},
 					},
 				}, nil
@@ -95,11 +95,12 @@ func TestAccountHandler_Create(t *testing.T) {
 					newAccountFromService(accounts[0]),
 					newAccountFromService(accounts[1]),
 				},
+				Existing: []CreateExisting{},
 				Failed: []CreateFailure{
 					{
 						Index:   2,
 						Key:     "account_exists",
-						Message: "an account already exists with this id",
+						Message: "an account already exists with the same id but a different ledger",
 					},
 				},
 			},
@@ -276,6 +277,138 @@ func TestCreateAccountReq_Parse(t *testing.T) {
 	wantFlags := AccountFlags{DebitsMustNotExceedCredits: true, History: true}.toUint16()
 	if got.Flags != wantFlags {
 		t.Errorf("got flags %016b, want %016b", got.Flags, wantFlags)
+	}
+}
+
+func TestCreateAccountReq_Parse_id(t *testing.T) {
+	t.Run("a supplied id is parsed", func(t *testing.T) {
+		id := "340282366920938463463374607431768211454"
+		req := CreateAccountReq{ID: &id, Ledger: 1, Code: 1}
+
+		got, vErrs := req.parse()
+		if vErrs != nil {
+			t.Fatalf("got validation errors %+v, want none", vErrs)
+		}
+		if got.ID == nil {
+			t.Fatal("got nil ID, want the supplied one")
+		}
+		if got.ID.String() != id {
+			t.Errorf("got ID %s, want %s", got.ID, id)
+		}
+	})
+
+	t.Run("an omitted id parses to nil", func(t *testing.T) {
+		req := CreateAccountReq{Ledger: 1, Code: 1}
+
+		got, vErrs := req.parse()
+		if vErrs != nil {
+			t.Fatalf("got validation errors %+v, want none", vErrs)
+		}
+		if got.ID != nil {
+			t.Errorf("got ID %v, want nil", got.ID)
+		}
+	})
+
+	t.Run("a malformed id is rejected", func(t *testing.T) {
+		tests := []struct {
+			name string
+			id   string
+			key  string
+		}{
+			{"not a number", "abc", "invalid_id"},
+			{"empty", "", "invalid_id"},
+			{"negative", "-1", "negative_id"},
+			{"above 128 bits", new(big.Int).Lsh(big.NewInt(1), 128).String(), "out_of_bounds_id"},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				req := CreateAccountReq{ID: &tt.id, Ledger: 1, Code: 1}
+
+				_, vErrs := req.parse()
+				if len(vErrs) != 1 {
+					t.Fatalf("got %d validation errors, want 1: %+v", len(vErrs), vErrs)
+				}
+				if vErrs[0].Field != "id" {
+					t.Errorf("got field %q, want \"id\"", vErrs[0].Field)
+				}
+				if vErrs[0].Key != tt.key {
+					t.Errorf("got key %q, want %q", vErrs[0].Key, tt.key)
+				}
+			})
+		}
+	})
+
+	t.Run("a zero id is left to the ledger", func(t *testing.T) {
+		id := "0"
+		req := CreateAccountReq{ID: &id, Ledger: 1, Code: 1}
+
+		got, vErrs := req.parse()
+		if vErrs != nil {
+			t.Fatalf("got validation errors %+v, want none", vErrs)
+		}
+		if got.ID == nil || got.ID.Sign() != 0 {
+			t.Errorf("got ID %v, want 0", got.ID)
+		}
+	})
+
+	t.Run("a mixed batch keeps each item's own id", func(t *testing.T) {
+		id := "7"
+		reqs := []CreateAccountReq{
+			{ID: &id, Ledger: 1, Code: 1},
+			{Ledger: 1, Code: 1},
+		}
+
+		supplied, vErrs := reqs[0].parse()
+		if vErrs != nil {
+			t.Fatalf("got validation errors %+v, want none", vErrs)
+		}
+		omitted, vErrs := reqs[1].parse()
+		if vErrs != nil {
+			t.Fatalf("got validation errors %+v, want none", vErrs)
+		}
+		if supplied.ID == nil || supplied.ID.Cmp(big.NewInt(7)) != 0 {
+			t.Errorf("got ID %v for the supplied item, want 7", supplied.ID)
+		}
+		if omitted.ID != nil {
+			t.Errorf("got ID %v for the omitted item, want nil", omitted.ID)
+		}
+	})
+}
+
+func TestAccountHandler_Create_existing(t *testing.T) {
+	accounts := []account.Account{baseAccount(1), baseAccount(2)}
+	h := newAccountHandler(mockAccountService{createMock: func() (account.CreateResult, error) {
+		return account.CreateResult{
+			Created:  accounts,
+			Existing: []account.CreateExisting{{Index: 1, CreatedIndex: 1}},
+		}, nil
+	}})
+
+	id := "2"
+	jb, _ := json.Marshal([]CreateAccountReq{
+		{Ledger: 1, Code: 10},
+		{ID: &id, Ledger: 1, Code: 10},
+	})
+	r := httptest.NewRequest(http.MethodPost, "/account", bytes.NewBuffer(jb))
+	r.Header.Set("Content-Type", "application/json")
+
+	res, err := h.Create(r)
+	if err != nil {
+		t.Fatalf("got error %v, want none", err)
+	}
+	if res.Code != http.StatusCreated {
+		t.Errorf("got code %d, want %d", res.Code, http.StatusCreated)
+	}
+	want := CreateAccountResponse{
+		Created: []Account{
+			newAccountFromService(accounts[0]),
+			newAccountFromService(accounts[1]),
+		},
+		Existing: []CreateExisting{{Index: 1, CreatedIndex: 1}},
+		Failed:   []CreateFailure{},
+	}
+	if diff := cmp.Diff(want, res.Data); diff != "" {
+		t.Errorf("response mismatch (-want +got):\n%s", diff)
 	}
 }
 

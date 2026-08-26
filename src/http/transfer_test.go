@@ -67,7 +67,7 @@ func TestTransferHandler_Create(t *testing.T) {
 				return transfer.CreateResult{
 					Created: []transfer.Transfer{transfers[0]},
 					Failed: []transfer.CreateFailure{
-						{Index: 1, Key: "transfer_exists", Msg: "a transfer already exists with this id"},
+						{Index: 1, Key: "transfer_exists", Msg: "a transfer already exists with the same id but a different amount"},
 					},
 				}, nil
 			},
@@ -77,8 +77,9 @@ func TestTransferHandler_Create(t *testing.T) {
 				Created: []Transfer{
 					newTransferFromService(transfers[0]),
 				},
+				Existing: []CreateExisting{},
 				Failed: []CreateFailure{
-					{Index: 1, Key: "transfer_exists", Message: "a transfer already exists with this id"},
+					{Index: 1, Key: "transfer_exists", Message: "a transfer already exists with the same id but a different amount"},
 				},
 			},
 		},
@@ -506,6 +507,133 @@ func TestCreateTransferRequest_Parse_omittedAccountIDs(t *testing.T) {
 	}
 	if got.CreditAccountID != nil {
 		t.Errorf("got CreditAccountID %v, want nil", got.CreditAccountID)
+	}
+}
+
+func TestCreateTransferRequest_Parse_id(t *testing.T) {
+	t.Run("a supplied id is parsed", func(t *testing.T) {
+		id := "340282366920938463463374607431768211454"
+		req := CreateTransferRequest{ID: &id}
+
+		got, vErrs := req.parse()
+		if vErrs != nil {
+			t.Fatalf("got validation errors %+v, want none", vErrs)
+		}
+		if got.ID == nil {
+			t.Fatal("got nil ID, want the supplied one")
+		}
+		if got.ID.String() != id {
+			t.Errorf("got ID %s, want %s", got.ID, id)
+		}
+	})
+
+	t.Run("an omitted id parses to nil", func(t *testing.T) {
+		req := CreateTransferRequest{}
+
+		got, vErrs := req.parse()
+		if vErrs != nil {
+			t.Fatalf("got validation errors %+v, want none", vErrs)
+		}
+		if got.ID != nil {
+			t.Errorf("got ID %v, want nil", got.ID)
+		}
+	})
+
+	t.Run("a malformed id is rejected", func(t *testing.T) {
+		tests := []struct {
+			name string
+			id   string
+			key  string
+		}{
+			{"not a number", "abc", "invalid_id"},
+			{"empty", "", "invalid_id"},
+			{"negative", "-1", "negative_id"},
+			{"above 128 bits", new(big.Int).Lsh(big.NewInt(1), 128).String(), "out_of_bounds_id"},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				req := CreateTransferRequest{ID: &tt.id}
+
+				_, vErrs := req.parse()
+				if len(vErrs) != 1 {
+					t.Fatalf("got %d validation errors, want 1: %+v", len(vErrs), vErrs)
+				}
+				if vErrs[0].Field != "id" {
+					t.Errorf("got field %q, want \"id\"", vErrs[0].Field)
+				}
+				if vErrs[0].Key != tt.key {
+					t.Errorf("got key %q, want %q", vErrs[0].Key, tt.key)
+				}
+			})
+		}
+	})
+
+	t.Run("a zero id is left to the ledger", func(t *testing.T) {
+		id := "0"
+		req := CreateTransferRequest{ID: &id}
+
+		got, vErrs := req.parse()
+		if vErrs != nil {
+			t.Fatalf("got validation errors %+v, want none", vErrs)
+		}
+		if got.ID == nil || got.ID.Sign() != 0 {
+			t.Errorf("got ID %v, want 0", got.ID)
+		}
+	})
+
+	t.Run("a mixed batch keeps each item's own id", func(t *testing.T) {
+		id := "7"
+		supplied, vErrs := CreateTransferRequest{ID: &id}.parse()
+		if vErrs != nil {
+			t.Fatalf("got validation errors %+v, want none", vErrs)
+		}
+		omitted, vErrs := CreateTransferRequest{}.parse()
+		if vErrs != nil {
+			t.Fatalf("got validation errors %+v, want none", vErrs)
+		}
+		if supplied.ID == nil || supplied.ID.Cmp(big.NewInt(7)) != 0 {
+			t.Errorf("got ID %v for the supplied item, want 7", supplied.ID)
+		}
+		if omitted.ID != nil {
+			t.Errorf("got ID %v for the omitted item, want nil", omitted.ID)
+		}
+	})
+}
+
+func TestTransferHandler_Create_existing(t *testing.T) {
+	transfers := []transfer.Transfer{baseTransfer(1), baseTransfer(2)}
+	h := newTransferHandler(mockTransferService{createMock: func() (transfer.CreateResult, error) {
+		return transfer.CreateResult{
+			Created:  transfers,
+			Existing: []transfer.CreateExisting{{Index: 1, CreatedIndex: 1}},
+		}, nil
+	}})
+
+	id := "2"
+	jb, _ := json.Marshal([]CreateTransferRequest{
+		{},
+		{ID: &id},
+	})
+	r := httptest.NewRequest(http.MethodPost, "/transfer", bytes.NewBuffer(jb))
+	r.Header.Set("Content-Type", "application/json")
+
+	res, err := h.Create(r)
+	if err != nil {
+		t.Fatalf("got error %v, want none", err)
+	}
+	if res.Code != http.StatusCreated {
+		t.Errorf("got code %d, want %d", res.Code, http.StatusCreated)
+	}
+	want := CreateTransferResponse{
+		Created: []Transfer{
+			newTransferFromService(transfers[0]),
+			newTransferFromService(transfers[1]),
+		},
+		Existing: []CreateExisting{{Index: 1, CreatedIndex: 1}},
+		Failed:   []CreateFailure{},
+	}
+	if diff := cmp.Diff(want, res.Data); diff != "" {
+		t.Errorf("response mismatch (-want +got):\n%s", diff)
 	}
 }
 

@@ -56,7 +56,9 @@ func newAccountFromLedger(a beetle.Account) account {
 }
 
 func (a *account) initDefaults() {
-	a.ID = beetle.ID().BigInt()
+	if a.ID == nil {
+		a.ID = beetle.ID().BigInt()
+	}
 	if a.DebitsPending == nil {
 		a.DebitsPending = new(big.Int)
 	}
@@ -106,7 +108,7 @@ type repoCreateFailure struct {
 	msg   string
 }
 
-// createError is the per-item reason a account was not created, as reported
+// createError is the per-item reason an account was not created, as reported
 // back to the caller. Most come from a TigerBeetle status, the rest from a
 // batch this package could not submit or could not confirm.
 type createError struct {
@@ -122,13 +124,12 @@ var (
 		key: "account_chain_too_long",
 		msg: "the account is part of a linked chain too long to be created in a single batch",
 	}
-	// errBatchUnconfirmed covers a batch whose outcome is unknown: the
-	// ledger call failed without returning per-transfer results, so whether
-	// the batch landed cannot be told from here. Creation is idempotent by
-	// ID, so resubmitting is safe.
+	// errBatchUnconfirmed covers a batch whose outcome is unknown. Safe to
+	// resubmit only with a caller-supplied ID - a server-generated one would
+	// duplicate it instead.
 	errBatchUnconfirmed = createError{
 		key: "account_batch_unconfirmed",
-		msg: "the ledger did not confirm the batch this account was submitted in, so whether it was created is unknown; creating it again is safe",
+		msg: "the ledger did not confirm the batch this account was submitted in, so whether it was created is unknown; safe to resubmit only with a caller-supplied id, otherwise retrying duplicates it",
 	}
 )
 
@@ -150,7 +151,6 @@ var createAccountErrors = map[beetle.CreateAccountStatus]createError{
 	beetle.AccountExistsWithDifferentUserData32:        {"account_exists", "an account already exists with the same id but different user_data_32"},
 	beetle.AccountExistsWithDifferentLedger:            {"account_exists", "an account already exists with the same id but a different ledger"},
 	beetle.AccountExistsWithDifferentCode:              {"account_exists", "an account already exists with the same id but a different code"},
-	beetle.AccountExists:                               {"account_exists", "an account already exists with this id"},
 	beetle.AccountFlagsAreMutuallyExclusive:            {"account_flags_are_mutually_exclusive", "the provided account flags are mutually exclusive"},
 	beetle.AccountDebitsPendingMustBeZero:              {"account_invalid_field", "debits_pending must be zero on creation"},
 	beetle.AccountDebitsPostedMustBeZero:               {"account_invalid_field", "debits_posted must be zero on creation"},
@@ -172,9 +172,20 @@ func mapCreateAccountError(ix int, s beetle.CreateAccountStatus) repoCreateFailu
 	}
 }
 
+// repoCreateExisting marks one submitted account that TigerBeetle reported as
+// already existing with exactly the fields submitted — a successful idempotent
+// retry rather than a failure. index is the account's position in the whole
+// create request; createdIndex is its position in repoCreateResult.created,
+// where it is reported alongside the accounts this request actually created.
+type repoCreateExisting struct {
+	index        int
+	createdIndex int
+}
+
 type repoCreateResult struct {
-	created []account
-	failed  []repoCreateFailure
+	created  []account
+	existing []repoCreateExisting
+	failed   []repoCreateFailure
 }
 
 // failRange marks every index the range covers as failed for the same reason,
@@ -194,6 +205,12 @@ func (r *repoCreateResult) failRange(rng chunk.Range, e createError) {
 // reporting a failed ledger call as a bare error, while a split one folds the
 // failure into the result instead, since transfers created by the batches
 // before it are real and must not be thrown away with it.
+//
+// An account TigerBeetle reports as already existing with exactly the fields
+// submitted is counted as created rather than failed: that is what a retry of
+// a create whose response was lost looks like, which is the entire reason the
+// caller gets to choose the ID. It is also listed in result.existing so a
+// caller that needs to tell the two apart still can.
 func (r Repository) create(ctx context.Context, accounts []account) (repoCreateResult, error) {
 	logger := logging.LoggerFromContext(ctx)
 
@@ -209,8 +226,9 @@ func (r Repository) create(ctx context.Context, accounts []account) (repoCreateR
 	singleBatch := len(chunks) <= 1 && len(oversized) == 0
 
 	res := repoCreateResult{
-		created: make([]account, 0, len(accounts)),
-		failed:  make([]repoCreateFailure, 0),
+		created:  make([]account, 0, len(accounts)),
+		existing: make([]repoCreateExisting, 0),
+		failed:   make([]repoCreateFailure, 0),
 	}
 
 	unconfirmed := false
@@ -258,11 +276,24 @@ func (r Repository) create(ctx context.Context, accounts []account) (repoCreateR
 
 		for i := range ledgerRes {
 			ix := c.Start + i
-			if ledgerRes[i].Status == beetle.AccountCreated {
+			switch ledgerRes[i].Status {
+			case beetle.AccountCreated, beetle.AccountExists:
+				if ledgerRes[i].Status == beetle.AccountExists {
+					res.existing = append(res.existing, repoCreateExisting{
+						index:        ix,
+						createdIndex: len(res.created),
+					})
+					logger.InfoContext(
+						ctx,
+						"account already existed",
+						"id", accounts[ix].ID,
+						"index", ix,
+					)
+				}
 				a := accounts[ix]
 				a.Timestamp = ledgerRes[i].Timestamp
 				res.created = append(res.created, a)
-			} else {
+			default:
 				e := mapCreateAccountError(ix, ledgerRes[i].Status)
 				res.failed = append(res.failed, e)
 				logger.WarnContext(

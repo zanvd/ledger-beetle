@@ -129,6 +129,217 @@ func assertFailures(t *testing.T, failed []repoCreateFailure, firstIndex, count 
 	}
 }
 
+func TestAccount_initDefaults(t *testing.T) {
+	t.Run("an omitted ID is generated", func(t *testing.T) {
+		a := account{Ledger: 1, Code: 1}
+		a.initDefaults()
+
+		if a.ID == nil {
+			t.Fatal("expected ID to be assigned, got nil")
+		}
+		if a.ID.Sign() == 0 {
+			t.Error("expected a non-zero generated ID")
+		}
+
+		a.toLedger()
+	})
+
+	t.Run("a caller-supplied ID is preserved", func(t *testing.T) {
+		a := account{ID: big.NewInt(42), Ledger: 1, Code: 1}
+		a.initDefaults()
+
+		if a.ID.Cmp(big.NewInt(42)) != 0 {
+			t.Errorf("expected ID to stay 42, got %s", a.ID)
+		}
+	})
+
+	t.Run("generated IDs are distinct across a batch", func(t *testing.T) {
+		seen := make(map[string]struct{}, 100)
+		for range 100 {
+			a := account{Ledger: 1, Code: 1}
+			a.initDefaults()
+			if _, dup := seen[a.ID.String()]; dup {
+				t.Fatalf("generated a duplicate ID %s", a.ID)
+			}
+			seen[a.ID.String()] = struct{}{}
+		}
+	})
+}
+
+// idAccounts builds n accounts each carrying a distinct caller-supplied ID, so
+// a test can match a created account back to the request index it came from.
+func idAccounts(n int) []account {
+	as := make([]account, n)
+	for i := range as {
+		as[i] = account{ID: big.NewInt(int64(i + 1)), Ledger: 1, Code: 1}
+	}
+	return as
+}
+
+// assertCreateResultInvariants checks the two guarantees the create result
+// makes, for any mix of created, existing and failed accounts:
+//   - every index of the request lands in exactly one of created or failed,
+//     never both and never neither; and
+//   - every existing entry points at the created account that the request item
+//     at its own index asked for.
+//
+// It relies on accounts carrying distinct IDs (see idAccounts) to match a
+// created account back to its request index.
+func assertCreateResultInvariants(t *testing.T, accounts []account, res repoCreateResult) {
+	t.Helper()
+
+	indexOfID := make(map[string]int, len(accounts))
+	for i := range accounts {
+		indexOfID[accounts[i].ID.String()] = i
+	}
+
+	accountedFor := make(map[int]string, len(accounts))
+	claim := func(ix int, where string) {
+		if prev, ok := accountedFor[ix]; ok {
+			t.Errorf("index %d reported both in %s and in %s", ix, prev, where)
+			return
+		}
+		accountedFor[ix] = where
+	}
+
+	for i := range res.created {
+		ix, ok := indexOfID[res.created[i].ID.String()]
+		if !ok {
+			t.Errorf("created account %d has ID %s, which was never requested", i, res.created[i].ID)
+			continue
+		}
+		claim(ix, "created")
+	}
+	for i := range res.failed {
+		claim(res.failed[i].index, "failed")
+	}
+
+	for ix := range accounts {
+		if _, ok := accountedFor[ix]; !ok {
+			t.Errorf("index %d was reported in neither created nor failed", ix)
+		}
+	}
+
+	for i := range res.existing {
+		e := res.existing[i]
+		if e.index < 0 || e.index >= len(accounts) {
+			t.Errorf("existing entry %d has out-of-range index %d", i, e.index)
+			continue
+		}
+		if e.createdIndex < 0 || e.createdIndex >= len(res.created) {
+			t.Errorf("existing entry %d has createdIndex %d outside created (len %d)", i, e.createdIndex, len(res.created))
+			continue
+		}
+		if got, want := res.created[e.createdIndex].ID, accounts[e.index].ID; got.Cmp(want) != 0 {
+			t.Errorf(
+				"existing entry %d points at created account with ID %s, want the request item's ID %s",
+				i, got, want,
+			)
+		}
+	}
+}
+
+func TestRepository_create_existing(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("an exact-match exists counts as created, not failed", func(t *testing.T) {
+		accounts := idAccounts(1)
+		l := newBatchLedger()
+		l.statuses = map[int]beetle.CreateAccountStatus{0: beetle.AccountExists}
+
+		res, err := l.repository().create(ctx, accounts)
+		if err != nil {
+			t.Fatalf("expected no error, got %v", err)
+		}
+		if len(res.failed) != 0 {
+			t.Fatalf("expected no failures, got %+v", res.failed)
+		}
+		if len(res.created) != 1 {
+			t.Fatalf("expected 1 created account, got %d", len(res.created))
+		}
+		if len(res.existing) != 1 {
+			t.Fatalf("expected 1 existing entry, got %d", len(res.existing))
+		}
+		if res.existing[0].index != 0 || res.existing[0].createdIndex != 0 {
+			t.Errorf("expected existing{index:0, createdIndex:0}, got %+v", res.existing[0])
+		}
+		if res.created[0].Timestamp != 1 {
+			t.Errorf("expected the stored account's timestamp 1, got %d", res.created[0].Timestamp)
+		}
+		assertCreateResultInvariants(t, accounts, res)
+	})
+
+	t.Run("a conflicting exists is still a failure", func(t *testing.T) {
+		conflicts := map[string]beetle.CreateAccountStatus{
+			"flags":         beetle.AccountExistsWithDifferentFlags,
+			"user_data_128": beetle.AccountExistsWithDifferentUserData128,
+			"user_data_64":  beetle.AccountExistsWithDifferentUserData64,
+			"user_data_32":  beetle.AccountExistsWithDifferentUserData32,
+			"ledger":        beetle.AccountExistsWithDifferentLedger,
+			"code":          beetle.AccountExistsWithDifferentCode,
+		}
+		for name, status := range conflicts {
+			t.Run(name, func(t *testing.T) {
+				accounts := idAccounts(1)
+				l := newBatchLedger()
+				l.statuses = map[int]beetle.CreateAccountStatus{0: status}
+
+				res, err := l.repository().create(ctx, accounts)
+				if err != nil {
+					t.Fatalf("expected no error, got %v", err)
+				}
+				if len(res.created) != 0 {
+					t.Errorf("expected no created accounts, got %d", len(res.created))
+				}
+				if len(res.existing) != 0 {
+					t.Errorf("expected no existing entries, got %d", len(res.existing))
+				}
+				assertFailures(t, res.failed, 0, 1, "account_exists")
+				assertCreateResultInvariants(t, accounts, res)
+			})
+		}
+	})
+
+	t.Run("a mixed batch reports each account under its own outcome", func(t *testing.T) {
+		accounts := idAccounts(5)
+		l := newBatchLedger()
+		l.statuses = map[int]beetle.CreateAccountStatus{
+			1: beetle.AccountExists,
+			3: beetle.AccountCodeMustNotBeZero,
+			4: beetle.AccountExists,
+		}
+
+		res, err := l.repository().create(ctx, accounts)
+		if err != nil {
+			t.Fatalf("expected no error, got %v", err)
+		}
+		if len(res.created) != 4 {
+			t.Fatalf("expected 4 created accounts, got %d", len(res.created))
+		}
+		assertFailures(t, res.failed, 3, 1, "account_code_must_not_be_zero")
+
+		want := []repoCreateExisting{{index: 1, createdIndex: 1}, {index: 4, createdIndex: 3}}
+		if diff := cmp.Diff(want, res.existing, cmp.AllowUnexported(repoCreateExisting{})); diff != "" {
+			t.Errorf("unexpected existing entries (-want +got):\n%s", diff)
+		}
+		assertCreateResultInvariants(t, accounts, res)
+	})
+
+	t.Run("no existing entries are reported when nothing existed", func(t *testing.T) {
+		accounts := idAccounts(3)
+		l := newBatchLedger()
+
+		res, err := l.repository().create(ctx, accounts)
+		if err != nil {
+			t.Fatalf("expected no error, got %v", err)
+		}
+		if len(res.existing) != 0 {
+			t.Errorf("expected no existing entries, got %+v", res.existing)
+		}
+		assertCreateResultInvariants(t, accounts, res)
+	})
+}
+
 func TestRepository_create_batching(t *testing.T) {
 	ctx := context.Background()
 	ledgerErr := errors.New("ledger error")
@@ -185,7 +396,7 @@ func TestRepository_create_batching(t *testing.T) {
 	t.Run("a failure in a later batch keeps the caller's index", func(t *testing.T) {
 		l := newBatchLedger()
 		l.statuses = map[int]beetle.CreateAccountStatus{
-			MaxDataSize + 1: beetle.AccountExists,
+			MaxDataSize + 1: beetle.AccountExistsWithDifferentLedger,
 		}
 
 		res, err := l.repository().create(ctx, batchAccounts(MaxDataSize+2))
@@ -196,6 +407,56 @@ func TestRepository_create_batching(t *testing.T) {
 			t.Errorf("expected %d created accounts, got %d", MaxDataSize+1, len(res.created))
 		}
 		assertFailures(t, res.failed, MaxDataSize+1, 1, "account_exists")
+	})
+
+	t.Run("an existing account in a later batch keeps a flat created index", func(t *testing.T) {
+		accounts := idAccounts(MaxDataSize + 2)
+		l := newBatchLedger()
+		l.statuses = map[int]beetle.CreateAccountStatus{
+			1:               beetle.AccountExists,
+			MaxDataSize + 1: beetle.AccountExists,
+		}
+
+		res, err := l.repository().create(ctx, accounts)
+		if err != nil {
+			t.Fatalf("expected no error, got %v", err)
+		}
+		if diff := cmp.Diff([]int{MaxDataSize, 2}, l.sizes); diff != "" {
+			t.Errorf("unexpected batch sizes (-want +got):\n%s", diff)
+		}
+		if len(res.failed) != 0 {
+			t.Fatalf("expected no failures, got %+v", res.failed)
+		}
+		// Nothing failed, so created holds the whole request in order and
+		// each createdIndex simply equals its request index.
+		want := []repoCreateExisting{
+			{index: 1, createdIndex: 1},
+			{index: MaxDataSize + 1, createdIndex: MaxDataSize + 1},
+		}
+		if diff := cmp.Diff(want, res.existing, cmp.AllowUnexported(repoCreateExisting{})); diff != "" {
+			t.Errorf("unexpected existing entries (-want +got):\n%s", diff)
+		}
+		assertCreateResultInvariants(t, accounts, res)
+	})
+
+	t.Run("a failure before an existing account shifts its created index", func(t *testing.T) {
+		accounts := idAccounts(MaxDataSize + 3)
+		l := newBatchLedger()
+		l.statuses = map[int]beetle.CreateAccountStatus{
+			0:               beetle.AccountCodeMustNotBeZero,
+			MaxDataSize + 2: beetle.AccountExists,
+		}
+
+		res, err := l.repository().create(ctx, accounts)
+		if err != nil {
+			t.Fatalf("expected no error, got %v", err)
+		}
+		assertFailures(t, res.failed, 0, 1, "account_code_must_not_be_zero")
+		want := []repoCreateExisting{{index: MaxDataSize + 2, createdIndex: MaxDataSize + 1}}
+		if diff := cmp.Diff(want, res.existing, cmp.AllowUnexported(repoCreateExisting{})); diff != "" {
+			t.Errorf("unexpected existing entries (-want +got):\n%s", diff)
+		}
+		assertCreateResultInvariants(t, accounts, res)
 	})
 
 	t.Run("a failed batch does not discard the batches before it", func(t *testing.T) {

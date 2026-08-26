@@ -74,9 +74,27 @@ func (a Account) toRepo() account {
 	}
 }
 
+// CreateResult reports the outcome of every account in a create request.
+// Every index of the request appears in exactly one of Created or Failed.
+//
+// Created also holds the accounts that already existed with exactly the
+// fields submitted, which is what a retry of a create whose response was lost
+// looks like. Existing names those, so a caller that has to tell a fresh
+// account apart from a recognised retry still can, while one that only cares
+// that the account is now in the ledger can ignore it.
 type CreateResult struct {
-	Created []Account
-	Failed  []CreateFailure
+	Created  []Account
+	Existing []CreateExisting
+	Failed   []CreateFailure
+}
+
+// CreateExisting marks one account of a create request that the ledger
+// reported as already existing with exactly the fields submitted. Index is its
+// position in the request; CreatedIndex is its position in
+// CreateResult.Created.
+type CreateExisting struct {
+	Index        int
+	CreatedIndex int
 }
 
 type CreateFailure struct {
@@ -88,6 +106,11 @@ type CreateFailure struct {
 // CreateAccDest is the event destination (Kafka topic / RabbitMQ queue)
 // account creation events are published to. Exported so callers wiring up
 // the event publisher (e.g. main.go) can declare it upfront.
+//
+// An account that already existed is published here again, because it is part
+// of CreateResult.Created: a retried create re-emits the event its lost
+// original already emitted. Consumers that must not process an account twice
+// are expected to deduplicate by ID; this service does not attempt to.
 var CreateAccDest = "account.create"
 
 func (s Service) Create(ctx context.Context, accounts []Account) (CreateResult, error) {
@@ -105,11 +128,18 @@ func (s Service) Create(ctx context.Context, accounts []Account) (CreateResult, 
 	}
 
 	res := CreateResult{
-		Created: make([]Account, 0, len(repoRes.created)),
-		Failed:  make([]CreateFailure, 0, len(repoRes.failed)),
+		Created:  make([]Account, 0, len(repoRes.created)),
+		Existing: make([]CreateExisting, 0, len(repoRes.existing)),
+		Failed:   make([]CreateFailure, 0, len(repoRes.failed)),
 	}
 	for i := range repoRes.created {
 		res.Created = append(res.Created, newAccountFromRepo(repoRes.created[i]))
+	}
+	for i := range repoRes.existing {
+		res.Existing = append(res.Existing, CreateExisting{
+			Index:        repoRes.existing[i].index,
+			CreatedIndex: repoRes.existing[i].createdIndex,
+		})
 	}
 	for i := range repoRes.failed {
 		res.Failed = append(res.Failed, CreateFailure{

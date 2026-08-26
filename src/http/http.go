@@ -222,6 +222,15 @@ type CreateFailure struct {
 	Message string `json:"message"`
 }
 
+// CreateExisting marks one item of a create request that the ledger reported
+// as already existing with exactly the fields submitted — a retry of a create
+// whose response was lost, rather than a failure. Index is the item's position
+// in the request; CreatedIndex is its position in the response's "created" list.
+type CreateExisting struct {
+	Index        int `json:"index"`
+	CreatedIndex int `json:"created_index"`
+}
+
 type response[T any] struct {
 	Code int `json:"code"`
 	Data T   `json:"data"`

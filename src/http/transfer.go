@@ -97,6 +97,23 @@ func newTransferHandler(ts transferService) *transferHandler {
 }
 
 type CreateTransferRequest struct {
+	// ID is the transfer's idempotency key. Supplying one is what makes a
+	// retry safe: if a create's response is lost, resubmitting the identical
+	// request is recognised by its ID and reported as existing rather than
+	// moving the money a second time. A caller that wants that guarantee
+	// should generate the id itself, before the first attempt, and reuse it
+	// for every retry.
+	//
+	// Omitting it has the server generate one, which is convenient for a
+	// caller that does not need retry-safety (a one-off backfill, say) but
+	// gives it no way to retry: each attempt would mint a fresh id and create
+	// a duplicate transfer.
+	//
+	// A caller generating its own should follow TigerBeetle's time-based
+	// scheme (48-bit millisecond timestamp, 80 random bits) rather than a
+	// random ID such as a UUIDv4 — the ledger stores transfers in an LSM tree
+	// and random IDs measurably cost throughput.
+	ID              *string       `json:"id,omitempty"`
 	DebitAccountID  *string       `json:"debit_account_id,omitempty"`
 	CreditAccountID *string       `json:"credit_account_id,omitempty"`
 	Amount          *string       `json:"amount,omitempty"`
@@ -113,6 +130,13 @@ type CreateTransferRequest struct {
 func (r CreateTransferRequest) parse() (*transfer.Transfer, []validationErr) {
 	var vErr *validationErr
 	var vErrs []validationErr
+	var id *big.Int
+	if r.ID != nil {
+		id, vErr = parseStrToBigInt(*r.ID, "id", "ID")
+		if vErr != nil {
+			vErrs = append(vErrs, *vErr)
+		}
+	}
 	var debAccID *big.Int
 	if r.DebitAccountID != nil {
 		debAccID, vErr = parseStrToBigInt(*r.DebitAccountID, "debit_account_id", "Debit account ID")
@@ -149,6 +173,7 @@ func (r CreateTransferRequest) parse() (*transfer.Transfer, []validationErr) {
 		}
 	}
 	return &transfer.Transfer{
+		ID:              id,
 		DebitAccountID:  debAccID,
 		CreditAccountID: credAccID,
 		Amount:          amount,
@@ -163,9 +188,16 @@ func (r CreateTransferRequest) parse() (*transfer.Transfer, []validationErr) {
 	}, vErrs
 }
 
+// CreateTransferResponse reports the outcome of every transfer in the request.
+// Every request index appears in exactly one of Created or Failed.
+//
+// Created also holds the transfers that already existed with exactly the
+// fields submitted, which is how a recognised retry looks; Existing names
+// those. See CreateExisting.
 type CreateTransferResponse struct {
-	Created []Transfer      `json:"created"`
-	Failed  []CreateFailure `json:"failed"`
+	Created  []Transfer       `json:"created"`
+	Existing []CreateExisting `json:"existing"`
+	Failed   []CreateFailure  `json:"failed"`
 }
 
 func (h *transferHandler) Create(r *http.Request) (*response[CreateTransferResponse], error) {
@@ -204,11 +236,18 @@ func (h *transferHandler) Create(r *http.Request) (*response[CreateTransferRespo
 	}
 
 	resp := CreateTransferResponse{
-		Created: make([]Transfer, 0, len(res.Created)),
-		Failed:  make([]CreateFailure, 0, len(res.Failed)),
+		Created:  make([]Transfer, 0, len(res.Created)),
+		Existing: make([]CreateExisting, 0, len(res.Existing)),
+		Failed:   make([]CreateFailure, 0, len(res.Failed)),
 	}
 	for i := range res.Created {
 		resp.Created = append(resp.Created, newTransferFromService(res.Created[i]))
+	}
+	for i := range res.Existing {
+		resp.Existing = append(resp.Existing, CreateExisting{
+			Index:        res.Existing[i].Index,
+			CreatedIndex: res.Existing[i].CreatedIndex,
+		})
 	}
 	for i := range res.Failed {
 		resp.Failed = append(resp.Failed, CreateFailure{

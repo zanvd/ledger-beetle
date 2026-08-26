@@ -56,7 +56,9 @@ func newTransferFromLedger(t beetle.Transfer) transfer {
 }
 
 func (t *transfer) initDefaults() {
-	t.ID = beetle.ID().BigInt()
+	if t.ID == nil {
+		t.ID = beetle.ID().BigInt()
+	}
 	if t.PendingID == nil {
 		t.PendingID = new(big.Int)
 	}
@@ -218,13 +220,12 @@ var (
 		key: "transfer_chain_too_long",
 		msg: "the transfer is part of a linked chain too long to be created in a single batch",
 	}
-	// errBatchUnconfirmed covers a batch whose outcome is unknown: the
-	// ledger call failed without returning per-transfer results, so whether
-	// the batch landed cannot be told from here. Creation is idempotent by
-	// ID, so resubmitting is safe.
+	// errBatchUnconfirmed covers a batch whose outcome is unknown. Safe to
+	// resubmit only with a caller-supplied id — a server-generated one would
+	// duplicate it instead.
 	errBatchUnconfirmed = createError{
 		key: "transfer_batch_unconfirmed",
-		msg: "the batch containing this transfer could not be confirmed with the ledger; the transfer may or may not have been created and can be safely resubmitted",
+		msg: "the batch containing this transfer could not be confirmed with the ledger, so whether it was created is unknown; safe to resubmit only with a caller-supplied id, otherwise retrying duplicates it",
 	}
 )
 
@@ -250,7 +251,6 @@ var createTransferErrors = map[beetle.CreateTransferStatus]createError{
 	beetle.TransferExistsWithDifferentUserData32:                   {"transfer_exists", "a transfer already exists with the same id but different user_data_32"},
 	beetle.TransferExistsWithDifferentLedger:                       {"transfer_exists", "a transfer already exists with the same id but a different ledger"},
 	beetle.TransferExistsWithDifferentCode:                         {"transfer_exists", "a transfer already exists with the same id but a different code"},
-	beetle.TransferExists:                                          {"transfer_exists", "a transfer already exists with this id"},
 	beetle.TransferIDAlreadyFailed:                                 {"transfer_id_already_failed", "a transfer with this id already failed to be created"},
 	beetle.TransferFlagsAreMutuallyExclusive:                       {"transfer_flags_are_mutually_exclusive", "the provided transfer flags are mutually exclusive"},
 	beetle.TransferDebitAccountIDMustNotBeZero:                     {"transfer_debit_account_id_must_not_be_zero", "the debit account id must not be zero"},
@@ -309,9 +309,20 @@ func mapCreateTransferError(ix int, s beetle.CreateTransferStatus) repoCreateFai
 	}
 }
 
+// repoCreateExisting marks one submitted transfer that TigerBeetle reported as
+// already existing with exactly the fields submitted — a successful idempotent
+// retry rather than a failure. index is the transfer's position in the whole
+// create request; createdIndex is its position in repoCreateResult.created,
+// where it is reported alongside the transfers this request actually created.
+type repoCreateExisting struct {
+	index        int
+	createdIndex int
+}
+
 type repoCreateResult struct {
-	created []transfer
-	failed  []repoCreateFailure
+	created  []transfer
+	existing []repoCreateExisting
+	failed   []repoCreateFailure
 }
 
 // failRange marks every index the range covers as failed for the same reason,
@@ -331,6 +342,12 @@ func (r *repoCreateResult) failRange(rng chunk.Range, e createError) {
 // reporting a failed ledger call as a bare error, while a split one folds the
 // failure into the result instead, since transfers created by the batches
 // before it are real and must not be thrown away with it.
+//
+// A transfer TigerBeetle reports as already existing with exactly the fields
+// submitted is counted as created rather than failed: that is what a retry of
+// a create whose response was lost looks like, which is the entire reason the
+// caller gets to choose the ID. It is also listed in result.existing so a
+// caller that needs to tell the two apart still can.
 func (r Repository) create(ctx context.Context, transfers []transfer) (repoCreateResult, error) {
 	logger := logging.LoggerFromContext(ctx)
 
@@ -346,8 +363,9 @@ func (r Repository) create(ctx context.Context, transfers []transfer) (repoCreat
 	singleBatch := len(chunks) <= 1 && len(oversized) == 0
 
 	res := repoCreateResult{
-		created: make([]transfer, 0, len(transfers)),
-		failed:  make([]repoCreateFailure, 0),
+		created:  make([]transfer, 0, len(transfers)),
+		existing: make([]repoCreateExisting, 0),
+		failed:   make([]repoCreateFailure, 0),
 	}
 
 	unconfirmed := false
@@ -395,11 +413,24 @@ func (r Repository) create(ctx context.Context, transfers []transfer) (repoCreat
 
 		for i := range ledgerRes {
 			ix := c.Start + i
-			if ledgerRes[i].Status == beetle.TransferCreated {
+			switch ledgerRes[i].Status {
+			case beetle.TransferCreated, beetle.TransferExists:
+				if ledgerRes[i].Status == beetle.TransferExists {
+					res.existing = append(res.existing, repoCreateExisting{
+						index:        ix,
+						createdIndex: len(res.created),
+					})
+					logger.InfoContext(
+						ctx,
+						"transfer already existed",
+						"id", transfers[ix].ID,
+						"index", ix,
+					)
+				}
 				t := transfers[ix]
 				t.Timestamp = ledgerRes[i].Timestamp
 				res.created = append(res.created, t)
-			} else {
+			default:
 				e := mapCreateTransferError(ix, ledgerRes[i].Status)
 				res.failed = append(res.failed, e)
 				logger.WarnContext(

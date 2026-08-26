@@ -35,6 +35,28 @@ func TestService_Create(t *testing.T) {
 			t.Errorf("got %v error, want nil error", gotErr)
 		}
 	})
+	t.Run("existing accounts are carried through", func(t *testing.T) {
+		s := NewService(&mockPublisher{}, &mockRepo{createMock: func() (repoCreateResult, error) {
+			return repoCreateResult{
+				created:  []account{{Ledger: 1, Code: 1}, {Ledger: 1, Code: 2}},
+				existing: []repoCreateExisting{{index: 1, createdIndex: 1}},
+			}, nil
+		}})
+		got, gotErr := s.Create(ctx, []Account{{Ledger: 1, Code: 1}, {Ledger: 1, Code: 2}})
+		if gotErr != nil {
+			t.Fatalf("got %v error, want nil error", gotErr)
+		}
+		if len(got.Created) != 2 {
+			t.Errorf("got %d created accounts, want 2", len(got.Created))
+		}
+		if len(got.Failed) != 0 {
+			t.Errorf("got %d failed accounts, want 0", len(got.Failed))
+		}
+		want := []CreateExisting{{Index: 1, CreatedIndex: 1}}
+		if diff := cmp.Diff(want, got.Existing); diff != "" {
+			t.Errorf("unexpected existing entries (-want +got):\n%s", diff)
+		}
+	})
 	t.Run("an error is handled", func(t *testing.T) {
 		s := NewService(&mockPublisher{}, &mockRepo{
 			createMock: func() (repoCreateResult, error) {

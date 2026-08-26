@@ -61,6 +61,27 @@ func TestTransfer_initDefaults(t *testing.T) {
 		tx.toLedger()
 	})
 
+	t.Run("a caller-supplied ID is preserved", func(t *testing.T) {
+		tx := transfer{ID: big.NewInt(42), Ledger: 1, Code: 1}
+		tx.initDefaults()
+
+		if tx.ID.Cmp(big.NewInt(42)) != 0 {
+			t.Errorf("expected ID to stay 42, got %s", tx.ID)
+		}
+	})
+
+	t.Run("generated IDs are distinct across a batch", func(t *testing.T) {
+		seen := make(map[string]struct{}, 100)
+		for range 100 {
+			tx := transfer{Ledger: 1, Code: 1}
+			tx.initDefaults()
+			if _, dup := seen[tx.ID.String()]; dup {
+				t.Fatalf("generated a duplicate ID %s", tx.ID)
+			}
+			seen[tx.ID.String()] = struct{}{}
+		}
+	})
+
 	t.Run("explicit values are preserved", func(t *testing.T) {
 		tx := transfer{
 			DebitAccountID:  big.NewInt(10),
@@ -134,7 +155,7 @@ func TestRepository_create(t *testing.T) {
 						Status: beetle.TransferCreated,
 					},
 					{
-						Status: beetle.TransferExists,
+						Status: beetle.TransferExistsWithDifferentAmount,
 					},
 					{
 						Status: beetle.TransferCreated,
@@ -249,6 +270,175 @@ func assertFailures(t *testing.T, failed []repoCreateFailure, firstIndex, count 
 	}
 }
 
+// assertCreateResultInvariants checks the two guarantees the create result
+// makes, for any mix of created, existing and failed transfers:
+//   - every index of the request lands in exactly one of created or failed,
+//     never both and never neither; and
+//   - every existing entry points at the created transfer that the request item
+//     at its own index asked for.
+//
+// It relies on transfers carrying distinct IDs (see batchTransfers) to match a
+// created transfer back to its request index.
+func assertCreateResultInvariants(t *testing.T, transfers []transfer, res repoCreateResult) {
+	t.Helper()
+
+	indexOfID := make(map[string]int, len(transfers))
+	for i := range transfers {
+		indexOfID[transfers[i].ID.String()] = i
+	}
+
+	accountedFor := make(map[int]string, len(transfers))
+	claim := func(ix int, where string) {
+		if prev, ok := accountedFor[ix]; ok {
+			t.Errorf("index %d reported both in %s and in %s", ix, prev, where)
+			return
+		}
+		accountedFor[ix] = where
+	}
+
+	for i := range res.created {
+		ix, ok := indexOfID[res.created[i].ID.String()]
+		if !ok {
+			t.Errorf("created transfer %d has ID %s, which was never requested", i, res.created[i].ID)
+			continue
+		}
+		claim(ix, "created")
+	}
+	for i := range res.failed {
+		claim(res.failed[i].index, "failed")
+	}
+
+	for ix := range transfers {
+		if _, ok := accountedFor[ix]; !ok {
+			t.Errorf("index %d was reported in neither created nor failed", ix)
+		}
+	}
+
+	for i := range res.existing {
+		e := res.existing[i]
+		if e.index < 0 || e.index >= len(transfers) {
+			t.Errorf("existing entry %d has out-of-range index %d", i, e.index)
+			continue
+		}
+		if e.createdIndex < 0 || e.createdIndex >= len(res.created) {
+			t.Errorf("existing entry %d has createdIndex %d outside created (len %d)", i, e.createdIndex, len(res.created))
+			continue
+		}
+		if got, want := res.created[e.createdIndex].ID, transfers[e.index].ID; got.Cmp(want) != 0 {
+			t.Errorf(
+				"existing entry %d points at created transfer with ID %s, want the request item's ID %s",
+				i, got, want,
+			)
+		}
+	}
+}
+
+func TestRepository_create_existing(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("an exact-match exists counts as created, not failed", func(t *testing.T) {
+		transfers := batchTransfers(1)
+		l := newBatchLedger()
+		l.statuses = map[int]beetle.CreateTransferStatus{0: beetle.TransferExists}
+
+		res, err := l.repository().create(ctx, transfers)
+		if err != nil {
+			t.Fatalf("expected no error, got %v", err)
+		}
+		if len(res.failed) != 0 {
+			t.Fatalf("expected no failures, got %+v", res.failed)
+		}
+		if len(res.created) != 1 {
+			t.Fatalf("expected 1 created transfer, got %d", len(res.created))
+		}
+		if len(res.existing) != 1 {
+			t.Fatalf("expected 1 existing entry, got %d", len(res.existing))
+		}
+		if res.existing[0].index != 0 || res.existing[0].createdIndex != 0 {
+			t.Errorf("expected existing{index:0, createdIndex:0}, got %+v", res.existing[0])
+		}
+		if res.created[0].Timestamp != 1 {
+			t.Errorf("expected the stored transfer's timestamp 1, got %d", res.created[0].Timestamp)
+		}
+		assertCreateResultInvariants(t, transfers, res)
+	})
+
+	t.Run("a conflicting exists is still a failure", func(t *testing.T) {
+		conflicts := map[string]beetle.CreateTransferStatus{
+			"flags":             beetle.TransferExistsWithDifferentFlags,
+			"pending_id":        beetle.TransferExistsWithDifferentPendingID,
+			"timeout":           beetle.TransferExistsWithDifferentTimeout,
+			"debit_account_id":  beetle.TransferExistsWithDifferentDebitAccountID,
+			"credit_account_id": beetle.TransferExistsWithDifferentCreditAccountID,
+			"amount":            beetle.TransferExistsWithDifferentAmount,
+			"user_data_128":     beetle.TransferExistsWithDifferentUserData128,
+			"user_data_64":      beetle.TransferExistsWithDifferentUserData64,
+			"user_data_32":      beetle.TransferExistsWithDifferentUserData32,
+			"ledger":            beetle.TransferExistsWithDifferentLedger,
+			"code":              beetle.TransferExistsWithDifferentCode,
+		}
+		for name, status := range conflicts {
+			t.Run(name, func(t *testing.T) {
+				transfers := batchTransfers(1)
+				l := newBatchLedger()
+				l.statuses = map[int]beetle.CreateTransferStatus{0: status}
+
+				res, err := l.repository().create(ctx, transfers)
+				if err != nil {
+					t.Fatalf("expected no error, got %v", err)
+				}
+				if len(res.created) != 0 {
+					t.Errorf("expected no created transfers, got %d", len(res.created))
+				}
+				if len(res.existing) != 0 {
+					t.Errorf("expected no existing entries, got %d", len(res.existing))
+				}
+				assertFailures(t, res.failed, 0, 1, "transfer_exists")
+				assertCreateResultInvariants(t, transfers, res)
+			})
+		}
+	})
+
+	t.Run("a mixed batch reports each transfer under its own outcome", func(t *testing.T) {
+		transfers := batchTransfers(5)
+		l := newBatchLedger()
+		l.statuses = map[int]beetle.CreateTransferStatus{
+			1: beetle.TransferExists,
+			3: beetle.TransferCodeMustNotBeZero,
+			4: beetle.TransferExists,
+		}
+
+		res, err := l.repository().create(ctx, transfers)
+		if err != nil {
+			t.Fatalf("expected no error, got %v", err)
+		}
+		if len(res.created) != 4 {
+			t.Fatalf("expected 4 created transfers, got %d", len(res.created))
+		}
+		assertFailures(t, res.failed, 3, 1, "transfer_code_must_not_be_zero")
+
+		want := []repoCreateExisting{{index: 1, createdIndex: 1}, {index: 4, createdIndex: 3}}
+		if diff := cmp.Diff(want, res.existing, cmp.AllowUnexported(repoCreateExisting{})); diff != "" {
+			t.Errorf("unexpected existing entries (-want +got):\n%s", diff)
+		}
+		assertCreateResultInvariants(t, transfers, res)
+	})
+
+	t.Run("no existing entries are reported when nothing existed", func(t *testing.T) {
+		transfers := batchTransfers(3)
+		l := newBatchLedger()
+
+		res, err := l.repository().create(ctx, transfers)
+		if err != nil {
+			t.Fatalf("expected no error, got %v", err)
+		}
+		if len(res.existing) != 0 {
+			t.Errorf("expected no existing entries, got %+v", res.existing)
+		}
+		assertCreateResultInvariants(t, transfers, res)
+	})
+}
+
 func TestRepository_create_batching(t *testing.T) {
 	ctx := context.Background()
 	ledgerErr := errors.New("ledger error")
@@ -305,7 +495,7 @@ func TestRepository_create_batching(t *testing.T) {
 	t.Run("a failure in a later batch keeps the caller's index", func(t *testing.T) {
 		l := newBatchLedger()
 		l.statuses = map[int]beetle.CreateTransferStatus{
-			MaxDataSize + 1: beetle.TransferExists,
+			MaxDataSize + 1: beetle.TransferExistsWithDifferentAmount,
 		}
 
 		res, err := l.repository().create(ctx, batchTransfers(MaxDataSize+2))
@@ -316,6 +506,54 @@ func TestRepository_create_batching(t *testing.T) {
 			t.Errorf("expected %d created transfers, got %d", MaxDataSize+1, len(res.created))
 		}
 		assertFailures(t, res.failed, MaxDataSize+1, 1, "transfer_exists")
+	})
+
+	t.Run("an existing transfer in a later batch keeps a flat created index", func(t *testing.T) {
+		transfers := batchTransfers(MaxDataSize + 2)
+		l := newBatchLedger()
+		l.statuses = map[int]beetle.CreateTransferStatus{
+			1:               beetle.TransferExists,
+			MaxDataSize + 1: beetle.TransferExists,
+		}
+
+		res, err := l.repository().create(ctx, transfers)
+		if err != nil {
+			t.Fatalf("expected no error, got %v", err)
+		}
+		if diff := cmp.Diff([]int{MaxDataSize, 2}, l.sizes); diff != "" {
+			t.Errorf("unexpected batch sizes (-want +got):\n%s", diff)
+		}
+		if len(res.failed) != 0 {
+			t.Fatalf("expected no failures, got %+v", res.failed)
+		}
+		want := []repoCreateExisting{
+			{index: 1, createdIndex: 1},
+			{index: MaxDataSize + 1, createdIndex: MaxDataSize + 1},
+		}
+		if diff := cmp.Diff(want, res.existing, cmp.AllowUnexported(repoCreateExisting{})); diff != "" {
+			t.Errorf("unexpected existing entries (-want +got):\n%s", diff)
+		}
+		assertCreateResultInvariants(t, transfers, res)
+	})
+
+	t.Run("a failure before an existing transfer shifts its created index", func(t *testing.T) {
+		transfers := batchTransfers(MaxDataSize + 3)
+		l := newBatchLedger()
+		l.statuses = map[int]beetle.CreateTransferStatus{
+			0:               beetle.TransferCodeMustNotBeZero,
+			MaxDataSize + 2: beetle.TransferExists,
+		}
+
+		res, err := l.repository().create(ctx, transfers)
+		if err != nil {
+			t.Fatalf("expected no error, got %v", err)
+		}
+		assertFailures(t, res.failed, 0, 1, "transfer_code_must_not_be_zero")
+		want := []repoCreateExisting{{index: MaxDataSize + 2, createdIndex: MaxDataSize + 1}}
+		if diff := cmp.Diff(want, res.existing, cmp.AllowUnexported(repoCreateExisting{})); diff != "" {
+			t.Errorf("unexpected existing entries (-want +got):\n%s", diff)
+		}
+		assertCreateResultInvariants(t, transfers, res)
 	})
 
 	t.Run("a failed batch does not discard the batches before it", func(t *testing.T) {

@@ -92,6 +92,23 @@ func newAccountHandler(as accountService) *accountHandler {
 }
 
 type CreateAccountReq struct {
+	// ID is the account's idempotency key. Supplying one is what makes a
+	// retry safe: if a create's response is lost, resubmitting the identical
+	// request is recognised by its ID and reported as existing rather than
+	// creating a second account. A caller that wants that guarantee should
+	// generate the ID itself, before the first attempt, and reuse it for
+	// every retry.
+	//
+	// Omitting it has the server generate one, which is convenient for a
+	// caller that does not need retry-safety (a one-off backfill, say) but
+	// gives it no way to retry: each attempt would mint a fresh ID and create
+	// a duplicate.
+	//
+	// A caller generating its own should follow TigerBeetle's time-based
+	// scheme (48-bit millisecond timestamp, 80 random bits) rather than a
+	// random ID such as a UUIDv4 — the ledger stores accounts in an LSM tree
+	// and random IDs measurably cost throughput.
+	ID          *string      `json:"id,omitempty"`
 	UserData128 *string      `json:"user_data_128,omitempty"`
 	UserData64  *uint64      `json:"user_data_64,omitempty"`
 	UserData32  *uint32      `json:"user_data_32,omitempty"`
@@ -103,6 +120,17 @@ type CreateAccountReq struct {
 func (r CreateAccountReq) parse() (*account.Account, []validationErr) {
 	var vErr *validationErr
 	var vErrs []validationErr
+	// Only the format is checked here. An ID of zero or of the maximum
+	// 128-bit value is rejected by the ledger itself, per item, so one bad ID
+	// fails only its own account instead of the whole batch the way a
+	// validation error would.
+	var id *big.Int
+	if r.ID != nil {
+		id, vErr = parseStrToBigInt(*r.ID, "id", "ID")
+		if vErr != nil {
+			vErrs = append(vErrs, *vErr)
+		}
+	}
 	var ud128 *big.Int
 	if r.UserData128 != nil {
 		ud128, vErr = parseStrToBigInt(*r.UserData128, "user_data_128", "User data 128")
@@ -112,6 +140,7 @@ func (r CreateAccountReq) parse() (*account.Account, []validationErr) {
 	}
 
 	return &account.Account{
+		ID:          id,
 		UserData128: ud128,
 		UserData64:  derefOr(r.UserData64, uint64(0)),
 		UserData32:  derefOr(r.UserData32, uint32(0)),
@@ -121,9 +150,16 @@ func (r CreateAccountReq) parse() (*account.Account, []validationErr) {
 	}, vErrs
 }
 
+// CreateAccountResponse reports the outcome of every account in the request.
+// Every request index appears in exactly one of Created or Failed.
+//
+// Created also holds the accounts that already existed with exactly the fields
+// submitted, which is how a recognised retry looks; Existing names those. See
+// CreateExisting.
 type CreateAccountResponse struct {
-	Created []Account       `json:"created"`
-	Failed  []CreateFailure `json:"failed"`
+	Created  []Account        `json:"created"`
+	Existing []CreateExisting `json:"existing"`
+	Failed   []CreateFailure  `json:"failed"`
 }
 
 func (h *accountHandler) Create(r *http.Request) (*response[CreateAccountResponse], error) {
@@ -162,11 +198,18 @@ func (h *accountHandler) Create(r *http.Request) (*response[CreateAccountRespons
 	}
 
 	resp := CreateAccountResponse{
-		Created: make([]Account, 0, len(res.Created)),
-		Failed:  make([]CreateFailure, 0, len(res.Failed)),
+		Created:  make([]Account, 0, len(res.Created)),
+		Existing: make([]CreateExisting, 0, len(res.Existing)),
+		Failed:   make([]CreateFailure, 0, len(res.Failed)),
 	}
 	for i := range res.Created {
 		resp.Created = append(resp.Created, newAccountFromService(res.Created[i]))
+	}
+	for i := range res.Existing {
+		resp.Existing = append(resp.Existing, CreateExisting{
+			Index:        res.Existing[i].Index,
+			CreatedIndex: res.Existing[i].CreatedIndex,
+		})
 	}
 	for i := range res.Failed {
 		resp.Failed = append(resp.Failed, CreateFailure{
