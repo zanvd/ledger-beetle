@@ -14,10 +14,10 @@ type Publisher interface {
 	Publish(context.Context, string, []byte) error
 }
 
-// Batch publishes JSON-marshaled items of type T to a fixed destination
+// Group publishes JSON-marshaled items of type T to a fixed destination
 // from a background goroutine, tracking the publishes still in flight so
 // that shutdown can drain them.
-type Batch[T any] struct {
+type Group[T any] struct {
 	publisher Publisher
 	dest      string
 	noun      string
@@ -25,10 +25,10 @@ type Batch[T any] struct {
 	wg        sync.WaitGroup
 }
 
-// NewBatch returns a Batch publishing to dest. noun names the item type in
+// NewGroup returns a Group publishing to dest. noun names the item type in
 // log records, and id must return the item's ID, also for log context.
-func NewBatch[T any](p Publisher, dest, noun string, id func(T) *big.Int) *Batch[T] {
-	return &Batch[T]{
+func NewGroup[T any](p Publisher, dest, noun string, id func(T) *big.Int) *Group[T] {
+	return &Group[T]{
 		publisher: p,
 		dest:      dest,
 		noun:      noun,
@@ -45,9 +45,9 @@ func NewBatch[T any](p Publisher, dest, noun string, id func(T) *big.Int) *Batch
 // Use Wait to bound how long those goroutines may run for.
 //
 // An item that fails to marshal or publish is logged and skipped, leaving
-// the rest of the batch to be attempted, and a panic is recovered so that
+// the rest of the items to be attempted, and a panic is recovered so that
 // one bad item can neither take the process down nor wedge Wait.
-func (b *Batch[T]) Go(ctx context.Context, items []T) {
+func (b *Group[T]) Go(ctx context.Context, items []T) {
 	logger := logging.LoggerFromContext(ctx)
 
 	b.wg.Add(1)
@@ -72,7 +72,7 @@ func (b *Batch[T]) Go(ctx context.Context, items []T) {
 	}(context.WithoutCancel(ctx), items)
 }
 
-func (b *Batch[T]) Wait(ctx context.Context) error {
+func (b *Group[T]) Wait(ctx context.Context) error {
 	done := make(chan struct{})
 	go func() {
 		b.wg.Wait()

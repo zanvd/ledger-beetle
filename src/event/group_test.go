@@ -11,25 +11,24 @@ import (
 	"time"
 )
 
-// batchItem stands in for the domain types (accounts, transfers) a Batch
+// groupItem stands in for the domain types (accounts, transfers) a Group
 // publishes. failMarshal lets a test force a marshal error for one item
 // without affecting the others.
-type batchItem struct {
+type groupItem struct {
 	ID          *big.Int
 	Name        string
 	failMarshal bool
 }
 
-func (i batchItem) MarshalJSON() ([]byte, error) {
+func (i groupItem) MarshalJSON() ([]byte, error) {
 	if i.failMarshal {
 		return nil, errors.New("marshal failed")
 	}
-	// Shed MarshalJSON so this doesn't recurse.
-	type item batchItem
+	type item groupItem
 	return json.Marshal(item(i))
 }
 
-func batchItemID(i batchItem) *big.Int { return i.ID }
+func groupItemID(i groupItem) *big.Int { return i.ID }
 
 type mockPublisher struct {
 	publishMock func(ctx context.Context, dest string, payload []byte) error
@@ -42,7 +41,7 @@ func (p *mockPublisher) Publish(ctx context.Context, dest string, payload []byte
 	return p.publishMock(ctx, dest, payload)
 }
 
-func TestBatch_Go(t *testing.T) {
+func TestGroup_Go(t *testing.T) {
 	t.Run("items are published to the configured destination", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			type call struct {
@@ -56,9 +55,9 @@ func TestBatch_Go(t *testing.T) {
 					return nil
 				},
 			}
-			b := NewBatch(p, "item.create", "item", batchItemID)
+			b := NewGroup(p, "item.create", "item", groupItemID)
 
-			want := []batchItem{
+			want := []groupItem{
 				{ID: big.NewInt(1), Name: "one"},
 				{ID: big.NewInt(2), Name: "two"},
 			}
@@ -71,7 +70,7 @@ func TestBatch_Go(t *testing.T) {
 					if c.dest != "item.create" {
 						t.Errorf("call %d: got dest %q, want %q", i, c.dest, "item.create")
 					}
-					var published batchItem
+					var published groupItem
 					if err := json.Unmarshal(c.payload, &published); err != nil {
 						t.Fatalf("call %d: failed to unmarshal payload: %v", i, err)
 					}
@@ -95,10 +94,10 @@ func TestBatch_Go(t *testing.T) {
 					return nil
 				},
 			}
-			b := NewBatch(p, "item.create", "item", batchItemID)
+			b := NewGroup(p, "item.create", "item", groupItemID)
 
 			// Go returns even though the publish below is still blocked.
-			b.Go(context.Background(), []batchItem{{ID: big.NewInt(1)}})
+			b.Go(context.Background(), []groupItem{{ID: big.NewInt(1)}})
 
 			synctest.Wait()
 			select {
@@ -110,7 +109,7 @@ func TestBatch_Go(t *testing.T) {
 			close(release)
 		})
 	})
-	t.Run("nothing is published for an empty batch", func(t *testing.T) {
+	t.Run("nothing is published for an empty group of items", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			called := false
 			p := &mockPublisher{
@@ -119,20 +118,20 @@ func TestBatch_Go(t *testing.T) {
 					return nil
 				},
 			}
-			b := NewBatch(p, "item.create", "item", batchItemID)
+			b := NewGroup(p, "item.create", "item", groupItemID)
 
 			b.Go(context.Background(), nil)
 
 			synctest.Wait()
 			if called {
-				t.Error("Publish was called for an empty batch")
+				t.Error("Publish was called for an empty group of items")
 			}
 			if err := b.Wait(context.Background()); err != nil {
 				t.Errorf("got %v error, want nil error", err)
 			}
 		})
 	})
-	t.Run("a publish error does not stop the rest of the batch", func(t *testing.T) {
+	t.Run("a publish error does not stop the rest", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			calls := make(chan []byte, 3)
 			p := &mockPublisher{
@@ -141,9 +140,9 @@ func TestBatch_Go(t *testing.T) {
 					return errors.New("publish failed")
 				},
 			}
-			b := NewBatch(p, "item.create", "item", batchItemID)
+			b := NewGroup(p, "item.create", "item", groupItemID)
 
-			b.Go(context.Background(), []batchItem{
+			b.Go(context.Background(), []groupItem{
 				{ID: big.NewInt(1)},
 				{ID: big.NewInt(2)},
 				{ID: big.NewInt(3)},
@@ -164,9 +163,9 @@ func TestBatch_Go(t *testing.T) {
 					return nil
 				},
 			}
-			b := NewBatch(p, "item.create", "item", batchItemID)
+			b := NewGroup(p, "item.create", "item", groupItemID)
 
-			b.Go(context.Background(), []batchItem{
+			b.Go(context.Background(), []groupItem{
 				{ID: big.NewInt(1), Name: "one"},
 				{ID: big.NewInt(2), Name: "two", failMarshal: true},
 				{ID: big.NewInt(3), Name: "three"},
@@ -177,7 +176,7 @@ func TestBatch_Go(t *testing.T) {
 				t.Fatalf("got %d publish calls, want 2", got)
 			}
 			for _, wantName := range []string{"one", "three"} {
-				var published batchItem
+				var published groupItem
 				if err := json.Unmarshal(<-calls, &published); err != nil {
 					t.Fatalf("failed to unmarshal payload: %v", err)
 				}
@@ -196,9 +195,9 @@ func TestBatch_Go(t *testing.T) {
 					panic("boom")
 				},
 			}
-			b := NewBatch(p, "item.create", "item", batchItemID)
+			b := NewGroup(p, "item.create", "item", groupItemID)
 
-			b.Go(context.Background(), []batchItem{{ID: big.NewInt(1)}})
+			b.Go(context.Background(), []groupItem{{ID: big.NewInt(1)}})
 
 			synctest.Wait()
 			select {
@@ -226,10 +225,10 @@ func TestBatch_Go(t *testing.T) {
 					return nil
 				},
 			}
-			b := NewBatch(p, "item.create", "item", batchItemID)
+			b := NewGroup(p, "item.create", "item", groupItemID)
 
 			ctx, cancel := context.WithCancel(context.WithValue(context.Background(), ctxKey{}, "value"))
-			b.Go(ctx, []batchItem{{ID: big.NewInt(1)}})
+			b.Go(ctx, []groupItem{{ID: big.NewInt(1)}})
 
 			// The request that produced the item is over, but the item is
 			// already committed, so publishing it must still go ahead.
@@ -252,7 +251,7 @@ func TestBatch_Go(t *testing.T) {
 	})
 }
 
-func TestBatch_Wait(t *testing.T) {
+func TestGroup_Wait(t *testing.T) {
 	t.Run("waits for an in-flight publish to finish", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			release := make(chan struct{})
@@ -262,9 +261,9 @@ func TestBatch_Wait(t *testing.T) {
 					return nil
 				},
 			}
-			b := NewBatch(p, "item.create", "item", batchItemID)
+			b := NewGroup(p, "item.create", "item", groupItemID)
 
-			b.Go(context.Background(), []batchItem{{ID: big.NewInt(1)}})
+			b.Go(context.Background(), []groupItem{{ID: big.NewInt(1)}})
 
 			waitErr := make(chan error, 1)
 			go func() { waitErr <- b.Wait(context.Background()) }()
@@ -288,7 +287,7 @@ func TestBatch_Wait(t *testing.T) {
 			}
 		})
 	})
-	t.Run("waits for every batch started by Go", func(t *testing.T) {
+	t.Run("waits for every call to Go", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			release := make(chan struct{})
 			p := &mockPublisher{
@@ -297,10 +296,10 @@ func TestBatch_Wait(t *testing.T) {
 					return nil
 				},
 			}
-			b := NewBatch(p, "item.create", "item", batchItemID)
+			b := NewGroup(p, "item.create", "item", groupItemID)
 
-			b.Go(context.Background(), []batchItem{{ID: big.NewInt(1)}})
-			b.Go(context.Background(), []batchItem{{ID: big.NewInt(2)}})
+			b.Go(context.Background(), []groupItem{{ID: big.NewInt(1)}})
+			b.Go(context.Background(), []groupItem{{ID: big.NewInt(2)}})
 
 			waitErr := make(chan error, 1)
 			go func() { waitErr <- b.Wait(context.Background()) }()
@@ -320,7 +319,7 @@ func TestBatch_Wait(t *testing.T) {
 					t.Errorf("got %v error, want nil error", err)
 				}
 			default:
-				t.Fatal("Wait did not return after both batches finished")
+				t.Fatal("Wait did not return after both calls finished")
 			}
 		})
 	})
@@ -334,9 +333,9 @@ func TestBatch_Wait(t *testing.T) {
 					return nil
 				},
 			}
-			b := NewBatch(p, "item.create", "widget", batchItemID)
+			b := NewGroup(p, "item.create", "widget", groupItemID)
 
-			b.Go(context.Background(), []batchItem{{ID: big.NewInt(1)}})
+			b.Go(context.Background(), []groupItem{{ID: big.NewInt(1)}})
 
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Millisecond)
 			defer cancel()
@@ -355,7 +354,7 @@ func TestBatch_Wait(t *testing.T) {
 	})
 	t.Run("returns immediately when nothing is in flight", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
-			b := NewBatch(&mockPublisher{}, "item.create", "item", batchItemID)
+			b := NewGroup(&mockPublisher{}, "item.create", "item", groupItemID)
 
 			if err := b.Wait(context.Background()); err != nil {
 				t.Errorf("got %v error, want nil error", err)

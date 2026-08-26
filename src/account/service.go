@@ -10,13 +10,13 @@ import (
 )
 
 type Service struct {
-	pubBatch *event.Batch[Account]
+	pubGroup *event.Group[Account]
 	repo     repo
 }
 
 func NewService(p publisher, r repo) *Service {
 	return &Service{
-		pubBatch: event.NewBatch(p, CreateAccDest, "account", func(a Account) *big.Int { return a.ID }),
+		pubGroup: event.NewGroup(p, CreateAccDest, "account", func(a Account) *big.Int { return a.ID }),
 		repo:     r,
 	}
 }
@@ -119,13 +119,13 @@ func (s Service) Create(ctx context.Context, accounts []Account) (CreateResult, 
 		})
 	}
 
-	s.pubBatch.Go(ctx, res.Created)
+	s.pubGroup.Go(ctx, res.Created)
 
 	return res, nil
 }
 
 func (s Service) Close(ctx context.Context) error {
-	return s.pubBatch.Wait(ctx)
+	return s.pubGroup.Wait(ctx)
 }
 
 func (s Service) List(ctx context.Context, ids []*big.Int) ([]Account, error) {
