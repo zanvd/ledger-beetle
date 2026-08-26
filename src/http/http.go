@@ -280,3 +280,37 @@ type validationErr struct {
 	Key   string `json:"key"`
 	Msg   string `json:"message"`
 }
+
+// importedUniformityErrs reports a validation error for every item of a create
+// request whose "imported" flag disagrees with the first item's.
+//
+// TigerBeetle requires every event in a single create_accounts/create_transfers
+// call to agree on that flag, and rejects a mixed batch per item with
+// imported_event_expected/imported_event_not_expected. A request larger than
+// one TigerBeetle batch is split into several here (see chunk.Plan) on
+// boundaries the caller cannot see, so leaving a mixed request to the ledger
+// would make which items fail depend on where that split happened to land.
+// Refusing it up front keeps the failure deterministic and names every
+// offending index instead.
+//
+// A uniform request costs one pass and no allocation.
+func importedUniformityErrs(n int, imported func(i int) bool) []validationErr {
+	if n < 2 {
+		return nil
+	}
+
+	first := imported(0)
+	var vErrs []validationErr
+	for i := 1; i < n; i++ {
+		if imported(i) == first {
+			continue
+		}
+		vErrs = append(vErrs, validationErr{
+			Index: i,
+			Field: "flags.imported",
+			Key:   "mixed_imported_batch",
+			Msg:   "Every item of a create request must either all set the imported flag or all leave it unset.",
+		})
+	}
+	return vErrs
+}

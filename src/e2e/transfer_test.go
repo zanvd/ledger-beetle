@@ -835,7 +835,7 @@ func TestTransferCallerSuppliedID(t *testing.T) {
 		}
 		if second.Created[0].Timestamp != first.Created[0].Timestamp {
 			t.Errorf(
-				"got timestamp %d on a retry, want the original %d",
+				"got timestamp %q on a retry, want the original %q",
 				second.Created[0].Timestamp, first.Created[0].Timestamp,
 			)
 		}

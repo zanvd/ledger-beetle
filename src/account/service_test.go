@@ -387,7 +387,7 @@ func TestService_ListBalances(t *testing.T) {
 // Timestamp is the cursor a caller pages a query with, so it has to survive
 // the read path — but must not ride along on a create, which TigerBeetle
 // rejects unless the timestamp is zero.
-func TestAccount_TimestampCrossesReadPathOnly(t *testing.T) {
+func TestAccount_TimestampCrossesBothPaths(t *testing.T) {
 	t.Run("the read path keeps it", func(t *testing.T) {
 		got := newAccountFromRepo(account{ID: big.NewInt(1), Timestamp: 4242})
 		if got.Timestamp != 4242 {
@@ -395,8 +395,15 @@ func TestAccount_TimestampCrossesReadPathOnly(t *testing.T) {
 		}
 	})
 
-	t.Run("the create path drops it", func(t *testing.T) {
+	t.Run("the create path keeps it", func(t *testing.T) {
 		got := Account{ID: big.NewInt(1), Timestamp: 4242}.toRepo()
+		if got.Timestamp != 4242 {
+			t.Errorf("expected timestamp 4242, got %d", got.Timestamp)
+		}
+	})
+
+	t.Run("a create that supplies no timestamp stays zero", func(t *testing.T) {
+		got := Account{ID: big.NewInt(1)}.toRepo()
 		if got.Timestamp != 0 {
 			t.Errorf("expected timestamp 0, got %d", got.Timestamp)
 		}

@@ -16,6 +16,56 @@ import (
 
 const reqIDLen = 16
 
+func TestImportedUniformityErrs(t *testing.T) {
+	tests := []struct {
+		name     string
+		imported []bool
+		want     []int
+	}{
+		{name: "empty request", imported: nil},
+		{name: "a single non-imported item", imported: []bool{false}},
+		{name: "a single imported item", imported: []bool{true}},
+		{name: "all non-imported", imported: []bool{false, false, false}},
+		{name: "all imported", imported: []bool{true, true, true}},
+		{name: "one imported among non-imported", imported: []bool{false, true, false}, want: []int{1}},
+		{name: "one non-imported among imported", imported: []bool{true, false, true}, want: []int{1}},
+		{name: "several disagree", imported: []bool{false, true, false, true, true}, want: []int{1, 3, 4}},
+		{name: "the first item sets the expectation", imported: []bool{true, false, false}, want: []int{1, 2}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := importedUniformityErrs(len(tt.imported), func(i int) bool { return tt.imported[i] })
+
+			if tt.want == nil {
+				if got != nil {
+					t.Fatalf("expected no validation errors, got %+v", got)
+				}
+				return
+			}
+
+			gotIndexes := make([]int, 0, len(got))
+			for _, vErr := range got {
+				if vErr.Field != "flags.imported" {
+					t.Errorf("got field %q, want \"flags.imported\"", vErr.Field)
+				}
+				if vErr.Key != "mixed_imported_batch" {
+					t.Errorf("got key %q, want \"mixed_imported_batch\"", vErr.Key)
+				}
+				gotIndexes = append(gotIndexes, vErr.Index)
+			}
+			if len(gotIndexes) != len(tt.want) {
+				t.Fatalf("got indexes %v, want %v", gotIndexes, tt.want)
+			}
+			for i := range tt.want {
+				if gotIndexes[i] != tt.want[i] {
+					t.Fatalf("got indexes %v, want %v", gotIndexes, tt.want)
+				}
+			}
+		})
+	}
+}
+
 func TestGenerateReqID(t *testing.T) {
 	const n = 1000
 

@@ -12,6 +12,7 @@ import (
 	"math/big"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -222,6 +223,16 @@ func (c *client) queryAccountsErr(ctx context.Context, t *testing.T, query url.V
 
 func ptr[T any](v T) *T {
 	return &v
+}
+
+func parseTimestamp(t *testing.T, raw string) uint64 {
+	t.Helper()
+
+	v, err := strconv.ParseUint(raw, 10, 64)
+	if err != nil {
+		t.Fatalf("error parsing timestamp %q: %v", raw, err)
+	}
+	return v
 }
 
 // randomID returns a decimal string that (with overwhelming probability)

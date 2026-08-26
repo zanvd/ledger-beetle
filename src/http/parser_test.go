@@ -141,6 +141,163 @@ func TestParseStrToBigInt(t *testing.T) {
 	}
 }
 
+func TestParseStrToUint64(t *testing.T) {
+	tests := []struct {
+		name         string
+		input        string
+		wantVal      uint64
+		wantErrField string
+		wantErrKey   string
+	}{
+		{name: "valid zero", input: "0", wantVal: 0},
+		{name: "valid nanosecond timestamp", input: "1700000000000000000", wantVal: 1700000000000000000},
+		{name: "valid max 64-bit value", input: "18446744073709551615", wantVal: 18446744073709551615},
+		{name: "invalid non-numeric string", input: "abc", wantErrField: "timestamp", wantErrKey: "invalid_timestamp"},
+		{name: "invalid empty string", input: "", wantErrField: "timestamp", wantErrKey: "invalid_timestamp"},
+		{name: "invalid float string", input: "3.14", wantErrField: "timestamp", wantErrKey: "invalid_timestamp"},
+		{name: "invalid hex string", input: "0xFF", wantErrField: "timestamp", wantErrKey: "invalid_timestamp"},
+		{name: "invalid leading plus", input: "+1", wantErrField: "timestamp", wantErrKey: "invalid_timestamp"},
+		{name: "negative integer", input: "-1", wantErrField: "timestamp", wantErrKey: "negative_timestamp"},
+		{
+			name:         "out of bounds 65-bit value",
+			input:        "18446744073709551616", // 2^64
+			wantErrField: "timestamp",
+			wantErrKey:   "out_of_bounds_timestamp",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			gotVal, gotErr := parseStrToUint64(tt.input, "timestamp", "Timestamp")
+
+			if tt.wantErrKey == "" {
+				if gotErr != nil {
+					t.Fatalf("expected no error, got %+v", gotErr)
+				}
+				if gotVal != tt.wantVal {
+					t.Errorf("value mismatch: got %d, want %d", gotVal, tt.wantVal)
+				}
+				return
+			}
+
+			if gotErr == nil {
+				t.Fatalf("expected error with key %q, got nil (value=%d)", tt.wantErrKey, gotVal)
+			}
+			if gotErr.Field != tt.wantErrField {
+				t.Errorf("expected error field %q, got %q", tt.wantErrField, gotErr.Field)
+			}
+			if gotErr.Key != tt.wantErrKey {
+				t.Errorf("expected error key %q, got %q", tt.wantErrKey, gotErr.Key)
+			}
+		})
+	}
+}
+
+func TestParseStrToUint64_KeysMatchBigInt(t *testing.T) {
+	for _, input := range []string{"abc", "-1", ""} {
+		t.Run(input, func(t *testing.T) {
+			_, uintErr := parseStrToUint64(input, "field", "Field")
+			_, bigErr := parseStrToBigInt(input, "field", "Field")
+
+			if uintErr == nil || bigErr == nil {
+				t.Fatalf("expected both parsers to fail, got %+v and %+v", uintErr, bigErr)
+			}
+			if uintErr.Key != bigErr.Key {
+				t.Errorf("key mismatch: uint64 %q, big.Int %q", uintErr.Key, bigErr.Key)
+			}
+			if uintErr.Field != bigErr.Field {
+				t.Errorf("field mismatch: uint64 %q, big.Int %q", uintErr.Field, bigErr.Field)
+			}
+		})
+	}
+}
+
+func TestParseCreateTimestamp(t *testing.T) {
+	tests := []struct {
+		name       string
+		raw        *string
+		imported   bool
+		wantVal    uint64
+		wantErrKey string
+	}{
+		{name: "absent and not imported", raw: nil, imported: false},
+		{
+			name:     "supplied and imported",
+			raw:      ptrTo("1700000000000000000"),
+			imported: true,
+			wantVal:  1700000000000000000,
+		},
+		{
+			name:       "absent but imported",
+			raw:        nil,
+			imported:   true,
+			wantErrKey: "missing_timestamp",
+		},
+		{
+			name:       "explicitly zero but imported",
+			raw:        ptrTo("0"),
+			imported:   true,
+			wantErrKey: "missing_timestamp",
+		},
+		{
+			name:       "supplied but not imported",
+			raw:        ptrTo("1700000000000000000"),
+			imported:   false,
+			wantErrKey: "unexpected_timestamp",
+		},
+		{
+			name:     "explicitly zero and not imported",
+			raw:      ptrTo("0"),
+			imported: false,
+		},
+		{
+			name:       "malformed reports the parse error, not the flag mismatch",
+			raw:        ptrTo("abc"),
+			imported:   true,
+			wantErrKey: "invalid_timestamp",
+		},
+		{
+			name:       "malformed while not imported still reports the parse error",
+			raw:        ptrTo("abc"),
+			imported:   false,
+			wantErrKey: "invalid_timestamp",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, gotErr := parseCreateTimestamp(tt.raw, tt.imported)
+
+			if tt.wantErrKey == "" {
+				if gotErr != nil {
+					t.Fatalf("expected no error, got %+v", gotErr)
+				}
+				if got != tt.wantVal {
+					t.Errorf("expected timestamp %d, got %d", tt.wantVal, got)
+				}
+				return
+			}
+
+			if gotErr == nil {
+				t.Fatalf("expected error with key %q, got nil (value=%d)", tt.wantErrKey, got)
+			}
+			if gotErr.Key != tt.wantErrKey {
+				t.Errorf("expected error key %q, got %q", tt.wantErrKey, gotErr.Key)
+			}
+			if gotErr.Field != "timestamp" {
+				t.Errorf("expected error field %q, got %q", "timestamp", gotErr.Field)
+			}
+			if got != 0 {
+				t.Errorf("expected a zero timestamp alongside an error, got %d", got)
+			}
+		})
+	}
+}
+
+func ptrTo[T any](v T) *T {
+	return &v
+}
+
 func TestParseUintQuery(t *testing.T) {
 	tests := []struct {
 		name       string

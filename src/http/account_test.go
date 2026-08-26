@@ -375,6 +375,201 @@ func TestCreateAccountReq_Parse_id(t *testing.T) {
 	})
 }
 
+func TestCreateAccountReq_Parse_timestamp(t *testing.T) {
+	const historical = "1700000000000000000"
+
+	t.Run("an imported account carries its timestamp and flag through", func(t *testing.T) {
+		ts := historical
+		req := CreateAccountReq{
+			Ledger:    1,
+			Code:      1,
+			Flags:     AccountFlags{Imported: true},
+			Timestamp: &ts,
+		}
+
+		got, vErrs := req.parse()
+		if vErrs != nil {
+			t.Fatalf("got validation errors %+v, want none", vErrs)
+		}
+		if got.Timestamp != 1700000000000000000 {
+			t.Errorf("got timestamp %d, want 1700000000000000000", got.Timestamp)
+		}
+		if !accountFlagsFromUint16(got.Flags).Imported {
+			t.Errorf("got flags %016b, want the imported bit set", got.Flags)
+		}
+	})
+
+	t.Run("a non-imported account parses to a zero timestamp", func(t *testing.T) {
+		req := CreateAccountReq{Ledger: 1, Code: 1}
+
+		got, vErrs := req.parse()
+		if vErrs != nil {
+			t.Fatalf("got validation errors %+v, want none", vErrs)
+		}
+		if got.Timestamp != 0 {
+			t.Errorf("got timestamp %d, want 0", got.Timestamp)
+		}
+	})
+
+	t.Run("a timestamp without the imported flag is rejected", func(t *testing.T) {
+		ts := historical
+		req := CreateAccountReq{Ledger: 1, Code: 1, Timestamp: &ts}
+
+		_, vErrs := req.parse()
+		if len(vErrs) != 1 {
+			t.Fatalf("got %d validation errors, want 1: %+v", len(vErrs), vErrs)
+		}
+		if vErrs[0].Field != "timestamp" || vErrs[0].Key != "unexpected_timestamp" {
+			t.Errorf("got %+v, want an unexpected_timestamp error on \"timestamp\"", vErrs[0])
+		}
+	})
+
+	t.Run("the imported flag without a timestamp is rejected", func(t *testing.T) {
+		req := CreateAccountReq{Ledger: 1, Code: 1, Flags: AccountFlags{Imported: true}}
+
+		_, vErrs := req.parse()
+		if len(vErrs) != 1 {
+			t.Fatalf("got %d validation errors, want 1: %+v", len(vErrs), vErrs)
+		}
+		if vErrs[0].Field != "timestamp" || vErrs[0].Key != "missing_timestamp" {
+			t.Errorf("got %+v, want a missing_timestamp error on \"timestamp\"", vErrs[0])
+		}
+	})
+
+	t.Run("a malformed timestamp is rejected", func(t *testing.T) {
+		tests := []struct {
+			name string
+			ts   string
+			key  string
+		}{
+			{"not a number", "abc", "invalid_timestamp"},
+			{"empty", "", "invalid_timestamp"},
+			{"negative", "-1", "negative_timestamp"},
+			{"above 64 bits", "18446744073709551616", "out_of_bounds_timestamp"},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				req := CreateAccountReq{
+					Ledger:    1,
+					Code:      1,
+					Flags:     AccountFlags{Imported: true},
+					Timestamp: &tt.ts,
+				}
+
+				_, vErrs := req.parse()
+				if len(vErrs) != 1 {
+					t.Fatalf("got %d validation errors, want 1: %+v", len(vErrs), vErrs)
+				}
+				if vErrs[0].Field != "timestamp" {
+					t.Errorf("got field %q, want \"timestamp\"", vErrs[0].Field)
+				}
+				if vErrs[0].Key != tt.key {
+					t.Errorf("got key %q, want %q", vErrs[0].Key, tt.key)
+				}
+			})
+		}
+	})
+}
+
+func TestAccountHandler_Create_imported(t *testing.T) {
+	const historical = "1700000000000000000"
+
+	body := func(reqs ...CreateAccountReq) io.Reader {
+		jb, err := json.Marshal(reqs)
+		if err != nil {
+			t.Fatalf("error marshalling request: %v", err)
+		}
+		return bytes.NewBuffer(jb)
+	}
+
+	t.Run("a uniformly imported batch reaches the service with its timestamps", func(t *testing.T) {
+		var got []account.Account
+		h := newAccountHandler(mockAccountService{
+			createMock: func() (account.CreateResult, error) {
+				return account.CreateResult{}, nil
+			},
+			createCapture: func(as []account.Account) { got = as },
+		})
+
+		first, second := historical, "1700000000000000001"
+		r := httptest.NewRequest(http.MethodPost, "/account", body(
+			CreateAccountReq{Ledger: 1, Code: 1, Flags: AccountFlags{Imported: true}, Timestamp: &first},
+			CreateAccountReq{Ledger: 1, Code: 1, Flags: AccountFlags{Imported: true}, Timestamp: &second},
+		))
+
+		if _, err := h.Create(r); err != nil {
+			t.Fatalf("expected no error, got %v", err)
+		}
+		if len(got) != 2 {
+			t.Fatalf("expected 2 accounts to reach the service, got %d", len(got))
+		}
+		if got[0].Timestamp != 1700000000000000000 || got[1].Timestamp != 1700000000000000001 {
+			t.Errorf("got timestamps %d and %d, want 1700000000000000000 and 1700000000000000001",
+				got[0].Timestamp, got[1].Timestamp)
+		}
+	})
+
+	t.Run("a batch mixing imported and non-imported accounts is refused", func(t *testing.T) {
+		called := false
+		h := newAccountHandler(mockAccountService{
+			createMock: func() (account.CreateResult, error) {
+				called = true
+				return account.CreateResult{}, nil
+			},
+		})
+
+		ts := historical
+		r := httptest.NewRequest(http.MethodPost, "/account", body(
+			CreateAccountReq{Ledger: 1, Code: 1, Flags: AccountFlags{Imported: true}, Timestamp: &ts},
+			CreateAccountReq{Ledger: 1, Code: 1},
+		))
+
+		_, err := h.Create(r)
+		if called {
+			t.Error("expected the ledger never to be called for a mixed batch")
+		}
+
+		var he *handlerError
+		if !errors.As(err, &he) {
+			t.Fatalf("error is not a handlerError: %v", err)
+		}
+		if he.code != http.StatusUnprocessableEntity {
+			t.Errorf("expected code %d, got %d", http.StatusUnprocessableEntity, he.code)
+		}
+		want := []validationErr{{
+			Index: 1,
+			Field: "flags.imported",
+			Key:   "mixed_imported_batch",
+			Msg:   "Every item of a create request must either all set the imported flag or all leave it unset.",
+		}}
+		if diff := cmp.Diff(want, he.validationErrors); diff != "" {
+			t.Errorf("validation errors mismatch (-want +got):\n%s", diff)
+		}
+	})
+
+	t.Run("a per-item error takes precedence over the uniformity error", func(t *testing.T) {
+		h := newAccountHandler(mockAccountService{})
+
+		r := httptest.NewRequest(http.MethodPost, "/account", body(
+			CreateAccountReq{Ledger: 1, Code: 1, Flags: AccountFlags{Imported: true}},
+			CreateAccountReq{Ledger: 1, Code: 1},
+		))
+
+		_, err := h.Create(r)
+
+		var he *handlerError
+		if !errors.As(err, &he) {
+			t.Fatalf("error is not a handlerError: %v", err)
+		}
+		if len(he.validationErrors) != 1 {
+			t.Fatalf("got %d validation errors, want 1: %+v", len(he.validationErrors), he.validationErrors)
+		}
+		if he.validationErrors[0].Key != "missing_timestamp" {
+			t.Errorf("got key %q, want \"missing_timestamp\"", he.validationErrors[0].Key)
+		}
+	})
+}
+
 func TestAccountHandler_Create_existing(t *testing.T) {
 	accounts := []account.Account{baseAccount(1), baseAccount(2)}
 	h := newAccountHandler(mockAccountService{createMock: func() (account.CreateResult, error) {
@@ -423,6 +618,7 @@ func TestAccountFlags_ToUint16(t *testing.T) {
 		{name: "debits must not exceed credits", flags: AccountFlags{DebitsMustNotExceedCredits: true}, want: 1 << 1},
 		{name: "credits must not exceed debits", flags: AccountFlags{CreditsMustNotExceedDebits: true}, want: 1 << 2},
 		{name: "history", flags: AccountFlags{History: true}, want: 1 << 3},
+		{name: "imported", flags: AccountFlags{Imported: true}, want: 1 << 4},
 		{name: "closed", flags: AccountFlags{Closed: true}, want: 1 << 5},
 		{
 			name: "all flags combined",
@@ -431,9 +627,10 @@ func TestAccountFlags_ToUint16(t *testing.T) {
 				DebitsMustNotExceedCredits: true,
 				CreditsMustNotExceedDebits: true,
 				History:                    true,
+				Imported:                   true,
 				Closed:                     true,
 			},
-			want: 1<<0 | 1<<1 | 1<<2 | 1<<3 | 1<<5,
+			want: 1<<0 | 1<<1 | 1<<2 | 1<<3 | 1<<4 | 1<<5,
 		},
 	}
 	for _, tt := range tests {
@@ -456,16 +653,17 @@ func TestAccountFlagsFromUint16(t *testing.T) {
 		{name: "debits must not exceed credits", flags: 1 << 1, want: AccountFlags{DebitsMustNotExceedCredits: true}},
 		{name: "credits must not exceed debits", flags: 1 << 2, want: AccountFlags{CreditsMustNotExceedDebits: true}},
 		{name: "history", flags: 1 << 3, want: AccountFlags{History: true}},
+		{name: "imported", flags: 1 << 4, want: AccountFlags{Imported: true}},
 		{name: "closed", flags: 1 << 5, want: AccountFlags{Closed: true}},
-		{name: "the imported bit is ignored", flags: 1 << 4, want: AccountFlags{}},
 		{
 			name:  "all supported flags combined",
-			flags: 1<<0 | 1<<1 | 1<<2 | 1<<3 | 1<<5,
+			flags: 1<<0 | 1<<1 | 1<<2 | 1<<3 | 1<<4 | 1<<5,
 			want: AccountFlags{
 				Linked:                     true,
 				DebitsMustNotExceedCredits: true,
 				CreditsMustNotExceedDebits: true,
 				History:                    true,
+				Imported:                   true,
 				Closed:                     true,
 			},
 		},
@@ -527,7 +725,7 @@ func TestNewAccountFromService(t *testing.T) {
 		Ledger:         1,
 		Code:           10,
 		Flags:          AccountFlags{},
-		Timestamp:      4242,
+		Timestamp:      "4242",
 	}
 	if diff := cmp.Diff(want, got); diff != "" {
 		t.Errorf("mismatch (-want +got):\n%s", diff)
@@ -736,7 +934,7 @@ func TestNewAccountBalanceFromService(t *testing.T) {
 		DebitsPosted:   "2",
 		CreditsPending: "3",
 		CreditsPosted:  "4",
-		Timestamp:      100,
+		Timestamp:      "100",
 	}
 	if diff := cmp.Diff(want, got); diff != "" {
 		t.Errorf("mismatch (-want +got):\n%s", diff)
@@ -1099,7 +1297,11 @@ var baseAccount = func(id int64) account.Account {
 }
 
 type mockAccountService struct {
-	createMock       func() (account.CreateResult, error)
+	createMock func() (account.CreateResult, error)
+	// createCapture, when set, receives the accounts Create was called with,
+	// for tests asserting on what the handler passed down rather than on what
+	// it returned.
+	createCapture    func([]account.Account)
 	listMock         func([]*big.Int) ([]account.Account, error)
 	listBalancesMock func(account.BalanceFilter) ([]account.Balance, error)
 	queryMock        func(account.QueryFilter) ([]account.Account, error)
@@ -1113,7 +1315,10 @@ func (s mockAccountService) ListBalances(_ context.Context, f account.BalanceFil
 	return s.listBalancesMock(f)
 }
 
-func (s mockAccountService) Create(_ context.Context, _ []account.Account) (account.CreateResult, error) {
+func (s mockAccountService) Create(_ context.Context, as []account.Account) (account.CreateResult, error) {
+	if s.createCapture != nil {
+		s.createCapture(as)
+	}
 	return s.createMock()
 }
 

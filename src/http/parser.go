@@ -1,6 +1,7 @@
 package http
 
 import (
+	"errors"
 	"fmt"
 	"math/big"
 	"net/http"
@@ -31,6 +32,72 @@ func parseStrToBigInt(str string, fieldKey string, fieldName string) (*big.Int, 
 		}
 	}
 	return bigInt, nil
+}
+
+// parseStrToUint64 parses a decimal string into a uint64.
+//
+// Values this wide are carried as strings rather than JSON numbers on purpose:
+// a TigerBeetle timestamp is nanoseconds since the Unix epoch, around 1.7e18,
+// far past the 2^53 a JSON number is safely representable in, so a client that
+// parses JSON numbers as doubles would silently round it.
+func parseStrToUint64(str string, fieldKey string, fieldName string) (uint64, *validationErr) {
+	// ParseUint rejects a leading minus as a syntax error, so the negative
+	// case is separated out first to keep its key distinct.
+	if strings.HasPrefix(str, "-") {
+		return 0, &validationErr{
+			Field: fieldKey,
+			Key:   fmt.Sprintf("negative_%s", fieldKey),
+			Msg:   fmt.Sprintf("%s should not be negative.", fieldName),
+		}
+	}
+
+	v, err := strconv.ParseUint(str, 10, 64)
+	if errors.Is(err, strconv.ErrRange) {
+		return 0, &validationErr{
+			Field: fieldKey,
+			Key:   fmt.Sprintf("out_of_bounds_%s", fieldKey),
+			Msg:   fmt.Sprintf("%s should be at most 64 bits.", fieldName),
+		}
+	}
+	if err != nil {
+		return 0, &validationErr{
+			Field: fieldKey,
+			Key:   fmt.Sprintf("invalid_%s", fieldKey),
+			Msg:   fmt.Sprintf("%s should be a base 10 unsigned integer.", fieldName),
+		}
+	}
+	return v, nil
+}
+
+// parseCreateTimestamp parses the optional timestamp of one create request
+// item and checks it against that item's "imported" flag, which is the only
+// thing the field is for: TigerBeetle takes the caller's timestamp when the
+// flag is set and rejects a non-zero one when it is not.
+func parseCreateTimestamp(raw *string, imported bool) (uint64, *validationErr) {
+	var timestamp uint64
+	if raw != nil {
+		var vErr *validationErr
+		if timestamp, vErr = parseStrToUint64(*raw, "timestamp", "Timestamp"); vErr != nil {
+			return 0, vErr
+		}
+	}
+
+	switch {
+	case imported && timestamp == 0:
+		return 0, &validationErr{
+			Field: "timestamp",
+			Key:   "missing_timestamp",
+			Msg:   "Timestamp is required, and must not be zero, when the imported flag is set.",
+		}
+	case !imported && timestamp != 0:
+		return 0, &validationErr{
+			Field: "timestamp",
+			Key:   "unexpected_timestamp",
+			Msg:   "Timestamp may only be set when the imported flag is set.",
+		}
+	}
+
+	return timestamp, nil
 }
 
 // parseUintQuery parses an optional unsigned integer query parameter. An

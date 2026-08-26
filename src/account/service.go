@@ -55,8 +55,6 @@ func newAccountFromRepo(a account) Account {
 	}
 }
 
-// toRepo deliberately omits Timestamp: it is only ever set on the read path,
-// and TigerBeetle rejects a create carrying a non-zero timestamp.
 func (a Account) toRepo() account {
 	return account{
 		ID:             a.ID,
@@ -71,6 +69,7 @@ func (a Account) toRepo() account {
 		Ledger:         a.Ledger,
 		Code:           a.Code,
 		Flags:          a.Flags,
+		Timestamp:      a.Timestamp,
 	}
 }
 

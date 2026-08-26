@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math/big"
 	"net/http"
+	"strconv"
 
 	"ledger-beetle/logging"
 	"ledger-beetle/transfer"
@@ -24,7 +25,7 @@ type Transfer struct {
 	Ledger          uint32        `json:"ledger"`
 	Code            uint16        `json:"code"`
 	Flags           TransferFlags `json:"flags"`
-	Timestamp       uint64        `json:"timestamp"`
+	Timestamp       string        `json:"timestamp"`
 }
 
 func newTransferFromService(t transfer.Transfer) Transfer {
@@ -41,14 +42,12 @@ func newTransferFromService(t transfer.Transfer) Transfer {
 		Ledger:          t.Ledger,
 		Code:            t.Code,
 		Flags:           transferFlagsFromUint16(t.Flags),
-		Timestamp:       t.Timestamp,
+		Timestamp:       strconv.FormatUint(t.Timestamp, 10),
 	}
 }
 
 // TransferFlags mirrors TigerBeetle's transfer flags bitmask
-// (see https://docs.tigerbeetle.com/reference/transfer/#flags), except for
-// "imported", which requires caller-supplied timestamps and batch-ordering
-// guarantees this API doesn't yet support.
+// (see https://docs.tigerbeetle.com/reference/transfer/#flags).
 type TransferFlags struct {
 	Linked              bool `json:"linked"`
 	Pending             bool `json:"pending"`
@@ -58,6 +57,7 @@ type TransferFlags struct {
 	BalancingCredit     bool `json:"balancing_credit"`
 	ClosingDebit        bool `json:"closing_debit"`
 	ClosingCredit       bool `json:"closing_credit"`
+	Imported            bool `json:"imported"`
 }
 
 // bits returns each flag paired with its TigerBeetle bit position, declared
@@ -73,6 +73,7 @@ func (f *TransferFlags) bits() []flagBit {
 		{5, &f.BalancingCredit},
 		{6, &f.ClosingDebit},
 		{7, &f.ClosingCredit},
+		{8, &f.Imported},
 	}
 }
 
@@ -125,6 +126,31 @@ type CreateTransferRequest struct {
 	Ledger          *uint32       `json:"ledger,omitempty"`
 	Code            *uint16       `json:"code,omitempty"`
 	Flags           TransferFlags `json:"flags,omitempty"`
+	// Timestamp is the transfer's own commit time, in nanoseconds since the
+	// Unix epoch as a decimal string. It belongs exclusively to the imported
+	// flag: it is required when TransferFlags.Imported is set, and rejected
+	// when it is not, since a create without that flag takes its timestamp
+	// from the cluster clock and TigerBeetle refuses a non-zero one outright.
+	//
+	// Only the format is validated here. The ledger itself enforces that the
+	// timestamp is in the past, strictly greater than that of the last
+	// transfer it committed, and at or after that of both accounts the
+	// transfer touches — so accounts have to be imported (or already exist)
+	// before the transfers referencing them, and transfers have to be
+	// submitted in ascending timestamp order. Those are reported per transfer
+	// as transfer_imported_event_timestamp_out_of_range,
+	// _must_not_advance, _must_not_regress and
+	// _must_postdate_debit_account/_credit_account. An imported transfer also
+	// cannot carry a timeout (transfer_imported_event_timeout_must_be_zero).
+	//
+	// TigerBeetle recommends importing a batch as a single linked chain, so a
+	// partial failure cannot leave part of the history committed and the whole
+	// batch can be corrected and resubmitted under the same timestamps. That is
+	// left to the caller rather than imposed here: setting TransferFlags.Linked
+	// on every transfer but the last buys that atomicity, at the cost of
+	// capping the request at one TigerBeetle batch, since a chain too long to
+	// be submitted in one is failed rather than split (see chunk.Plan).
+	Timestamp *string `json:"timestamp,omitempty"`
 }
 
 func (r CreateTransferRequest) parse() (*transfer.Transfer, []validationErr) {
@@ -172,6 +198,11 @@ func (r CreateTransferRequest) parse() (*transfer.Transfer, []validationErr) {
 			vErrs = append(vErrs, *vErr)
 		}
 	}
+	var timestamp uint64
+	timestamp, vErr = parseCreateTimestamp(r.Timestamp, r.Flags.Imported)
+	if vErr != nil {
+		vErrs = append(vErrs, *vErr)
+	}
 	return &transfer.Transfer{
 		ID:              id,
 		DebitAccountID:  debAccID,
@@ -185,6 +216,7 @@ func (r CreateTransferRequest) parse() (*transfer.Transfer, []validationErr) {
 		Ledger:          derefOr(r.Ledger, uint32(0)),
 		Code:            derefOr(r.Code, uint16(0)),
 		Flags:           r.Flags.toUint16(),
+		Timestamp:       timestamp,
 	}, vErrs
 }
 
@@ -224,6 +256,9 @@ func (h *transferHandler) Create(r *http.Request) (*response[CreateTransferRespo
 		} else {
 			transfers = append(transfers, *t)
 		}
+	}
+	if validErrs == nil {
+		validErrs = importedUniformityErrs(len(req), func(i int) bool { return req[i].Flags.Imported })
 	}
 	if validErrs != nil {
 		return nil, newHandlerValidationError("validation_error", "failed to validate request", validErrs)

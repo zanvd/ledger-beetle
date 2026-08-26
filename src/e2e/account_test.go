@@ -147,7 +147,7 @@ func TestAccountCreateAndList(t *testing.T) {
 		}
 		// Each snapshot is taken after its transfer executed, so the timestamps line up exactly.
 		if balances[0].Timestamp != txRes.Created[0].Timestamp {
-			t.Errorf("got balance timestamp %d, want %d", balances[0].Timestamp, txRes.Created[0].Timestamp)
+			t.Errorf("got balance timestamp %q, want %q", balances[0].Timestamp, txRes.Created[0].Timestamp)
 		}
 		if balances[0].DebitsPosted != amount {
 			t.Errorf("got debits_posted %q, want %q", balances[0].DebitsPosted, amount)
@@ -354,11 +354,12 @@ func TestAccountQuery(t *testing.T) {
 		if got[0].ID != first.ID || got[1].ID != second.ID {
 			t.Errorf("got ids %q, %q, want %q, %q", got[0].ID, got[1].ID, first.ID, second.ID)
 		}
-		if got[0].Timestamp == 0 || got[1].Timestamp == 0 {
-			t.Fatalf("expected non-zero timestamps, got %d and %d", got[0].Timestamp, got[1].Timestamp)
+		firstTS, secondTS := parseTimestamp(t, got[0].Timestamp), parseTimestamp(t, got[1].Timestamp)
+		if firstTS == 0 || secondTS == 0 {
+			t.Fatalf("expected non-zero timestamps, got %d and %d", firstTS, secondTS)
 		}
-		if got[0].Timestamp >= got[1].Timestamp {
-			t.Errorf("expected ascending timestamps, got %d then %d", got[0].Timestamp, got[1].Timestamp)
+		if firstTS >= secondTS {
+			t.Errorf("expected ascending timestamps, got %d then %d", firstTS, secondTS)
 		}
 	})
 
@@ -403,7 +404,7 @@ func TestAccountQuery(t *testing.T) {
 		next := c.queryAccounts(ctx, t, url.Values{
 			"ledger":        {strconv.Itoa(queryLedger)},
 			"user_data_128": {tag},
-			"timestamp_min": {strconv.FormatUint(page[0].Timestamp+1, 10)},
+			"timestamp_min": {strconv.FormatUint(parseTimestamp(t, page[0].Timestamp)+1, 10)},
 		})
 		if len(next) != 1 {
 			t.Fatalf("got %d accounts on the second page, want 1", len(next))
@@ -499,7 +500,7 @@ func TestAccountCallerSuppliedID(t *testing.T) {
 		// The timestamp is the original account's, not the retry's.
 		if second.Created[0].Timestamp != first.Created[0].Timestamp {
 			t.Errorf(
-				"got timestamp %d on a retry, want the original %d",
+				"got timestamp %q on a retry, want the original %q",
 				second.Created[0].Timestamp, first.Created[0].Timestamp,
 			)
 		}

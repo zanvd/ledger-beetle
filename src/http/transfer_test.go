@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -453,7 +454,7 @@ func TestNewTransferFromService(t *testing.T) {
 		Ledger:          5,
 		Code:            1,
 		Flags:           TransferFlags{Pending: true},
-		Timestamp:       now,
+		Timestamp:       strconv.FormatUint(now, 10),
 	}
 	if diff := cmp.Diff(want, got); diff != "" {
 		t.Errorf("mismatch (-want +got):\n%s", diff)
@@ -484,6 +485,218 @@ func TestCreateTransferRequest_Parse(t *testing.T) {
 	if got.Flags != wantFlags {
 		t.Errorf("got flags %016b, want %016b", got.Flags, wantFlags)
 	}
+}
+
+func TestCreateTransferRequest_Parse_timestamp(t *testing.T) {
+	const historical = "1700000000000000000"
+
+	t.Run("an imported transfer carries its timestamp and flag through", func(t *testing.T) {
+		ts := historical
+		req := CreateTransferRequest{
+			Flags:     TransferFlags{Imported: true},
+			Timestamp: &ts,
+		}
+
+		got, vErrs := req.parse()
+		if vErrs != nil {
+			t.Fatalf("got validation errors %+v, want none", vErrs)
+		}
+		if got.Timestamp != 1700000000000000000 {
+			t.Errorf("got timestamp %d, want 1700000000000000000", got.Timestamp)
+		}
+		if !transferFlagsFromUint16(got.Flags).Imported {
+			t.Errorf("got flags %016b, want the imported bit set", got.Flags)
+		}
+	})
+
+	t.Run("a non-imported transfer parses to a zero timestamp", func(t *testing.T) {
+		req := CreateTransferRequest{}
+
+		got, vErrs := req.parse()
+		if vErrs != nil {
+			t.Fatalf("got validation errors %+v, want none", vErrs)
+		}
+		if got.Timestamp != 0 {
+			t.Errorf("got timestamp %d, want 0", got.Timestamp)
+		}
+	})
+
+	t.Run("a timestamp without the imported flag is rejected", func(t *testing.T) {
+		ts := historical
+		req := CreateTransferRequest{Timestamp: &ts}
+
+		_, vErrs := req.parse()
+		if len(vErrs) != 1 {
+			t.Fatalf("got %d validation errors, want 1: %+v", len(vErrs), vErrs)
+		}
+		if vErrs[0].Field != "timestamp" || vErrs[0].Key != "unexpected_timestamp" {
+			t.Errorf("got %+v, want an unexpected_timestamp error on \"timestamp\"", vErrs[0])
+		}
+	})
+
+	t.Run("the imported flag without a timestamp is rejected", func(t *testing.T) {
+		req := CreateTransferRequest{Flags: TransferFlags{Imported: true}}
+
+		_, vErrs := req.parse()
+		if len(vErrs) != 1 {
+			t.Fatalf("got %d validation errors, want 1: %+v", len(vErrs), vErrs)
+		}
+		if vErrs[0].Field != "timestamp" || vErrs[0].Key != "missing_timestamp" {
+			t.Errorf("got %+v, want a missing_timestamp error on \"timestamp\"", vErrs[0])
+		}
+	})
+
+	t.Run("a malformed timestamp is rejected", func(t *testing.T) {
+		tests := []struct {
+			name string
+			ts   string
+			key  string
+		}{
+			{"not a number", "abc", "invalid_timestamp"},
+			{"empty", "", "invalid_timestamp"},
+			{"negative", "-1", "negative_timestamp"},
+			{"above 64 bits", "18446744073709551616", "out_of_bounds_timestamp"},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				req := CreateTransferRequest{
+					Flags:     TransferFlags{Imported: true},
+					Timestamp: &tt.ts,
+				}
+
+				_, vErrs := req.parse()
+				if len(vErrs) != 1 {
+					t.Fatalf("got %d validation errors, want 1: %+v", len(vErrs), vErrs)
+				}
+				if vErrs[0].Field != "timestamp" {
+					t.Errorf("got field %q, want \"timestamp\"", vErrs[0].Field)
+				}
+				if vErrs[0].Key != tt.key {
+					t.Errorf("got key %q, want %q", vErrs[0].Key, tt.key)
+				}
+			})
+		}
+	})
+
+	t.Run("a timeout on an imported transfer is left to the ledger", func(t *testing.T) {
+		ts := historical
+		timeout := uint32(30)
+		req := CreateTransferRequest{
+			Flags:     TransferFlags{Imported: true},
+			Timestamp: &ts,
+			Timeout:   &timeout,
+		}
+
+		got, vErrs := req.parse()
+		if vErrs != nil {
+			t.Fatalf("got validation errors %+v, want none", vErrs)
+		}
+		if got.Timeout != 30 {
+			t.Errorf("got timeout %d, want 30", got.Timeout)
+		}
+	})
+}
+
+func TestTransferHandler_Create_imported(t *testing.T) {
+	const historical = "1700000000000000000"
+
+	body := func(reqs ...CreateTransferRequest) io.Reader {
+		jb, err := json.Marshal(reqs)
+		if err != nil {
+			t.Fatalf("error marshalling request: %v", err)
+		}
+		return bytes.NewBuffer(jb)
+	}
+
+	t.Run("a uniformly imported batch reaches the service with its timestamps", func(t *testing.T) {
+		var got []transfer.Transfer
+		h := newTransferHandler(mockTransferService{
+			createMock: func() (transfer.CreateResult, error) {
+				return transfer.CreateResult{}, nil
+			},
+			createCapture: func(ts []transfer.Transfer) { got = ts },
+		})
+
+		first, second := historical, "1700000000000000001"
+		r := httptest.NewRequest(http.MethodPost, "/transfer", body(
+			CreateTransferRequest{Flags: TransferFlags{Imported: true}, Timestamp: &first},
+			CreateTransferRequest{Flags: TransferFlags{Imported: true}, Timestamp: &second},
+		))
+
+		if _, err := h.Create(r); err != nil {
+			t.Fatalf("expected no error, got %v", err)
+		}
+		if len(got) != 2 {
+			t.Fatalf("expected 2 transfers to reach the service, got %d", len(got))
+		}
+		if got[0].Timestamp != 1700000000000000000 || got[1].Timestamp != 1700000000000000001 {
+			t.Errorf("got timestamps %d and %d, want 1700000000000000000 and 1700000000000000001",
+				got[0].Timestamp, got[1].Timestamp)
+		}
+	})
+
+	t.Run("a batch mixing imported and non-imported transfers is refused", func(t *testing.T) {
+		called := false
+		h := newTransferHandler(mockTransferService{
+			createMock: func() (transfer.CreateResult, error) {
+				called = true
+				return transfer.CreateResult{}, nil
+			},
+		})
+
+		ts := historical
+		r := httptest.NewRequest(http.MethodPost, "/transfer", body(
+			CreateTransferRequest{Flags: TransferFlags{Imported: true}, Timestamp: &ts},
+			CreateTransferRequest{},
+		))
+
+		_, err := h.Create(r)
+		if called {
+			t.Error("expected the ledger never to be called for a mixed batch")
+		}
+
+		var he *handlerError
+		if !errors.As(err, &he) {
+			t.Fatalf("error is not a handlerError: %v", err)
+		}
+		if he.code != http.StatusUnprocessableEntity {
+			t.Errorf("expected code %d, got %d", http.StatusUnprocessableEntity, he.code)
+		}
+		want := []validationErr{{
+			Index: 1,
+			Field: "flags.imported",
+			Key:   "mixed_imported_batch",
+			Msg:   "Every item of a create request must either all set the imported flag or all leave it unset.",
+		}}
+		if diff := cmp.Diff(want, he.validationErrors); diff != "" {
+			t.Errorf("validation errors mismatch (-want +got):\n%s", diff)
+		}
+	})
+
+	t.Run("every item disagreeing with the first is named", func(t *testing.T) {
+		h := newTransferHandler(mockTransferService{})
+
+		r := httptest.NewRequest(http.MethodPost, "/transfer", body(
+			CreateTransferRequest{},
+			CreateTransferRequest{Flags: TransferFlags{Imported: true}, Timestamp: ptrTo(historical)},
+			CreateTransferRequest{},
+			CreateTransferRequest{Flags: TransferFlags{Imported: true}, Timestamp: ptrTo(historical)},
+		))
+
+		_, err := h.Create(r)
+
+		var he *handlerError
+		if !errors.As(err, &he) {
+			t.Fatalf("error is not a handlerError: %v", err)
+		}
+		gotIndexes := make([]int, 0, len(he.validationErrors))
+		for _, vErr := range he.validationErrors {
+			gotIndexes = append(gotIndexes, vErr.Index)
+		}
+		if diff := cmp.Diff([]int{1, 3}, gotIndexes); diff != "" {
+			t.Errorf("offending indexes mismatch (-want +got):\n%s", diff)
+		}
+	})
 }
 
 func TestCreateTransferRequest_Parse_omittedAccountIDs(t *testing.T) {
@@ -652,6 +865,7 @@ func TestTransferFlags_ToUint16(t *testing.T) {
 		{name: "balancing credit", flags: TransferFlags{BalancingCredit: true}, want: 1 << 5},
 		{name: "closing debit", flags: TransferFlags{ClosingDebit: true}, want: 1 << 6},
 		{name: "closing credit", flags: TransferFlags{ClosingCredit: true}, want: 1 << 7},
+		{name: "imported", flags: TransferFlags{Imported: true}, want: 1 << 8},
 		{
 			name: "all flags combined",
 			flags: TransferFlags{
@@ -663,8 +877,9 @@ func TestTransferFlags_ToUint16(t *testing.T) {
 				BalancingCredit:     true,
 				ClosingDebit:        true,
 				ClosingCredit:       true,
+				Imported:            true,
 			},
-			want: 1<<0 | 1<<1 | 1<<2 | 1<<3 | 1<<4 | 1<<5 | 1<<6 | 1<<7,
+			want: 1<<0 | 1<<1 | 1<<2 | 1<<3 | 1<<4 | 1<<5 | 1<<6 | 1<<7 | 1<<8,
 		},
 	}
 	for _, tt := range tests {
@@ -691,10 +906,10 @@ func TestTransferFlagsFromUint16(t *testing.T) {
 		{name: "balancing credit", flags: 1 << 5, want: TransferFlags{BalancingCredit: true}},
 		{name: "closing debit", flags: 1 << 6, want: TransferFlags{ClosingDebit: true}},
 		{name: "closing credit", flags: 1 << 7, want: TransferFlags{ClosingCredit: true}},
-		{name: "the imported bit is ignored", flags: 1 << 8, want: TransferFlags{}},
+		{name: "imported", flags: 1 << 8, want: TransferFlags{Imported: true}},
 		{
 			name:  "all supported flags combined",
-			flags: 1<<0 | 1<<1 | 1<<2 | 1<<3 | 1<<4 | 1<<5 | 1<<6 | 1<<7,
+			flags: 1<<0 | 1<<1 | 1<<2 | 1<<3 | 1<<4 | 1<<5 | 1<<6 | 1<<7 | 1<<8,
 			want: TransferFlags{
 				Linked:              true,
 				Pending:             true,
@@ -704,6 +919,7 @@ func TestTransferFlagsFromUint16(t *testing.T) {
 				BalancingCredit:     true,
 				ClosingDebit:        true,
 				ClosingCredit:       true,
+				Imported:            true,
 			},
 		},
 	}
@@ -1263,7 +1479,11 @@ func TestTransferHandler_Query(t *testing.T) {
 }
 
 type mockTransferService struct {
-	createMock        func() (transfer.CreateResult, error)
+	createMock func() (transfer.CreateResult, error)
+	// createCapture, when set, receives the transfers Create was called with,
+	// for tests asserting on what the handler passed down rather than on what
+	// it returned.
+	createCapture     func([]transfer.Transfer)
 	listMock          func([]*big.Int) ([]transfer.Transfer, error)
 	listByAccountMock func(transfer.AccountFilter) ([]transfer.Transfer, error)
 	queryMock         func(transfer.QueryFilter) ([]transfer.Transfer, error)
@@ -1277,7 +1497,10 @@ func (s mockTransferService) Query(_ context.Context, f transfer.QueryFilter) ([
 	return s.queryMock(f)
 }
 
-func (s mockTransferService) Create(_ context.Context, _ []transfer.Transfer) (transfer.CreateResult, error) {
+func (s mockTransferService) Create(_ context.Context, ts []transfer.Transfer) (transfer.CreateResult, error) {
+	if s.createCapture != nil {
+		s.createCapture(ts)
+	}
 	return s.createMock()
 }
 

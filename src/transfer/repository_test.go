@@ -609,6 +609,149 @@ func TestRepository_create_batching(t *testing.T) {
 	})
 }
 
+// importedTransfers builds n imported transfers carrying ascending historical
+// timestamps, with the Linked flag set on every index listed in linkedAt so a
+// test can lay out an imported chain across batch boundaries.
+func importedTransfers(n int, linkedAt ...int) []transfer {
+	const firstTimestamp = 1700000000000000000
+
+	importedFlag := beetle.TransferFlags{Imported: true}.ToUint16()
+	linkedFlag := beetle.TransferFlags{Linked: true}.ToUint16()
+
+	ts := make([]transfer, n)
+	for i := range ts {
+		ts[i] = transfer{
+			ID:              big.NewInt(int64(i + 1)),
+			DebitAccountID:  big.NewInt(10),
+			CreditAccountID: big.NewInt(20),
+			Amount:          big.NewInt(1),
+			Ledger:          1,
+			Code:            1,
+			Flags:           importedFlag,
+			Timestamp:       firstTimestamp + uint64(i),
+		}
+	}
+	for _, i := range linkedAt {
+		ts[i].Flags |= linkedFlag
+	}
+	return ts
+}
+
+func TestRepository_create_imported(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("a supplied timestamp reaches the ledger untouched", func(t *testing.T) {
+		transfers := importedTransfers(2)
+		l := newBatchLedger()
+
+		if _, err := l.repository().create(ctx, transfers); err != nil {
+			t.Fatalf("expected no error, got %v", err)
+		}
+		if len(l.submitted) != 2 {
+			t.Fatalf("expected 2 submitted transfers, got %d", len(l.submitted))
+		}
+		for i, want := range []uint64{1700000000000000000, 1700000000000000001} {
+			if l.submitted[i].Timestamp != want {
+				t.Errorf("transfer %d: got timestamp %d, want %d", i, l.submitted[i].Timestamp, want)
+			}
+			if !l.submitted[i].TransferFlags().Imported {
+				t.Errorf("transfer %d: expected the imported flag to survive toLedger", i)
+			}
+		}
+	})
+
+	t.Run("initDefaults leaves a supplied timestamp and id alone", func(t *testing.T) {
+		tx := transfer{ID: big.NewInt(7), Timestamp: 1700000000000000000}
+		tx.initDefaults()
+
+		if tx.Timestamp != 1700000000000000000 {
+			t.Errorf("got timestamp %d, want 1700000000000000000", tx.Timestamp)
+		}
+		if tx.ID.Cmp(big.NewInt(7)) != 0 {
+			t.Errorf("got id %v, want 7", tx.ID)
+		}
+	})
+
+	t.Run("a non-imported transfer is submitted with a zero timestamp", func(t *testing.T) {
+		l := newBatchLedger()
+
+		if _, err := l.repository().create(ctx, batchTransfers(1)); err != nil {
+			t.Fatalf("expected no error, got %v", err)
+		}
+		if len(l.submitted) != 1 {
+			t.Fatalf("expected 1 submitted transfer, got %d", len(l.submitted))
+		}
+		if l.submitted[0].Timestamp != 0 {
+			t.Errorf("got timestamp %d, want 0", l.submitted[0].Timestamp)
+		}
+	})
+
+	t.Run("an oversized imported linked chain fails as a whole", func(t *testing.T) {
+		l := newBatchLedger()
+		n := MaxDataSize + 1
+
+		res, err := l.repository().create(ctx, importedTransfers(n, linkedRange(0, n)...))
+		if err != nil {
+			t.Fatalf("expected no error, got %v", err)
+		}
+		if len(l.sizes) != 0 {
+			t.Errorf("expected no ledger call, got %d", len(l.sizes))
+		}
+		if len(res.created) != 0 {
+			t.Errorf("expected no created transfers, got %d", len(res.created))
+		}
+		assertFailures(t, res.failed, 0, n, "transfer_chain_too_long")
+	})
+
+	t.Run("an oversized imported linked chain leaves its neighbors alone", func(t *testing.T) {
+		l := newBatchLedger()
+		chainEnd := MaxDataSize + 2
+
+		res, err := l.repository().create(ctx, importedTransfers(chainEnd+1, linkedRange(1, chainEnd)...))
+		if err != nil {
+			t.Fatalf("expected no error, got %v", err)
+		}
+		if diff := cmp.Diff([]int{1, 1}, l.sizes); diff != "" {
+			t.Errorf("unexpected batch sizes (-want +got):\n%s", diff)
+		}
+		if len(res.created) != 2 {
+			t.Errorf("expected 2 created transfers, got %d", len(res.created))
+		}
+		assertFailures(t, res.failed, 1, chainEnd-1, "transfer_chain_too_long")
+	})
+
+	t.Run("the imported statuses map to their own keys", func(t *testing.T) {
+		statuses := map[beetle.CreateTransferStatus]string{
+			beetle.TransferImportedEventExpected:                           "transfer_imported_event_expected",
+			beetle.TransferImportedEventNotExpected:                        "transfer_imported_event_not_expected",
+			beetle.TransferImportedEventTimestampOutOfRange:                "transfer_imported_event_timestamp_out_of_range",
+			beetle.TransferImportedEventTimestampMustNotAdvance:            "transfer_imported_event_timestamp_must_not_advance",
+			beetle.TransferImportedEventTimestampMustNotRegress:            "transfer_imported_event_timestamp_must_not_regress",
+			beetle.TransferImportedEventTimestampMustPostdateDebitAccount:  "transfer_imported_event_timestamp_must_postdate_debit_account",
+			beetle.TransferImportedEventTimestampMustPostdateCreditAccount: "transfer_imported_event_timestamp_must_postdate_credit_account",
+			beetle.TransferImportedEventTimeoutMustBeZero:                  "transfer_imported_event_timeout_must_be_zero",
+			beetle.TransferTimestampMustBeZero:                             "transfer_timestamp_must_be_zero",
+		}
+		for status, wantKey := range statuses {
+			t.Run(wantKey, func(t *testing.T) {
+				transfers := importedTransfers(1)
+				l := newBatchLedger()
+				l.statuses = map[int]beetle.CreateTransferStatus{0: status}
+
+				res, err := l.repository().create(ctx, transfers)
+				if err != nil {
+					t.Fatalf("expected no error, got %v", err)
+				}
+				if len(res.created) != 0 {
+					t.Errorf("expected no created transfers, got %d", len(res.created))
+				}
+				assertFailures(t, res.failed, 0, 1, wantKey)
+				assertCreateResultInvariants(t, transfers, res)
+			})
+		}
+	})
+}
+
 func TestRepository_list(t *testing.T) {
 	ctx := context.Background()
 	transfers := sampleTransfers()
@@ -1046,10 +1189,14 @@ func (l mockLedger) CreateTransfers(ts []beetle.Transfer) ([]beetle.CreateTransf
 // individual indices in the whole request rather than in the batch, and fails
 // the call at index failAt (-1 to never fail).
 type batchLedger struct {
-	sizes    []int
-	statuses map[int]beetle.CreateTransferStatus
-	err      error
-	failAt   int
+	sizes []int
+	// submitted accumulates every transfer handed to the ledger, in order, so
+	// a test can assert on what actually crossed toLedger rather than only on
+	// what came back.
+	submitted []beetle.Transfer
+	statuses  map[int]beetle.CreateTransferStatus
+	err       error
+	failAt    int
 }
 
 func newBatchLedger() *batchLedger {
@@ -1062,6 +1209,7 @@ func (l *batchLedger) create(ts []beetle.Transfer) ([]beetle.CreateTransferResul
 		start += s
 	}
 	l.sizes = append(l.sizes, len(ts))
+	l.submitted = append(l.submitted, ts...)
 
 	if len(l.sizes)-1 == l.failAt {
 		return nil, l.err

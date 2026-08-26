@@ -178,6 +178,29 @@ func TestService_Create(t *testing.T) {
 	})
 }
 
+func TestTransfer_TimestampCrossesBothPaths(t *testing.T) {
+	t.Run("the read path keeps it", func(t *testing.T) {
+		got := newTransferFromRepo(transfer{ID: big.NewInt(1), Timestamp: 4242})
+		if got.Timestamp != 4242 {
+			t.Errorf("expected timestamp 4242, got %d", got.Timestamp)
+		}
+	})
+
+	t.Run("the create path keeps it", func(t *testing.T) {
+		got := Transfer{ID: big.NewInt(1), Timestamp: 4242}.toRepo()
+		if got.Timestamp != 4242 {
+			t.Errorf("expected timestamp 4242, got %d", got.Timestamp)
+		}
+	})
+
+	t.Run("a create that supplies no timestamp stays zero", func(t *testing.T) {
+		got := Transfer{ID: big.NewInt(1)}.toRepo()
+		if got.Timestamp != 0 {
+			t.Errorf("expected timestamp 0, got %d", got.Timestamp)
+		}
+	})
+}
+
 func TestService_Close(t *testing.T) {
 	t.Run("waits for an in-flight publish to finish", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {

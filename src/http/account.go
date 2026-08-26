@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math/big"
 	"net/http"
+	"strconv"
 
 	"ledger-beetle/account"
 	"ledger-beetle/logging"
@@ -24,7 +25,7 @@ type Account struct {
 	Ledger         uint32       `json:"ledger"`
 	Code           uint16       `json:"code"`
 	Flags          AccountFlags `json:"flags"`
-	Timestamp      uint64       `json:"timestamp"`
+	Timestamp      string       `json:"timestamp"`
 }
 
 func newAccountFromService(a account.Account) Account {
@@ -41,19 +42,18 @@ func newAccountFromService(a account.Account) Account {
 		Ledger:         a.Ledger,
 		Code:           a.Code,
 		Flags:          accountFlagsFromUint16(a.Flags),
-		Timestamp:      a.Timestamp,
+		Timestamp:      strconv.FormatUint(a.Timestamp, 10),
 	}
 }
 
 // AccountFlags mirrors TigerBeetle's account flags bitmask
-// (see https://docs.tigerbeetle.com/reference/account/#flags), except for
-// "imported", which requires caller-supplied timestamps and batch-ordering
-// guarantees this API doesn't yet support.
+// (see https://docs.tigerbeetle.com/reference/account/#flags).
 type AccountFlags struct {
 	Linked                     bool `json:"linked"`
 	DebitsMustNotExceedCredits bool `json:"debits_must_not_exceed_credits"`
 	CreditsMustNotExceedDebits bool `json:"credits_must_not_exceed_debits"`
 	History                    bool `json:"history"`
+	Imported                   bool `json:"imported"`
 	Closed                     bool `json:"closed"`
 }
 
@@ -66,7 +66,7 @@ func (f *AccountFlags) bits() []flagBit {
 		{1, &f.DebitsMustNotExceedCredits},
 		{2, &f.CreditsMustNotExceedDebits},
 		{3, &f.History},
-		// bit 4 reserved for "imported" (unsupported, see type comment above)
+		{4, &f.Imported},
 		{5, &f.Closed},
 	}
 }
@@ -115,6 +115,29 @@ type CreateAccountReq struct {
 	Ledger      uint32       `json:"ledger"`
 	Code        uint16       `json:"code"`
 	Flags       AccountFlags `json:"flags,omitempty"`
+	// Timestamp is the account's own commit time, in nanoseconds since the
+	// Unix epoch as a decimal string. It belongs exclusively to the imported
+	// flag: it is required when AccountFlags.Imported is set, and rejected
+	// when it is not, since a create without that flag takes its timestamp
+	// from the cluster clock and TigerBeetle refuses a non-zero one outright.
+	//
+	// Only the format is validated here. The ledger itself enforces that the
+	// timestamp is in the past and strictly greater than that of the last
+	// account it committed, reporting
+	// account_imported_event_timestamp_out_of_range,
+	// _must_not_advance or _must_not_regress per account, so an import has to
+	// submit accounts in ascending timestamp order. An imported transfer's
+	// timestamp must in turn be at or after that of both accounts it touches,
+	// so accounts have to be imported before the transfers referencing them.
+	//
+	// TigerBeetle recommends importing a batch as a single linked chain, so a
+	// partial failure cannot leave part of the history committed and the whole
+	// batch can be corrected and resubmitted under the same timestamps. That is
+	// left to the caller rather than imposed here: setting AccountFlags.Linked
+	// on every account but the last buys that atomicity, at the cost of
+	// capping the request at one TigerBeetle batch, since a chain too long to
+	// be submitted in one is failed rather than split (see chunk.Plan).
+	Timestamp *string `json:"timestamp,omitempty"`
 }
 
 func (r CreateAccountReq) parse() (*account.Account, []validationErr) {
@@ -138,6 +161,11 @@ func (r CreateAccountReq) parse() (*account.Account, []validationErr) {
 			vErrs = append(vErrs, *vErr)
 		}
 	}
+	var timestamp uint64
+	timestamp, vErr = parseCreateTimestamp(r.Timestamp, r.Flags.Imported)
+	if vErr != nil {
+		vErrs = append(vErrs, *vErr)
+	}
 
 	return &account.Account{
 		ID:          id,
@@ -147,6 +175,7 @@ func (r CreateAccountReq) parse() (*account.Account, []validationErr) {
 		Ledger:      r.Ledger,
 		Code:        r.Code,
 		Flags:       r.Flags.toUint16(),
+		Timestamp:   timestamp,
 	}, vErrs
 }
 
@@ -186,6 +215,9 @@ func (h *accountHandler) Create(r *http.Request) (*response[CreateAccountRespons
 		} else {
 			accounts = append(accounts, *a)
 		}
+	}
+	if validErrs == nil {
+		validErrs = importedUniformityErrs(len(req), func(i int) bool { return req[i].Flags.Imported })
 	}
 	if validErrs != nil {
 		return nil, newHandlerValidationError("validation_error", "failed to validate request", validErrs)
@@ -272,7 +304,7 @@ type AccountBalance struct {
 	DebitsPosted   string `json:"debits_posted"`
 	CreditsPending string `json:"credits_pending"`
 	CreditsPosted  string `json:"credits_posted"`
-	Timestamp      uint64 `json:"timestamp"`
+	Timestamp      string `json:"timestamp"`
 }
 
 func newAccountBalanceFromService(b account.Balance) AccountBalance {
@@ -281,7 +313,7 @@ func newAccountBalanceFromService(b account.Balance) AccountBalance {
 		DebitsPosted:   b.DebitsPosted.String(),
 		CreditsPending: b.CreditsPending.String(),
 		CreditsPosted:  b.CreditsPosted.String(),
-		Timestamp:      b.Timestamp,
+		Timestamp:      strconv.FormatUint(b.Timestamp, 10),
 	}
 }
 
