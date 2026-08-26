@@ -3,6 +3,7 @@ package http
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"math/big"
 	"net/http"
 
@@ -192,6 +193,10 @@ func (h *accountHandler) List(r *http.Request) (*response[[]Account], error) {
 	if len(ids) == 0 {
 		logger.WarnContext(r.Context(), "no ID provided")
 		return nil, newHandlerError(http.StatusBadRequest, "missing_id", "no ID provided")
+	}
+	if len(ids) > account.MaxDataSize {
+		logger.WarnContext(r.Context(), "too many IDs", "count", len(ids))
+		return nil, newHandlerError(http.StatusBadRequest, "too_many_ids", fmt.Sprintf("at most %d IDs may be requested at once", account.MaxDataSize))
 	}
 
 	accounts, err := h.accountService.List(r.Context(), ids)

@@ -589,6 +589,11 @@ func TestTransferFlagsFromUint16(t *testing.T) {
 }
 
 func TestTransferHandler_List(t *testing.T) {
+	tooManyIDs := make([]string, transfer.MaxDataSize+1)
+	for i := range tooManyIDs {
+		tooManyIDs[i] = "1"
+	}
+
 	tests := []struct {
 		name         string
 		queryIDs     []string
@@ -650,6 +655,13 @@ func TestTransferHandler_List(t *testing.T) {
 			mockFn:       nil,
 			expectedCode: http.StatusBadRequest,
 			expectedKey:  "out_of_bounds_id",
+		},
+		{
+			name:         "returns a bad request for more ids than TigerBeetle's max batch size",
+			queryIDs:     tooManyIDs,
+			mockFn:       nil,
+			expectedCode: http.StatusBadRequest,
+			expectedKey:  "too_many_ids",
 		},
 		{
 			name:     "returns an internal server error on a service error",
