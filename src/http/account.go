@@ -216,9 +216,7 @@ func (h *accountHandler) Create(r *http.Request) (*response[CreateAccountRespons
 			accounts = append(accounts, *a)
 		}
 	}
-	if validErrs == nil {
-		validErrs = importedUniformityErrs(len(req), func(i int) bool { return req[i].Flags.Imported })
-	}
+	validErrs = append(validErrs, importedUniformityErrs(len(req), func(i int) bool { return req[i].Flags.Imported })...)
 	if validErrs != nil {
 		return nil, newHandlerValidationError("validation_error", "failed to validate request", validErrs)
 	}

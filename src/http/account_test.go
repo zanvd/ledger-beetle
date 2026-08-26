@@ -547,7 +547,7 @@ func TestAccountHandler_Create_imported(t *testing.T) {
 		}
 	})
 
-	t.Run("a per-item error takes precedence over the uniformity error", func(t *testing.T) {
+	t.Run("a per-item error and the uniformity error are both reported", func(t *testing.T) {
 		h := newAccountHandler(mockAccountService{})
 
 		r := httptest.NewRequest(http.MethodPost, "/account", body(
@@ -561,11 +561,22 @@ func TestAccountHandler_Create_imported(t *testing.T) {
 		if !errors.As(err, &he) {
 			t.Fatalf("error is not a handlerError: %v", err)
 		}
-		if len(he.validationErrors) != 1 {
-			t.Fatalf("got %d validation errors, want 1: %+v", len(he.validationErrors), he.validationErrors)
+		want := []validationErr{
+			{
+				Index: 0,
+				Field: "timestamp",
+				Key:   "missing_timestamp",
+				Msg:   "Timestamp is required, and must not be zero, when the imported flag is set.",
+			},
+			{
+				Index: 1,
+				Field: "flags.imported",
+				Key:   "mixed_imported_batch",
+				Msg:   "Every item of a create request must either all set the imported flag or all leave it unset.",
+			},
 		}
-		if he.validationErrors[0].Key != "missing_timestamp" {
-			t.Errorf("got key %q, want \"missing_timestamp\"", he.validationErrors[0].Key)
+		if diff := cmp.Diff(want, he.validationErrors); diff != "" {
+			t.Errorf("validation errors mismatch (-want +got):\n%s", diff)
 		}
 	})
 }

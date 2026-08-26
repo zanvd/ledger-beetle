@@ -257,9 +257,7 @@ func (h *transferHandler) Create(r *http.Request) (*response[CreateTransferRespo
 			transfers = append(transfers, *t)
 		}
 	}
-	if validErrs == nil {
-		validErrs = importedUniformityErrs(len(req), func(i int) bool { return req[i].Flags.Imported })
-	}
+	validErrs = append(validErrs, importedUniformityErrs(len(req), func(i int) bool { return req[i].Flags.Imported })...)
 	if validErrs != nil {
 		return nil, newHandlerValidationError("validation_error", "failed to validate request", validErrs)
 	}
