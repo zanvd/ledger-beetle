@@ -26,6 +26,10 @@ restart: down up
 up:
 	@$(COMPOSE_CMD) up --build --watch
 
+.PHONY: up-detached
+up-detached:
+	@$(COMPOSE_CMD) up --build -d
+
 .PHONY: test
 test:
 	cd src && go test -race ./...
