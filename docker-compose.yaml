@@ -48,6 +48,24 @@ services:
     security_opt:
       - "seccomp=unconfined"
 
+  # Load generator, run as a sibling container so it shares http's network
+  # namespace instead of reaching it through the host's port-forwarding path
+  # (e.g. Docker Desktop's VM boundary, which has its own, much lower
+  # concurrency ceiling than the service itself). Not started by `up`/`up
+  # -detached` (see the "stress" profile) — invoke on demand, e.g.:
+  #   docker compose --profile stress run --rm stress -concurrency 10000
+  stress:
+    build:
+      context: .
+      dockerfile: Dockerfile.stress
+    image: ledger-beetle-stress
+    container_name: ledger-beetle-stress
+    network_mode: host
+    depends_on:
+      - http
+    profiles:
+      - stress
+
 volumes:
   tb-data:
     name: ledger-beetle-tb

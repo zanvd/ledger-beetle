@@ -1,6 +1,4 @@
-FROM golang:1.25-alpine AS builder
-
-RUN apk --no-cache add gcc musl-dev
+FROM golang:1.25-bookworm AS builder
 
 WORKDIR /app
 
@@ -10,7 +8,7 @@ RUN go mod download
 COPY src .
 RUN GOOS=linux go build -o /app/bin/http-api .
 
-FROM alpine:3.20
+FROM debian:bookworm-slim
 
 WORKDIR /app/bin/
 

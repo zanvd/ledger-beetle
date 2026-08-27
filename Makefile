@@ -41,3 +41,16 @@ test-e2e:
 	status=$$?; \
 	$(COMPOSE_CMD) down; \
 	exit $$status
+
+.PHONY: test-load
+test-load:
+	cd src && go run ./cmd/stress $(ARGS)
+
+# test-load-docker runs the load generator as a sibling container in the same
+# (host) network as the service, instead of from the host machine — avoids
+# any port-forwarding path between the host and the Docker network (notably
+# Docker Desktop's VM boundary) skewing high-concurrency results.
+.PHONY: test-load-docker
+test-load-docker:
+	@$(COMPOSE_CMD) --profile stress build stress
+	@$(COMPOSE_CMD) --profile stress run --rm stress $(ARGS)

@@ -1,0 +1,17 @@
+FROM golang:1.25-bookworm AS builder
+
+WORKDIR /app
+
+COPY src/go.mod src/go.sum ./
+RUN go mod download
+
+COPY src .
+RUN GOOS=linux go build -o /app/bin/stress ./cmd/stress
+
+FROM debian:bookworm-slim
+
+WORKDIR /app/bin/
+
+COPY --from=builder /app/bin/stress .
+
+ENTRYPOINT ["./stress"]
