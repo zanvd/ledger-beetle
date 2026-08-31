@@ -5,10 +5,13 @@
 // for a fixed duration or a fixed request count, and reports latency,
 // throughput and error stats.
 //
-// Two create-side scenarios (-w-account-create-chunked/-w-transfer-create-chunked)
-// are disabled (weight 0) by default: enabling either exercises TigerBeetle's
-// per-request chunking (see chunk.Plan) by submitting a single batch larger
-// than the 8189-event cap on every scenario invocation.
+// The POST /account and POST /transfer scenarios normally submit small,
+// realistic batches. Set -account-batch-ratio / -transfer-batch-ratio (both a
+// fraction in [0,1], 0 by default) to have that fraction of create calls
+// instead submit a single batch larger than the 8189-event cap, exercising
+// TigerBeetle's per-request chunking (see chunk.Plan). Those oversized calls
+// are reported separately as "POST /account (chunked)" / "POST /transfer
+// (chunked)"; the rest stay small.
 //
 // Usage:
 //
@@ -69,16 +72,17 @@ type config struct {
 	listIDsMax     int
 	chunkBatchSize int
 
-	wAccountCreate         int
-	wAccountList           int
-	wAccountQuery          int
-	wAccountBalance        int
-	wTransferCreate        int
-	wTransferList          int
-	wTransferQuery         int
-	wTransferByAccount     int
-	wAccountCreateChunked  int
-	wTransferCreateChunked int
+	wAccountCreate     int
+	wAccountList       int
+	wAccountQuery      int
+	wAccountBalance    int
+	wTransferCreate    int
+	wTransferList      int
+	wTransferQuery     int
+	wTransferByAccount int
+
+	accountBatchRatio  float64
+	transferBatchRatio float64
 }
 
 func run() error {
@@ -102,10 +106,10 @@ func run() error {
 	flag.IntVar(&cfg.wTransferList, "w-transfer-list", 2, "relative weight of GET /transfer in the load mix")
 	flag.IntVar(&cfg.wTransferQuery, "w-transfer-query", 1, "relative weight of GET /transfer/query in the load mix")
 	flag.IntVar(&cfg.wTransferByAccount, "w-transfer-by-account", 1, "relative weight of GET /account/{id}/transfer in the load mix")
-	flag.IntVar(&cfg.wAccountCreateChunked, "w-account-create-chunked", 0, "relative weight of a chunked POST /account (-chunk-batch-size items per call) in the load mix; 0 disables it")
-	flag.IntVar(&cfg.wTransferCreateChunked, "w-transfer-create-chunked", 0, "relative weight of a chunked POST /transfer (-chunk-batch-size items per call) in the load mix; 0 disables it")
+	flag.Float64Var(&cfg.accountBatchRatio, "account-batch-ratio", 0, "fraction (0..1) of POST /account calls that submit one oversized batch of -chunk-batch-size items (exercising chunk.Plan's multi-chunk path) instead of a small realistic batch; 0 disables it")
+	flag.Float64Var(&cfg.transferBatchRatio, "transfer-batch-ratio", 0, "fraction (0..1) of POST /transfer calls that submit one oversized batch of -chunk-batch-size items (exercising chunk.Plan's multi-chunk path) instead of a single transfer; 0 disables it")
 	flag.IntVar(&cfg.listIDsMax, "list-ids-max", 5, "each GET /account or GET /transfer list call requests a random count of IDs between 1 and this value (clamped to TigerBeetle's per-request cap)")
-	flag.IntVar(&cfg.chunkBatchSize, "chunk-batch-size", maxDataSize+50, "items submitted per call by the chunked create scenarios; only meaningful with -w-account-create-chunked/-w-transfer-create-chunked > 0")
+	flag.IntVar(&cfg.chunkBatchSize, "chunk-batch-size", maxDataSize+50, "items submitted per oversized create call; only meaningful with -account-batch-ratio/-transfer-batch-ratio > 0")
 	flag.Parse()
 
 	if cfg.concurrency < 1 {
@@ -121,8 +125,14 @@ func run() error {
 		fmt.Fprintf(os.Stderr, "warning: -list-ids-max (%d) exceeds TigerBeetle's per-request cap (%d); clamping\n", cfg.listIDsMax, maxDataSize)
 		cfg.listIDsMax = maxDataSize
 	}
-	if (cfg.wAccountCreateChunked > 0 || cfg.wTransferCreateChunked > 0) && cfg.chunkBatchSize <= maxDataSize {
-		fmt.Fprintf(os.Stderr, "warning: -chunk-batch-size (%d) does not exceed the per-request cap (%d); the chunked scenarios won't actually exercise chunk.Plan's multi-chunk path\n", cfg.chunkBatchSize, maxDataSize)
+	if cfg.accountBatchRatio < 0 || cfg.accountBatchRatio > 1 {
+		return fmt.Errorf("-account-batch-ratio must be between 0 and 1")
+	}
+	if cfg.transferBatchRatio < 0 || cfg.transferBatchRatio > 1 {
+		return fmt.Errorf("-transfer-batch-ratio must be between 0 and 1")
+	}
+	if (cfg.accountBatchRatio > 0 || cfg.transferBatchRatio > 0) && cfg.chunkBatchSize <= maxDataSize {
+		fmt.Fprintf(os.Stderr, "warning: -chunk-batch-size (%d) does not exceed the per-request cap (%d); the oversized create calls won't actually exercise chunk.Plan's multi-chunk path\n", cfg.chunkBatchSize, maxDataSize)
 	}
 	cfg.baseURL = strings.TrimRight(cfg.baseURL, "/")
 
@@ -342,9 +352,9 @@ type createEnvelope struct {
 }
 
 // doAccountCreate posts n new accounts under the given endpoint label,
-// feeding any created IDs back into the pool. Shared by scenarioAccountCreate
-// (small, realistic batches) and scenarioAccountCreateChunked (a single
-// oversized batch meant to exercise chunk.Plan's multi-chunk path).
+// feeding any created IDs back into the pool. scenarioAccountCreate calls it
+// with a small, realistic n, or — for the -account-batch-ratio fraction of
+// calls — with an oversized n meant to exercise chunk.Plan's multi-chunk path.
 func doAccountCreate(ctx context.Context, client *http.Client, cfg config, p *pool, n int, endpoint string) result {
 	reqs := make([]map[string]any, n)
 	for i := range reqs {
@@ -372,16 +382,18 @@ func doAccountCreate(ctx context.Context, client *http.Client, cfg config, p *po
 	return res
 }
 
-func scenarioAccountCreate(ctx context.Context, client *http.Client, cfg config, p *pool) result {
-	return doAccountCreate(ctx, client, cfg, p, 1+rand.IntN(3), "POST /account")
-}
-
-// scenarioAccountCreateChunked submits a single batch larger than
-// TigerBeetle's per-request cap (-chunk-batch-size, > maxDataSize by
+// scenarioAccountCreate posts a small, realistic batch of accounts. With
+// probability cfg.accountBatchRatio it instead submits a single batch larger
+// than TigerBeetle's per-request cap (-chunk-batch-size, > maxDataSize by
 // default), forcing the server's account.Repository.create to split it into
-// multiple chunk.Plan chunks. Disabled by default (see -w-account-create-chunked).
-func scenarioAccountCreateChunked(ctx context.Context, client *http.Client, cfg config, p *pool) result {
-	return doAccountCreate(ctx, client, cfg, p, cfg.chunkBatchSize, "POST /account (chunked)")
+// multiple chunk.Plan chunks; those calls are labelled "POST /account
+// (chunked)" so they're reported apart from the small ones. The oversized
+// path is off by default (see -account-batch-ratio).
+func scenarioAccountCreate(ctx context.Context, client *http.Client, cfg config, p *pool) result {
+	if cfg.accountBatchRatio > 0 && rand.Float64() < cfg.accountBatchRatio {
+		return doAccountCreate(ctx, client, cfg, p, cfg.chunkBatchSize, "POST /account (chunked)")
+	}
+	return doAccountCreate(ctx, client, cfg, p, 1+rand.IntN(3), "POST /account")
 }
 
 func scenarioAccountList(ctx context.Context, client *http.Client, cfg config, p *pool) result {
@@ -418,9 +430,9 @@ func scenarioAccountBalance(ctx context.Context, client *http.Client, cfg config
 
 // doTransferCreate posts n new transfers between two randomly sampled
 // accounts under the given endpoint label, feeding created IDs back into the
-// pool. Shared by scenarioTransferCreate (a single realistic transfer) and
-// scenarioTransferCreateChunked (a single oversized batch meant to exercise
-// chunk.Plan's multi-chunk path).
+// pool. scenarioTransferCreate calls it with n == 1, or — for the
+// -transfer-batch-ratio fraction of calls — with an oversized n meant to
+// exercise chunk.Plan's multi-chunk path.
 func doTransferCreate(ctx context.Context, client *http.Client, cfg config, p *pool, n int, endpoint string) result {
 	ids := p.randomAccounts(2)
 	if len(ids) < 2 {
@@ -462,16 +474,18 @@ func doTransferCreate(ctx context.Context, client *http.Client, cfg config, p *p
 	return res
 }
 
-func scenarioTransferCreate(ctx context.Context, client *http.Client, cfg config, p *pool) result {
-	return doTransferCreate(ctx, client, cfg, p, 1, "POST /transfer")
-}
-
-// scenarioTransferCreateChunked submits a single batch larger than
+// scenarioTransferCreate posts a single transfer. With probability
+// cfg.transferBatchRatio it instead submits a single batch larger than
 // TigerBeetle's per-request cap (-chunk-batch-size, > maxDataSize by
 // default), forcing the server's transfer.Repository.create to split it into
-// multiple chunk.Plan chunks. Disabled by default (see -w-transfer-create-chunked).
-func scenarioTransferCreateChunked(ctx context.Context, client *http.Client, cfg config, p *pool) result {
-	return doTransferCreate(ctx, client, cfg, p, cfg.chunkBatchSize, "POST /transfer (chunked)")
+// multiple chunk.Plan chunks; those calls are labelled "POST /transfer
+// (chunked)" so they're reported apart from the single ones. The oversized
+// path is off by default (see -transfer-batch-ratio).
+func scenarioTransferCreate(ctx context.Context, client *http.Client, cfg config, p *pool) result {
+	if cfg.transferBatchRatio > 0 && rand.Float64() < cfg.transferBatchRatio {
+		return doTransferCreate(ctx, client, cfg, p, cfg.chunkBatchSize, "POST /transfer (chunked)")
+	}
+	return doTransferCreate(ctx, client, cfg, p, 1, "POST /transfer")
 }
 
 func scenarioTransferList(ctx context.Context, client *http.Client, cfg config, p *pool) result {
@@ -546,12 +560,10 @@ func buildMix(cfg config) []weightedScenario {
 		{scenarioAccountList, cfg.wAccountList},
 		{scenarioAccountQuery, cfg.wAccountQuery},
 		{scenarioAccountBalance, cfg.wAccountBalance},
-		{scenarioAccountCreateChunked, cfg.wAccountCreateChunked},
 		{scenarioTransferCreate, cfg.wTransferCreate},
 		{scenarioTransferList, cfg.wTransferList},
 		{scenarioTransferQuery, cfg.wTransferQuery},
 		{scenarioTransferByAccount, cfg.wTransferByAccount},
-		{scenarioTransferCreateChunked, cfg.wTransferCreateChunked},
 	}
 }
 
