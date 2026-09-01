@@ -2,34 +2,23 @@ package http
 
 import (
 	"errors"
-	"fmt"
 	"math/big"
 	"net/http"
 	"strconv"
 	"strings"
+
+	"ledger-beetle/validation"
 )
 
 func parseStrToBigInt(str string, fieldKey string, fieldName string) (*big.Int, *validationErr) {
 	bigInt, ok := new(big.Int).SetString(str, 10)
 	switch {
 	case !ok:
-		return bigInt, &validationErr{
-			Field: fieldKey,
-			Key:   fmt.Sprintf("invalid_%s", fieldKey),
-			Msg:   fmt.Sprintf("%s should be a base 10 unsigned integer.", fieldName),
-		}
+		return bigInt, ptrTo(validation.NotAnInteger(fieldKey, fieldName))
 	case bigInt.BitLen() > 128:
-		return bigInt, &validationErr{
-			Field: fieldKey,
-			Key:   fmt.Sprintf("out_of_bounds_%s", fieldKey),
-			Msg:   fmt.Sprintf("%s should be at most 128 bits.", fieldName),
-		}
+		return bigInt, ptrTo(validation.OutOfBoundsBits(fieldKey, fieldName, 128))
 	case bigInt.Sign() < 0:
-		return bigInt, &validationErr{
-			Field: fieldKey,
-			Key:   fmt.Sprintf("negative_%s", fieldKey),
-			Msg:   fmt.Sprintf("%s should not be negative.", fieldName),
-		}
+		return bigInt, ptrTo(validation.Negative(fieldKey, fieldName))
 	}
 	return bigInt, nil
 }
@@ -44,27 +33,15 @@ func parseStrToUint64(str string, fieldKey string, fieldName string) (uint64, *v
 	// ParseUint rejects a leading minus as a syntax error, so the negative
 	// case is separated out first to keep its key distinct.
 	if strings.HasPrefix(str, "-") {
-		return 0, &validationErr{
-			Field: fieldKey,
-			Key:   fmt.Sprintf("negative_%s", fieldKey),
-			Msg:   fmt.Sprintf("%s should not be negative.", fieldName),
-		}
+		return 0, ptrTo(validation.Negative(fieldKey, fieldName))
 	}
 
 	v, err := strconv.ParseUint(str, 10, 64)
 	if errors.Is(err, strconv.ErrRange) {
-		return 0, &validationErr{
-			Field: fieldKey,
-			Key:   fmt.Sprintf("out_of_bounds_%s", fieldKey),
-			Msg:   fmt.Sprintf("%s should be at most 64 bits.", fieldName),
-		}
+		return 0, ptrTo(validation.OutOfBoundsBits(fieldKey, fieldName, 64))
 	}
 	if err != nil {
-		return 0, &validationErr{
-			Field: fieldKey,
-			Key:   fmt.Sprintf("invalid_%s", fieldKey),
-			Msg:   fmt.Sprintf("%s should be a base 10 unsigned integer.", fieldName),
-		}
+		return 0, ptrTo(validation.NotAnInteger(fieldKey, fieldName))
 	}
 	return v, nil
 }
@@ -84,17 +61,9 @@ func parseCreateTimestamp(raw *string, imported bool) (uint64, *validationErr) {
 
 	switch {
 	case imported && timestamp == 0:
-		return 0, &validationErr{
-			Field: "timestamp",
-			Key:   "missing_timestamp",
-			Msg:   "Timestamp is required, and must not be zero, when the imported flag is set.",
-		}
+		return 0, ptrTo(validation.MissingTimestamp())
 	case !imported && timestamp != 0:
-		return 0, &validationErr{
-			Field: "timestamp",
-			Key:   "unexpected_timestamp",
-			Msg:   "Timestamp may only be set when the imported flag is set.",
-		}
+		return 0, ptrTo(validation.UnexpectedTimestamp())
 	}
 
 	return timestamp, nil
@@ -110,11 +79,7 @@ func parseUintQuery(raw string, bitSize int, fieldKey string, fieldName string) 
 	}
 	v, err := strconv.ParseUint(raw, 10, bitSize)
 	if err != nil {
-		return 0, &validationErr{
-			Field: fieldKey,
-			Key:   fmt.Sprintf("invalid_%s", fieldKey),
-			Msg:   fmt.Sprintf("%s should be a base 10 unsigned integer of at most %d bits.", fieldName, bitSize),
-		}
+		return 0, ptrTo(validation.NotAnIntegerOfBits(fieldKey, fieldName, bitSize))
 	}
 	return v, nil
 }
@@ -130,11 +95,7 @@ func parseBoolQuery(raw string, fieldKey string, fieldName string) (bool, *valid
 	}
 	v, err := strconv.ParseBool(raw)
 	if err != nil {
-		return false, &validationErr{
-			Field: fieldKey,
-			Key:   fmt.Sprintf("invalid_%s", fieldKey),
-			Msg:   fmt.Sprintf("%s should be a boolean.", fieldName),
-		}
+		return false, ptrTo(validation.NotABool(fieldKey, fieldName))
 	}
 	return v, nil
 }
@@ -231,11 +192,7 @@ func (r byAccountRequest) parse(maxLimit uint64, defaultLimit uint64) (byAccount
 	accountID, vErr := parseStrToBigInt(strings.TrimSpace(r.AccountID), "id", "Account ID")
 	collect(vErr)
 	if vErr == nil && accountID.Sign() == 0 {
-		collect(&validationErr{
-			Field: "id",
-			Key:   "zero_id",
-			Msg:   "Account ID should not be zero.",
-		})
+		collect(ptrTo(validation.Zero("id", "Account ID")))
 	}
 
 	// Left nil when absent: that reads as "filter disabled" downstream,
@@ -261,11 +218,7 @@ func (r byAccountRequest) parse(maxLimit uint64, defaultLimit uint64) (byAccount
 	limit, vErr := parseUintQuery(r.Limit, 32, "limit", "Limit")
 	collect(vErr)
 	if vErr == nil && limit > maxLimit {
-		collect(&validationErr{
-			Field: "limit",
-			Key:   "out_of_bounds_limit",
-			Msg:   fmt.Sprintf("Limit should be at most %d.", maxLimit),
-		})
+		collect(ptrTo(validation.AboveMax("limit", "Limit", maxLimit)))
 	}
 	if limit == 0 {
 		limit = defaultLimit
@@ -389,11 +342,7 @@ func (r queryRequest) parse(maxLimit uint64, defaultLimit uint64) (queryFilter, 
 	limit, vErr := parseUintQuery(r.Limit, 32, "limit", "Limit")
 	collect(vErr)
 	if vErr == nil && limit > maxLimit {
-		collect(&validationErr{
-			Field: "limit",
-			Key:   "out_of_bounds_limit",
-			Msg:   fmt.Sprintf("Limit should be at most %d.", maxLimit),
-		})
+		collect(ptrTo(validation.AboveMax("limit", "Limit", maxLimit)))
 	}
 	if limit == 0 {
 		limit = defaultLimit

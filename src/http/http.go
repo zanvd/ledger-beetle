@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"ledger-beetle/logging"
+	"ledger-beetle/validation"
 )
 
 type ServerTimeouts struct {
@@ -173,12 +174,7 @@ func jsonMiddleware[T any](next jsonHandlerFunc[T]) http.HandlerFunc {
 		if err != nil {
 			var he *handlerError
 			if errors.As(err, &he) {
-				encErr := json.NewEncoder(buf).Encode(errorBody{
-					Key:              he.key,
-					Msg:              he.msg,
-					ValidationErrors: he.validationErrors,
-				})
-				if encErr != nil {
+				if encErr := json.NewEncoder(buf).Encode(newErrorBody(he)); encErr != nil {
 					logger.ErrorContext(r.Context(), "failed to encode error response", "error", encErr)
 					http.Error(w, encodeFailedMsg, http.StatusInternalServerError)
 					return
@@ -236,6 +232,8 @@ type response[T any] struct {
 	Data T   `json:"data"`
 }
 
+type validationErr = validation.FieldError
+
 type handlerError struct {
 	code             int
 	key              string
@@ -265,16 +263,31 @@ func (e handlerError) Error() string {
 }
 
 type errorBody struct {
-	Key              string          `json:"key"`
-	Msg              string          `json:"message"`
-	ValidationErrors []validationErr `json:"validation_errors"`
+	Key              string            `json:"key"`
+	Msg              string            `json:"message"`
+	ValidationErrors []validationError `json:"validation_errors"`
 }
 
-// validationErr describes a single field failing validation. Index
-// identifies which item of a batch request (e.g. []CreateAccountReq) it
-// belongs to, so a client can attribute the error to the right item even
-// when other items in the same batch are valid.
-type validationErr struct {
+func newErrorBody(e *handlerError) errorBody {
+	body := errorBody{
+		Key: e.key,
+		Msg: e.msg,
+	}
+	if e.validationErrors != nil {
+		body.ValidationErrors = make([]validationError, 0, len(e.validationErrors))
+		for _, vErr := range e.validationErrors {
+			body.ValidationErrors = append(body.ValidationErrors, validationError{
+				Index: vErr.Index,
+				Field: vErr.Field,
+				Key:   vErr.Key,
+				Msg:   vErr.Msg,
+			})
+		}
+	}
+	return body
+}
+
+type validationError struct {
 	Index int    `json:"index"`
 	Field string `json:"field"`
 	Key   string `json:"key"`
@@ -305,12 +318,7 @@ func importedUniformityErrs(n int, imported func(i int) bool) []validationErr {
 		if imported(i) == first {
 			continue
 		}
-		vErrs = append(vErrs, validationErr{
-			Index: i,
-			Field: "flags.imported",
-			Key:   "mixed_imported_batch",
-			Msg:   "Every item of a create request must either all set the imported flag or all leave it unset.",
-		})
+		vErrs = append(vErrs, validation.MixedImportedBatch(i))
 	}
 	return vErrs
 }

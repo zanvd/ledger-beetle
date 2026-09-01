@@ -252,6 +252,46 @@ func TestJSONMiddleware_HandlerError(t *testing.T) {
 	}
 }
 
+func TestJSONMiddleware_ValidationError(t *testing.T) {
+	next := func(r *http.Request) (*response[string], error) {
+		return nil, newHandlerValidationError("validation_error", "failed to validate request", []validationErr{
+			{Index: 2, Field: "amount", Key: "invalid_amount", Msg: "Amount should be a base 10 unsigned integer."},
+		})
+	}
+
+	handler := jsonMiddleware(next)
+	req := httptest.NewRequest(http.MethodPost, "/", nil)
+	rec := httptest.NewRecorder()
+	handler(rec, req)
+
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Errorf("expected status %d, got %d", http.StatusUnprocessableEntity, rec.Code)
+	}
+
+	want := `{"key":"validation_error","message":"failed to validate request",` +
+		`"validation_errors":[{"index":2,"field":"amount","key":"invalid_amount",` +
+		`"message":"Amount should be a base 10 unsigned integer."}]}`
+	if got := strings.TrimSpace(rec.Body.String()); got != want {
+		t.Errorf("body mismatch:\n got %s\nwant %s", got, want)
+	}
+}
+
+func TestJSONMiddleware_NoValidationErrors(t *testing.T) {
+	next := func(r *http.Request) (*response[string], error) {
+		return nil, newHandlerError(http.StatusBadRequest, "invalid_request", "invalid request")
+	}
+
+	handler := jsonMiddleware(next)
+	req := httptest.NewRequest(http.MethodPost, "/", nil)
+	rec := httptest.NewRecorder()
+	handler(rec, req)
+
+	want := `{"key":"invalid_request","message":"invalid request","validation_errors":null}`
+	if got := strings.TrimSpace(rec.Body.String()); got != want {
+		t.Errorf("body mismatch:\n got %s\nwant %s", got, want)
+	}
+}
+
 func TestJSONMiddleware_GenericError(t *testing.T) {
 	next := func(r *http.Request) (*response[string], error) {
 		return nil, errors.New("boom")
