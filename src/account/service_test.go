@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/google/go-cmp/cmp"
+
+	"ledger-beetle/validation"
 )
 
 func TestService_Create(t *testing.T) {
@@ -176,6 +178,161 @@ func TestService_Create(t *testing.T) {
 			}
 		})
 	})
+}
+
+func TestService_Create_validation(t *testing.T) {
+	ctx := context.Background()
+	const historical = 1700000000000000000
+
+	imported := func(timestamp uint64) Account {
+		return Account{Ledger: 1, Code: 1, Flags: flagImported, Timestamp: timestamp}
+	}
+	plain := func(timestamp uint64) Account {
+		return Account{Ledger: 1, Code: 1, Timestamp: timestamp}
+	}
+	newService := func(submitted *bool) *Service {
+		return NewService(&mockPublisher{}, &mockRepo{createMock: func() (repoCreateResult, error) {
+			*submitted = true
+			return repoCreateResult{}, nil
+		}})
+	}
+
+	t.Run("the timestamp and the imported flag have to agree", func(t *testing.T) {
+		tests := []struct {
+			name     string
+			accounts []Account
+			wantKey  string
+		}{
+			{name: "imported with a timestamp", accounts: []Account{imported(historical)}},
+			{name: "not imported without one", accounts: []Account{plain(0)}},
+			{
+				name:     "imported without a timestamp",
+				accounts: []Account{imported(0)},
+				wantKey:  "missing_timestamp",
+			},
+			{
+				name:     "not imported with a timestamp",
+				accounts: []Account{plain(historical)},
+				wantKey:  "unexpected_timestamp",
+			},
+		}
+
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				var submitted bool
+				_, err := newService(&submitted).Create(ctx, tt.accounts)
+
+				if tt.wantKey == "" {
+					if err != nil {
+						t.Fatalf("got error %v, want none", err)
+					}
+					if !submitted {
+						t.Error("expected the request to reach the ledger")
+					}
+					return
+				}
+
+				if submitted {
+					t.Error("expected a refused request never to reach the ledger")
+				}
+				fErrs := fieldErrors(t, err)
+				if len(fErrs) != 1 {
+					t.Fatalf("got %d field errors, want 1: %+v", len(fErrs), fErrs)
+				}
+				if fErrs[0].Field != "timestamp" || fErrs[0].Key != tt.wantKey {
+					t.Errorf("got %+v, want a %s error on \"timestamp\"", fErrs[0], tt.wantKey)
+				}
+			})
+		}
+	})
+
+	t.Run("every account disagreeing with the first about the imported flag is named", func(t *testing.T) {
+		tests := []struct {
+			name     string
+			imported []bool
+			want     []int
+		}{
+			{name: "empty request", imported: nil},
+			{name: "a single non-imported account", imported: []bool{false}},
+			{name: "a single imported account", imported: []bool{true}},
+			{name: "all non-imported", imported: []bool{false, false, false}},
+			{name: "all imported", imported: []bool{true, true, true}},
+			{name: "one imported among non-imported", imported: []bool{false, true, false}, want: []int{1}},
+			{name: "one non-imported among imported", imported: []bool{true, false, true}, want: []int{1}},
+			{name: "several disagree", imported: []bool{false, true, false, true, true}, want: []int{1, 3, 4}},
+			{name: "the first account sets the expectation", imported: []bool{true, false, false}, want: []int{1, 2}},
+		}
+
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				accounts := make([]Account, 0, len(tt.imported))
+				for _, imp := range tt.imported {
+					if imp {
+						accounts = append(accounts, imported(historical))
+					} else {
+						accounts = append(accounts, plain(0))
+					}
+				}
+
+				var submitted bool
+				_, err := newService(&submitted).Create(ctx, accounts)
+
+				if tt.want == nil {
+					if err != nil {
+						t.Fatalf("got error %v, want none", err)
+					}
+					return
+				}
+
+				if submitted {
+					t.Error("expected a mixed batch never to reach the ledger")
+				}
+				gotIndexes := make([]int, 0, len(tt.want))
+				for _, fErr := range fieldErrors(t, err) {
+					if fErr.Field != "flags.imported" || fErr.Key != "mixed_imported_batch" {
+						t.Errorf("got %+v, want a mixed_imported_batch error on \"flags.imported\"", fErr)
+					}
+					gotIndexes = append(gotIndexes, fErr.Index)
+				}
+				if diff := cmp.Diff(tt.want, gotIndexes); diff != "" {
+					t.Errorf("indexes mismatch (-want +got):\n%s", diff)
+				}
+			})
+		}
+	})
+
+	t.Run("a per-account error and the uniformity error are both reported", func(t *testing.T) {
+		var submitted bool
+		_, err := newService(&submitted).Create(ctx, []Account{imported(0), plain(0)})
+
+		want := []validation.FieldError{
+			{
+				Index: 0,
+				Field: "timestamp",
+				Key:   "missing_timestamp",
+				Msg:   "Timestamp is required, and must not be zero, when the imported flag is set.",
+			},
+			{
+				Index: 1,
+				Field: "flags.imported",
+				Key:   "mixed_imported_batch",
+				Msg:   "Every item of a create request must either all set the imported flag or all leave it unset.",
+			},
+		}
+		if diff := cmp.Diff(want, fieldErrors(t, err)); diff != "" {
+			t.Errorf("field errors mismatch (-want +got):\n%s", diff)
+		}
+	})
+}
+
+func fieldErrors(t *testing.T, err error) []validation.FieldError {
+	t.Helper()
+
+	var vErr *validation.Error
+	if !errors.As(err, &vErr) {
+		t.Fatalf("expected a *validation.Error, got %v", err)
+	}
+	return vErr.FieldErrors
 }
 
 func TestService_Close(t *testing.T) {

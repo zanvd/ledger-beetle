@@ -17,6 +17,7 @@ import (
 	"github.com/google/go-cmp/cmp"
 
 	"ledger-beetle/account"
+	"ledger-beetle/validation"
 )
 
 func TestAccountHandler_Create(t *testing.T) {
@@ -411,28 +412,31 @@ func TestCreateAccountReq_Parse_timestamp(t *testing.T) {
 		}
 	})
 
-	t.Run("a timestamp without the imported flag is rejected", func(t *testing.T) {
+	t.Run("a timestamp without the imported flag parses and is passed down", func(t *testing.T) {
 		ts := historical
 		req := CreateAccountReq{Ledger: 1, Code: 1, Timestamp: &ts}
 
-		_, vErrs := req.parse()
-		if len(vErrs) != 1 {
-			t.Fatalf("got %d validation errors, want 1: %+v", len(vErrs), vErrs)
+		got, vErrs := req.parse()
+		if vErrs != nil {
+			t.Fatalf("got validation errors %+v, want none", vErrs)
 		}
-		if vErrs[0].Field != "timestamp" || vErrs[0].Key != "unexpected_timestamp" {
-			t.Errorf("got %+v, want an unexpected_timestamp error on \"timestamp\"", vErrs[0])
+		if got.Timestamp != 1700000000000000000 {
+			t.Errorf("got timestamp %d, want 1700000000000000000", got.Timestamp)
 		}
 	})
 
-	t.Run("the imported flag without a timestamp is rejected", func(t *testing.T) {
+	t.Run("the imported flag without a timestamp parses and is passed down", func(t *testing.T) {
 		req := CreateAccountReq{Ledger: 1, Code: 1, Flags: AccountFlags{Imported: true}}
 
-		_, vErrs := req.parse()
-		if len(vErrs) != 1 {
-			t.Fatalf("got %d validation errors, want 1: %+v", len(vErrs), vErrs)
+		got, vErrs := req.parse()
+		if vErrs != nil {
+			t.Fatalf("got validation errors %+v, want none", vErrs)
 		}
-		if vErrs[0].Field != "timestamp" || vErrs[0].Key != "missing_timestamp" {
-			t.Errorf("got %+v, want a missing_timestamp error on \"timestamp\"", vErrs[0])
+		if got.Timestamp != 0 {
+			t.Errorf("got timestamp %d, want 0", got.Timestamp)
+		}
+		if !accountFlagsFromUint16(got.Flags).Imported {
+			t.Errorf("got flags %016b, want the imported bit set", got.Flags)
 		}
 	})
 
@@ -509,59 +513,8 @@ func TestAccountHandler_Create_imported(t *testing.T) {
 		}
 	})
 
-	t.Run("a batch mixing imported and non-imported accounts is refused", func(t *testing.T) {
-		called := false
-		h := newAccountHandler(mockAccountService{
-			createMock: func() (account.CreateResult, error) {
-				called = true
-				return account.CreateResult{}, nil
-			},
-		})
-
-		ts := historical
-		r := httptest.NewRequest(http.MethodPost, "/account", body(
-			CreateAccountReq{Ledger: 1, Code: 1, Flags: AccountFlags{Imported: true}, Timestamp: &ts},
-			CreateAccountReq{Ledger: 1, Code: 1},
-		))
-
-		_, err := h.Create(r)
-		if called {
-			t.Error("expected the ledger never to be called for a mixed batch")
-		}
-
-		var he *handlerError
-		if !errors.As(err, &he) {
-			t.Fatalf("error is not a handlerError: %v", err)
-		}
-		if he.code != http.StatusUnprocessableEntity {
-			t.Errorf("expected code %d, got %d", http.StatusUnprocessableEntity, he.code)
-		}
-		want := []validationErr{{
-			Index: 1,
-			Field: "flags.imported",
-			Key:   "mixed_imported_batch",
-			Msg:   "Every item of a create request must either all set the imported flag or all leave it unset.",
-		}}
-		if diff := cmp.Diff(want, he.validationErrors); diff != "" {
-			t.Errorf("validation errors mismatch (-want +got):\n%s", diff)
-		}
-	})
-
-	t.Run("a per-item error and the uniformity error are both reported", func(t *testing.T) {
-		h := newAccountHandler(mockAccountService{})
-
-		r := httptest.NewRequest(http.MethodPost, "/account", body(
-			CreateAccountReq{Ledger: 1, Code: 1, Flags: AccountFlags{Imported: true}},
-			CreateAccountReq{Ledger: 1, Code: 1},
-		))
-
-		_, err := h.Create(r)
-
-		var he *handlerError
-		if !errors.As(err, &he) {
-			t.Fatalf("error is not a handlerError: %v", err)
-		}
-		want := []validationErr{
+	t.Run("a request the service refuses is reported field by field", func(t *testing.T) {
+		refused := []validationErr{
 			{
 				Index: 0,
 				Field: "timestamp",
@@ -575,7 +528,30 @@ func TestAccountHandler_Create_imported(t *testing.T) {
 				Msg:   "Every item of a create request must either all set the imported flag or all leave it unset.",
 			},
 		}
-		if diff := cmp.Diff(want, he.validationErrors); diff != "" {
+		h := newAccountHandler(mockAccountService{
+			createMock: func() (account.CreateResult, error) {
+				return account.CreateResult{}, validation.NewError(refused)
+			},
+		})
+
+		r := httptest.NewRequest(http.MethodPost, "/account", body(
+			CreateAccountReq{Ledger: 1, Code: 1, Flags: AccountFlags{Imported: true}},
+			CreateAccountReq{Ledger: 1, Code: 1},
+		))
+
+		_, err := h.Create(r)
+
+		var he *handlerError
+		if !errors.As(err, &he) {
+			t.Fatalf("error is not a handlerError: %v", err)
+		}
+		if he.code != http.StatusUnprocessableEntity {
+			t.Errorf("expected code %d, got %d", http.StatusUnprocessableEntity, he.code)
+		}
+		if he.key != "validation_error" {
+			t.Errorf("expected key %q, got %q", "validation_error", he.key)
+		}
+		if diff := cmp.Diff(refused, he.validationErrors); diff != "" {
 			t.Errorf("validation errors mismatch (-want +got):\n%s", diff)
 		}
 	})

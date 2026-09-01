@@ -7,6 +7,7 @@ import (
 
 	"ledger-beetle/event"
 	"ledger-beetle/logging"
+	"ledger-beetle/validation"
 )
 
 type Service struct {
@@ -35,6 +36,10 @@ type Account struct {
 	Code           uint16
 	Flags          uint16
 	Timestamp      uint64
+}
+
+func (a Account) imported() bool {
+	return a.Flags&flagImported != 0
 }
 
 func newAccountFromRepo(a account) Account {
@@ -112,8 +117,31 @@ type CreateFailure struct {
 // are expected to deduplicate by ID; this service does not attempt to.
 var CreateAccDest = "account.create"
 
+func validateCreate(accounts []Account) []validation.FieldError {
+	var vErrs []validation.FieldError
+	for i := range accounts {
+		imported := accounts[i].imported()
+		switch {
+		case imported && accounts[i].Timestamp == 0:
+			vErrs = append(vErrs, validation.MissingTimestamp().AtIndex(i))
+		case !imported && accounts[i].Timestamp != 0:
+			vErrs = append(vErrs, validation.UnexpectedTimestamp().AtIndex(i))
+		}
+		// The first account sets the expectation the rest are held to.
+		if i > 0 && imported != accounts[0].imported() {
+			vErrs = append(vErrs, validation.MixedImportedBatch().AtIndex(i))
+		}
+	}
+	return vErrs
+}
+
 func (s Service) Create(ctx context.Context, accounts []Account) (CreateResult, error) {
 	logger := logging.LoggerFromContext(ctx)
+
+	if vErrs := validateCreate(accounts); vErrs != nil {
+		logger.WarnContext(ctx, "invalid create accounts request", "errors", vErrs)
+		return CreateResult{}, validation.NewError(vErrs)
+	}
 
 	repoAccounts := make([]account, 0, len(accounts))
 	for i := range accounts {

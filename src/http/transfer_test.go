@@ -18,6 +18,7 @@ import (
 	"github.com/google/go-cmp/cmp"
 
 	"ledger-beetle/transfer"
+	"ledger-beetle/validation"
 )
 
 func TestTransferHandler_Create(t *testing.T) {
@@ -521,28 +522,31 @@ func TestCreateTransferRequest_Parse_timestamp(t *testing.T) {
 		}
 	})
 
-	t.Run("a timestamp without the imported flag is rejected", func(t *testing.T) {
+	t.Run("a timestamp without the imported flag parses and is passed down", func(t *testing.T) {
 		ts := historical
 		req := CreateTransferRequest{Timestamp: &ts}
 
-		_, vErrs := req.parse()
-		if len(vErrs) != 1 {
-			t.Fatalf("got %d validation errors, want 1: %+v", len(vErrs), vErrs)
+		got, vErrs := req.parse()
+		if vErrs != nil {
+			t.Fatalf("got validation errors %+v, want none", vErrs)
 		}
-		if vErrs[0].Field != "timestamp" || vErrs[0].Key != "unexpected_timestamp" {
-			t.Errorf("got %+v, want an unexpected_timestamp error on \"timestamp\"", vErrs[0])
+		if got.Timestamp != 1700000000000000000 {
+			t.Errorf("got timestamp %d, want 1700000000000000000", got.Timestamp)
 		}
 	})
 
-	t.Run("the imported flag without a timestamp is rejected", func(t *testing.T) {
+	t.Run("the imported flag without a timestamp parses and is passed down", func(t *testing.T) {
 		req := CreateTransferRequest{Flags: TransferFlags{Imported: true}}
 
-		_, vErrs := req.parse()
-		if len(vErrs) != 1 {
-			t.Fatalf("got %d validation errors, want 1: %+v", len(vErrs), vErrs)
+		got, vErrs := req.parse()
+		if vErrs != nil {
+			t.Fatalf("got validation errors %+v, want none", vErrs)
 		}
-		if vErrs[0].Field != "timestamp" || vErrs[0].Key != "missing_timestamp" {
-			t.Errorf("got %+v, want a missing_timestamp error on \"timestamp\"", vErrs[0])
+		if got.Timestamp != 0 {
+			t.Errorf("got timestamp %d, want 0", got.Timestamp)
+		}
+		if !transferFlagsFromUint16(got.Flags).Imported {
+			t.Errorf("got flags %016b, want the imported bit set", got.Flags)
 		}
 	})
 
@@ -635,25 +639,33 @@ func TestTransferHandler_Create_imported(t *testing.T) {
 		}
 	})
 
-	t.Run("a batch mixing imported and non-imported transfers is refused", func(t *testing.T) {
-		called := false
+	t.Run("a request the service refuses is reported field by field", func(t *testing.T) {
+		refused := []validationErr{
+			{
+				Index: 0,
+				Field: "timestamp",
+				Key:   "missing_timestamp",
+				Msg:   "Timestamp is required, and must not be zero, when the imported flag is set.",
+			},
+			{
+				Index: 1,
+				Field: "flags.imported",
+				Key:   "mixed_imported_batch",
+				Msg:   "Every item of a create request must either all set the imported flag or all leave it unset.",
+			},
+		}
 		h := newTransferHandler(mockTransferService{
 			createMock: func() (transfer.CreateResult, error) {
-				called = true
-				return transfer.CreateResult{}, nil
+				return transfer.CreateResult{}, validation.NewError(refused)
 			},
 		})
 
-		ts := historical
 		r := httptest.NewRequest(http.MethodPost, "/transfer", body(
-			CreateTransferRequest{Flags: TransferFlags{Imported: true}, Timestamp: &ts},
+			CreateTransferRequest{Flags: TransferFlags{Imported: true}},
 			CreateTransferRequest{},
 		))
 
 		_, err := h.Create(r)
-		if called {
-			t.Error("expected the ledger never to be called for a mixed batch")
-		}
 
 		var he *handlerError
 		if !errors.As(err, &he) {
@@ -662,39 +674,11 @@ func TestTransferHandler_Create_imported(t *testing.T) {
 		if he.code != http.StatusUnprocessableEntity {
 			t.Errorf("expected code %d, got %d", http.StatusUnprocessableEntity, he.code)
 		}
-		want := []validationErr{{
-			Index: 1,
-			Field: "flags.imported",
-			Key:   "mixed_imported_batch",
-			Msg:   "Every item of a create request must either all set the imported flag or all leave it unset.",
-		}}
-		if diff := cmp.Diff(want, he.validationErrors); diff != "" {
+		if he.key != "validation_error" {
+			t.Errorf("expected key %q, got %q", "validation_error", he.key)
+		}
+		if diff := cmp.Diff(refused, he.validationErrors); diff != "" {
 			t.Errorf("validation errors mismatch (-want +got):\n%s", diff)
-		}
-	})
-
-	t.Run("every item disagreeing with the first is named", func(t *testing.T) {
-		h := newTransferHandler(mockTransferService{})
-
-		r := httptest.NewRequest(http.MethodPost, "/transfer", body(
-			CreateTransferRequest{},
-			CreateTransferRequest{Flags: TransferFlags{Imported: true}, Timestamp: ptrTo(historical)},
-			CreateTransferRequest{},
-			CreateTransferRequest{Flags: TransferFlags{Imported: true}, Timestamp: ptrTo(historical)},
-		))
-
-		_, err := h.Create(r)
-
-		var he *handlerError
-		if !errors.As(err, &he) {
-			t.Fatalf("error is not a handlerError: %v", err)
-		}
-		gotIndexes := make([]int, 0, len(he.validationErrors))
-		for _, vErr := range he.validationErrors {
-			gotIndexes = append(gotIndexes, vErr.Index)
-		}
-		if diff := cmp.Diff([]int{1, 3}, gotIndexes); diff != "" {
-			t.Errorf("offending indexes mismatch (-want +got):\n%s", diff)
 		}
 	})
 }

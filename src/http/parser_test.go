@@ -216,57 +216,36 @@ func TestParseCreateTimestamp(t *testing.T) {
 	tests := []struct {
 		name       string
 		raw        *string
-		imported   bool
 		wantVal    uint64
 		wantErrKey string
 	}{
-		{name: "absent and not imported", raw: nil, imported: false},
+		{name: "absent", raw: nil},
+		{name: "explicitly zero", raw: ptrTo("0")},
 		{
-			name:     "supplied and imported",
-			raw:      ptrTo("1700000000000000000"),
-			imported: true,
-			wantVal:  1700000000000000000,
+			name:    "supplied",
+			raw:     ptrTo("1700000000000000000"),
+			wantVal: 1700000000000000000,
 		},
 		{
-			name:       "absent but imported",
-			raw:        nil,
-			imported:   true,
-			wantErrKey: "missing_timestamp",
-		},
-		{
-			name:       "explicitly zero but imported",
-			raw:        ptrTo("0"),
-			imported:   true,
-			wantErrKey: "missing_timestamp",
-		},
-		{
-			name:       "supplied but not imported",
-			raw:        ptrTo("1700000000000000000"),
-			imported:   false,
-			wantErrKey: "unexpected_timestamp",
-		},
-		{
-			name:     "explicitly zero and not imported",
-			raw:      ptrTo("0"),
-			imported: false,
-		},
-		{
-			name:       "malformed reports the parse error, not the flag mismatch",
+			name:       "malformed",
 			raw:        ptrTo("abc"),
-			imported:   true,
 			wantErrKey: "invalid_timestamp",
 		},
 		{
-			name:       "malformed while not imported still reports the parse error",
-			raw:        ptrTo("abc"),
-			imported:   false,
-			wantErrKey: "invalid_timestamp",
+			name:       "negative",
+			raw:        ptrTo("-1"),
+			wantErrKey: "negative_timestamp",
+		},
+		{
+			name:       "above 64 bits",
+			raw:        ptrTo("18446744073709551616"),
+			wantErrKey: "out_of_bounds_timestamp",
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, gotErr := parseCreateTimestamp(tt.raw, tt.imported)
+			got, gotErr := parseCreateTimestamp(tt.raw)
 
 			if tt.wantErrKey == "" {
 				if gotErr != nil {

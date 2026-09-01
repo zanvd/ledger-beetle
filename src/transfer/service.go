@@ -7,6 +7,7 @@ import (
 
 	"ledger-beetle/event"
 	"ledger-beetle/logging"
+	"ledger-beetle/validation"
 )
 
 type Service struct {
@@ -35,6 +36,10 @@ type Transfer struct {
 	Code            uint16
 	Flags           uint16
 	Timestamp       uint64
+}
+
+func (t Transfer) imported() bool {
+	return t.Flags&flagImported != 0
 }
 
 func newTransferFromRepo(t transfer) Transfer {
@@ -112,8 +117,31 @@ type CreateFailure struct {
 // are expected to deduplicate by ID; this service does not attempt to.
 var CreateTransferDest = "transfer.create"
 
+func validateCreate(transfers []Transfer) []validation.FieldError {
+	var vErrs []validation.FieldError
+	for i := range transfers {
+		imported := transfers[i].imported()
+		switch {
+		case imported && transfers[i].Timestamp == 0:
+			vErrs = append(vErrs, validation.MissingTimestamp().AtIndex(i))
+		case !imported && transfers[i].Timestamp != 0:
+			vErrs = append(vErrs, validation.UnexpectedTimestamp().AtIndex(i))
+		}
+		// The first transfer sets the expectation the rest are held to.
+		if i > 0 && imported != transfers[0].imported() {
+			vErrs = append(vErrs, validation.MixedImportedBatch().AtIndex(i))
+		}
+	}
+	return vErrs
+}
+
 func (s Service) Create(ctx context.Context, transfers []Transfer) (CreateResult, error) {
 	logger := logging.LoggerFromContext(ctx)
+
+	if vErrs := validateCreate(transfers); vErrs != nil {
+		logger.WarnContext(ctx, "invalid create transfers request", "errors", vErrs)
+		return CreateResult{}, validation.NewError(vErrs)
+	}
 
 	ts := make([]transfer, 0, len(transfers))
 	for i := range transfers {

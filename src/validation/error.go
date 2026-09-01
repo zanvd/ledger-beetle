@@ -1,6 +1,9 @@
 package validation
 
-import "fmt"
+import (
+	"fmt"
+	"strings"
+)
 
 // FieldError describes a single field failing validation.
 //
@@ -19,6 +22,28 @@ type FieldError struct {
 	Field string
 	Key   string
 	Msg   string
+}
+
+// AtIndex attributes the error to item index of a batch request.
+func (e FieldError) AtIndex(index int) FieldError {
+	e.Index = index
+	return e
+}
+
+type Error struct {
+	FieldErrors []FieldError
+}
+
+func NewError(fieldErrors []FieldError) *Error {
+	return &Error{FieldErrors: fieldErrors}
+}
+
+func (e *Error) Error() string {
+	keys := make([]string, 0, len(e.FieldErrors))
+	for _, fErr := range e.FieldErrors {
+		keys = append(keys, fErr.Key)
+	}
+	return fmt.Sprintf("validation failed: %s", strings.Join(keys, ", "))
 }
 
 func NotAnInteger(field string, name string) FieldError {
@@ -99,12 +124,11 @@ func UnexpectedTimestamp() FieldError {
 	}
 }
 
-// MixedImportedBatch reports the item at index as disagreeing with the rest of
-// its create request about the imported flag, which TigerBeetle requires every
-// event of one request to agree on.
-func MixedImportedBatch(index int) FieldError {
+// MixedImportedBatch reports a create item disagreeing with the rest of its
+// request about the imported flag, which TigerBeetle requires every event of
+// one request to agree on.
+func MixedImportedBatch() FieldError {
 	return FieldError{
-		Index: index,
 		Field: "flags.imported",
 		Key:   "mixed_imported_batch",
 		Msg:   "Every item of a create request must either all set the imported flag or all leave it unset.",

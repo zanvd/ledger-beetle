@@ -19,6 +19,11 @@ import (
 // client-supplied limit caps it against the same number this package enforces.
 const MaxDataSize = 8189
 
+// flagImported is the bit TigerBeetle spells "imported" with in a transfer's
+// flags bitmask. Taken from the binding rather than written out as 1 << 8 so
+// it cannot drift from the ledger's own encoding.
+var flagImported = beetle.TransferFlags{Imported: true}.ToUint16()
+
 var ledgerError = errors.New("ledger error")
 
 type transfer struct {

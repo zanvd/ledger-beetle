@@ -3,6 +3,7 @@ package http
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math/big"
 	"net/http"
@@ -10,6 +11,7 @@ import (
 
 	"ledger-beetle/account"
 	"ledger-beetle/logging"
+	"ledger-beetle/validation"
 )
 
 type Account struct {
@@ -162,7 +164,7 @@ func (r CreateAccountReq) parse() (*account.Account, []validationErr) {
 		}
 	}
 	var timestamp uint64
-	timestamp, vErr = parseCreateTimestamp(r.Timestamp, r.Flags.Imported)
+	timestamp, vErr = parseCreateTimestamp(r.Timestamp)
 	if vErr != nil {
 		vErrs = append(vErrs, *vErr)
 	}
@@ -216,13 +218,16 @@ func (h *accountHandler) Create(r *http.Request) (*response[CreateAccountRespons
 			accounts = append(accounts, *a)
 		}
 	}
-	validErrs = append(validErrs, importedUniformityErrs(len(req), func(i int) bool { return req[i].Flags.Imported })...)
 	if validErrs != nil {
 		return nil, newHandlerValidationError("validation_error", "failed to validate request", validErrs)
 	}
 
 	res, err := h.accountService.Create(r.Context(), accounts)
 	if err != nil {
+		var vErr *validation.Error
+		if errors.As(err, &vErr) {
+			return nil, newHandlerValidationError("validation_error", "failed to validate request", vErr.FieldErrors)
+		}
 		logger.ErrorContext(r.Context(), "error creating accounts", "error", err)
 		return nil, newHandlerError(http.StatusInternalServerError, "server_error", "error creating accounts")
 	}

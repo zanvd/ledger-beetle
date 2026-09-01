@@ -3,6 +3,7 @@ package http
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math/big"
 	"net/http"
@@ -10,6 +11,7 @@ import (
 
 	"ledger-beetle/logging"
 	"ledger-beetle/transfer"
+	"ledger-beetle/validation"
 )
 
 type Transfer struct {
@@ -199,7 +201,7 @@ func (r CreateTransferRequest) parse() (*transfer.Transfer, []validationErr) {
 		}
 	}
 	var timestamp uint64
-	timestamp, vErr = parseCreateTimestamp(r.Timestamp, r.Flags.Imported)
+	timestamp, vErr = parseCreateTimestamp(r.Timestamp)
 	if vErr != nil {
 		vErrs = append(vErrs, *vErr)
 	}
@@ -257,13 +259,16 @@ func (h *transferHandler) Create(r *http.Request) (*response[CreateTransferRespo
 			transfers = append(transfers, *t)
 		}
 	}
-	validErrs = append(validErrs, importedUniformityErrs(len(req), func(i int) bool { return req[i].Flags.Imported })...)
 	if validErrs != nil {
 		return nil, newHandlerValidationError("validation_error", "failed to validate request", validErrs)
 	}
 
 	res, err := h.transferService.Create(r.Context(), transfers)
 	if err != nil {
+		var vErr *validation.Error
+		if errors.As(err, &vErr) {
+			return nil, newHandlerValidationError("validation_error", "failed to validate request", vErr.FieldErrors)
+		}
 		logger.ErrorContext(r.Context(), "error creating transfers", "error", err)
 		return nil, newHandlerError(http.StatusInternalServerError, "server_error", "error creating transfers")
 	}

@@ -46,27 +46,11 @@ func parseStrToUint64(str string, fieldKey string, fieldName string) (uint64, *v
 	return v, nil
 }
 
-// parseCreateTimestamp parses the optional timestamp of one create request
-// item and checks it against that item's "imported" flag, which is the only
-// thing the field is for: TigerBeetle takes the caller's timestamp when the
-// flag is set and rejects a non-zero one when it is not.
-func parseCreateTimestamp(raw *string, imported bool) (uint64, *validationErr) {
-	var timestamp uint64
-	if raw != nil {
-		var vErr *validationErr
-		if timestamp, vErr = parseStrToUint64(*raw, "timestamp", "Timestamp"); vErr != nil {
-			return 0, vErr
-		}
+func parseCreateTimestamp(raw *string) (uint64, *validationErr) {
+	if raw == nil {
+		return 0, nil
 	}
-
-	switch {
-	case imported && timestamp == 0:
-		return 0, ptrTo(validation.MissingTimestamp())
-	case !imported && timestamp != 0:
-		return 0, ptrTo(validation.UnexpectedTimestamp())
-	}
-
-	return timestamp, nil
+	return parseStrToUint64(*raw, "timestamp", "Timestamp")
 }
 
 // parseUintQuery parses an optional unsigned integer query parameter. An
