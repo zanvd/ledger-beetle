@@ -3,15 +3,12 @@ package http
 import (
 	"context"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"math/big"
 	"net/http"
 	"strconv"
 
 	"ledger-beetle/account"
 	"ledger-beetle/logging"
-	"ledger-beetle/validation"
 )
 
 type Account struct {
@@ -224,12 +221,7 @@ func (h *accountHandler) Create(r *http.Request) (*response[CreateAccountRespons
 
 	res, err := h.accountService.Create(r.Context(), accounts)
 	if err != nil {
-		var vErr *validation.Error
-		if errors.As(err, &vErr) {
-			return nil, newHandlerValidationError("validation_error", "failed to validate request", vErr.FieldErrors)
-		}
-		logger.ErrorContext(r.Context(), "error creating accounts", "error", err)
-		return nil, newHandlerError(http.StatusInternalServerError, "server_error", "error creating accounts")
+		return nil, newServiceError(r.Context(), err, "error creating accounts")
 	}
 
 	resp := CreateAccountResponse{
@@ -268,19 +260,10 @@ func (h *accountHandler) List(r *http.Request) (*response[[]Account], error) {
 		logger.WarnContext(r.Context(), "invalid id", "field", vErr.Field, "key", vErr.Key)
 		return nil, newHandlerError(http.StatusBadRequest, vErr.Key, vErr.Msg)
 	}
-	if len(ids) == 0 {
-		logger.WarnContext(r.Context(), "no ID provided")
-		return nil, newHandlerError(http.StatusBadRequest, "missing_id", "no ID provided")
-	}
-	if len(ids) > account.MaxDataSize {
-		logger.WarnContext(r.Context(), "too many IDs", "count", len(ids))
-		return nil, newHandlerError(http.StatusBadRequest, "too_many_ids", fmt.Sprintf("at most %d IDs may be requested at once", account.MaxDataSize))
-	}
 
 	accounts, err := h.accountService.List(r.Context(), ids)
 	if err != nil {
-		logger.ErrorContext(r.Context(), "error listing accounts", "error", err)
-		return nil, newHandlerError(http.StatusInternalServerError, "server_error", "error listing accounts")
+		return nil, newListIDsError(r.Context(), err, "error listing accounts")
 	}
 
 	resp := make([]Account, len(accounts))
@@ -320,8 +303,6 @@ func newAccountBalanceFromService(b account.Balance) AccountBalance {
 	}
 }
 
-const defaultAccountListLimit = 100
-
 type ListBalancesRequest byAccountRequest
 
 func newListBalancesRequest(r *http.Request) ListBalancesRequest {
@@ -329,7 +310,7 @@ func newListBalancesRequest(r *http.Request) ListBalancesRequest {
 }
 
 func (r ListBalancesRequest) parse() (*account.BalanceFilter, []validationErr) {
-	f, vErrs := byAccountRequest(r).parse(account.MaxDataSize, defaultAccountListLimit)
+	f, vErrs := byAccountRequest(r).parse()
 	if vErrs != nil {
 		return nil, vErrs
 	}
@@ -337,14 +318,14 @@ func (r ListBalancesRequest) parse() (*account.BalanceFilter, []validationErr) {
 	return &account.BalanceFilter{
 		AccountID:    f.AccountID,
 		UserData128:  f.UserData128,
+		Debits:       f.Debits,
+		Credits:      f.Credits,
 		TimestampMin: f.TimestampMin,
 		TimestampMax: f.TimestampMax,
 		UserData64:   f.UserData64,
 		Limit:        f.Limit,
 		UserData32:   f.UserData32,
 		Code:         f.Code,
-		Debits:       f.Debits,
-		Credits:      f.Credits,
 		Reversed:     f.Reversed,
 	}, nil
 }
@@ -360,8 +341,7 @@ func (h *accountHandler) ListBalances(r *http.Request) (*response[[]AccountBalan
 
 	balances, err := h.accountService.ListBalances(r.Context(), *filter)
 	if err != nil {
-		logger.ErrorContext(r.Context(), "error listing account balances", "error", err)
-		return nil, newHandlerError(http.StatusInternalServerError, "server_error", "error listing account balances")
+		return nil, newServiceError(r.Context(), err, "error listing account balances")
 	}
 
 	resp := make([]AccountBalance, 0, len(balances))
@@ -382,7 +362,7 @@ func newQueryAccountsRequest(r *http.Request) QueryAccountsRequest {
 }
 
 func (r QueryAccountsRequest) parse() (*account.QueryFilter, []validationErr) {
-	f, vErrs := queryRequest(r).parse(account.MaxDataSize, defaultAccountListLimit)
+	f, vErrs := queryRequest(r).parse()
 	if vErrs != nil {
 		return nil, vErrs
 	}
@@ -411,8 +391,7 @@ func (h *accountHandler) Query(r *http.Request) (*response[[]Account], error) {
 
 	accounts, err := h.accountService.Query(r.Context(), *filter)
 	if err != nil {
-		logger.ErrorContext(r.Context(), "error querying accounts", "error", err)
-		return nil, newHandlerError(http.StatusInternalServerError, "server_error", "error querying accounts")
+		return nil, newServiceError(r.Context(), err, "error querying accounts")
 	}
 
 	resp := make([]Account, 0, len(accounts))

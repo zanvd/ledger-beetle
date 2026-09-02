@@ -10,15 +10,14 @@ import (
 	"ledger-beetle/validation"
 )
 
+// parseStrToBigInt reads a decimal string into a big.Int. Only the spelling is
+// its business: how wide the value is allowed to be, and whether it may be
+// negative, depends on the field it lands in and is checked where that field
+// is understood (see validation.Uint128).
 func parseStrToBigInt(str string, fieldKey string, fieldName string) (*big.Int, *validationErr) {
 	bigInt, ok := new(big.Int).SetString(str, 10)
-	switch {
-	case !ok:
+	if !ok {
 		return bigInt, ptrTo(validation.NotAnInteger(fieldKey, fieldName))
-	case bigInt.BitLen() > 128:
-		return bigInt, ptrTo(validation.OutOfBoundsBits(fieldKey, fieldName, 128))
-	case bigInt.Sign() < 0:
-		return bigInt, ptrTo(validation.Negative(fieldKey, fieldName))
 	}
 	return bigInt, nil
 }
@@ -82,6 +81,20 @@ func parseBoolQuery(raw string, fieldKey string, fieldName string) (bool, *valid
 		return false, ptrTo(validation.NotABool(fieldKey, fieldName))
 	}
 	return v, nil
+}
+
+// parseOptionalBoolQuery parses a boolean query parameter a caller is allowed
+// to leave out entirely, yielding nil for an absent one so "not requested" can
+// be told apart from "explicitly disabled" further down.
+func parseOptionalBoolQuery(raw string, fieldKey string, fieldName string) (*bool, *validationErr) {
+	if raw == "" {
+		return nil, nil
+	}
+	v, vErr := parseBoolQuery(raw, fieldKey, fieldName)
+	if vErr != nil {
+		return nil, vErr
+	}
+	return &v, nil
 }
 
 // parseIDListQuery parses a comma-separated list of ids from a query
@@ -149,23 +162,22 @@ func newByAccountRequest(r *http.Request) byAccountRequest {
 type byAccountFilter struct {
 	AccountID    *big.Int
 	UserData128  *big.Int
+	Debits       *bool
+	Credits      *bool
 	TimestampMin uint64
 	TimestampMax uint64
 	UserData64   uint64
 	Limit        uint32
 	UserData32   uint32
 	Code         uint16
-	Debits       bool
-	Credits      bool
 	Reversed     bool
 }
 
-// parse validates every filter, reporting all the problems it finds rather
-// than stopping at the first. maxLimit and defaultLimit are the caller's, so
-// each endpoint is bound by the cap its own package enforces: a limit above
-// maxLimit is rejected rather than silently capped, while an absent or zero
-// one falls back to defaultLimit.
-func (r byAccountRequest) parse(maxLimit uint64, defaultLimit uint64) (byAccountFilter, []validationErr) {
+// parse reads every parameter, reporting all the malformed ones rather than
+// stopping at the first. It only spells values out of strings: what counts as
+// a usable filter — an id that is not zero, a limit within the ledger's cap,
+// which side of the balance an unnamed one means — is the service's to say.
+func (r byAccountRequest) parse() (byAccountFilter, []validationErr) {
 	var vErrs []validationErr
 	collect := func(vErr *validationErr) {
 		if vErr != nil {
@@ -175,9 +187,6 @@ func (r byAccountRequest) parse(maxLimit uint64, defaultLimit uint64) (byAccount
 
 	accountID, vErr := parseStrToBigInt(strings.TrimSpace(r.AccountID), "id", "Account ID")
 	collect(vErr)
-	if vErr == nil && accountID.Sign() == 0 {
-		collect(ptrTo(validation.Zero("id", "Account ID")))
-	}
 
 	// Left nil when absent: that reads as "filter disabled" downstream,
 	// whereas parseStrToBigInt would report an empty string as malformed.
@@ -193,34 +202,22 @@ func (r byAccountRequest) parse(maxLimit uint64, defaultLimit uint64) (byAccount
 	collect(vErr)
 	code, vErr := parseUintQuery(r.Code, 16, "code", "Code")
 	collect(vErr)
-	// A timestamp_min above timestamp_max is left as-is: TigerBeetle answers
-	// an unsatisfiable filter with an empty result, not an error.
 	timestampMin, vErr := parseUintQuery(r.TimestampMin, 64, "timestamp_min", "Timestamp min")
 	collect(vErr)
 	timestampMax, vErr := parseUintQuery(r.TimestampMax, 64, "timestamp_max", "Timestamp max")
 	collect(vErr)
 	limit, vErr := parseUintQuery(r.Limit, 32, "limit", "Limit")
 	collect(vErr)
-	if vErr == nil && limit > maxLimit {
-		collect(ptrTo(validation.AboveMax("limit", "Limit", maxLimit)))
-	}
-	if limit == 0 {
-		limit = defaultLimit
-	}
 
-	debits, vErr := parseBoolQuery(r.Debits, "debits", "Debits")
+	// A side left out of the query is left nil rather than false, so the
+	// service can tell "not named" from "explicitly off"; the two mean
+	// different things to it.
+	debits, vErr := parseOptionalBoolQuery(r.Debits, "debits", "Debits")
 	collect(vErr)
-	credits, vErr := parseBoolQuery(r.Credits, "credits", "Credits")
+	credits, vErr := parseOptionalBoolQuery(r.Credits, "credits", "Credits")
 	collect(vErr)
 	reversed, vErr := parseBoolQuery(r.Reversed, "reversed", "Reversed")
 	collect(vErr)
-
-	// With neither side selected TigerBeetle matches nothing, so a caller that
-	// named neither is taken to mean "both" rather than handed an unexplained
-	// empty list. An empty value counts as not naming it at all.
-	if r.Debits == "" && r.Credits == "" {
-		debits, credits = true, true
-	}
 
 	if vErrs != nil {
 		return byAccountFilter{}, vErrs
@@ -287,12 +284,9 @@ type queryFilter struct {
 	Reversed     bool
 }
 
-// parse validates every filter, reporting all the problems it finds rather
-// than stopping at the first. maxLimit and defaultLimit are the caller's, so
-// each endpoint is bound by the cap its own package enforces: a limit above
-// maxLimit is rejected rather than silently capped, while an absent or zero
-// one falls back to defaultLimit.
-func (r queryRequest) parse(maxLimit uint64, defaultLimit uint64) (queryFilter, []validationErr) {
+// parse reads every parameter, reporting all the malformed ones rather than
+// stopping at the first.
+func (r queryRequest) parse() (queryFilter, []validationErr) {
 	var vErrs []validationErr
 	collect := func(vErr *validationErr) {
 		if vErr != nil {
@@ -317,20 +311,12 @@ func (r queryRequest) parse(maxLimit uint64, defaultLimit uint64) (queryFilter, 
 	collect(vErr)
 	code, vErr := parseUintQuery(r.Code, 16, "code", "Code")
 	collect(vErr)
-	// A timestamp_min above timestamp_max is left as-is: TigerBeetle answers
-	// an unsatisfiable filter with an empty result, not an error.
 	timestampMin, vErr := parseUintQuery(r.TimestampMin, 64, "timestamp_min", "Timestamp min")
 	collect(vErr)
 	timestampMax, vErr := parseUintQuery(r.TimestampMax, 64, "timestamp_max", "Timestamp max")
 	collect(vErr)
 	limit, vErr := parseUintQuery(r.Limit, 32, "limit", "Limit")
 	collect(vErr)
-	if vErr == nil && limit > maxLimit {
-		collect(ptrTo(validation.AboveMax("limit", "Limit", maxLimit)))
-	}
-	if limit == 0 {
-		limit = defaultLimit
-	}
 
 	reversed, vErr := parseBoolQuery(r.Reversed, "reversed", "Reversed")
 	collect(vErr)

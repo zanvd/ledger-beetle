@@ -131,44 +131,6 @@ func TestAccountHandler_Create(t *testing.T) {
 			expectedRes:      nil,
 		},
 		{
-			name: "handles a negative UserData128",
-			body: func() io.Reader {
-				ud128 := "-1"
-				jb, _ := json.Marshal([]CreateAccountReq{
-					{
-						UserData128: &ud128,
-						Ledger:      1,
-						Code:        10,
-					},
-				})
-				return bytes.NewBuffer(jb)
-			}(),
-			mockFn:           nil,
-			expectedCode:     http.StatusUnprocessableEntity,
-			expectedKey:      "validation_error",
-			expectedValidErr: &expectedValidationErr{index: 0, field: "user_data_128", key: "negative_user_data_128"},
-			expectedRes:      nil,
-		},
-		{
-			name: "handles a UserData128 exceeding 128 bits",
-			body: func() io.Reader {
-				ud128 := new(big.Int).Lsh(big.NewInt(1), 128).String()
-				jb, _ := json.Marshal([]CreateAccountReq{
-					{
-						UserData128: &ud128,
-						Ledger:      1,
-						Code:        10,
-					},
-				})
-				return bytes.NewBuffer(jb)
-			}(),
-			mockFn:           nil,
-			expectedCode:     http.StatusUnprocessableEntity,
-			expectedKey:      "validation_error",
-			expectedValidErr: &expectedValidationErr{index: 0, field: "user_data_128", key: "out_of_bounds_user_data_128"},
-			expectedRes:      nil,
-		},
-		{
 			name: "a validation error in a later batch item reports its original index",
 			body: func() io.Reader {
 				badUD128 := "not-a-number"
@@ -318,8 +280,6 @@ func TestCreateAccountReq_Parse_id(t *testing.T) {
 		}{
 			{"not a number", "abc", "invalid_id"},
 			{"empty", "", "invalid_id"},
-			{"negative", "-1", "negative_id"},
-			{"above 128 bits", new(big.Int).Lsh(big.NewInt(1), 128).String(), "out_of_bounds_id"},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
@@ -334,6 +294,21 @@ func TestCreateAccountReq_Parse_id(t *testing.T) {
 				}
 				if vErrs[0].Key != tt.key {
 					t.Errorf("got key %q, want %q", vErrs[0].Key, tt.key)
+				}
+			})
+		}
+	})
+
+	t.Run("an out-of-range id parses, for the service to refuse", func(t *testing.T) {
+		for _, id := range []string{"-1", new(big.Int).Lsh(big.NewInt(1), 128).String()} {
+			t.Run(id, func(t *testing.T) {
+				got, vErrs := CreateAccountReq{ID: &id, Ledger: 1, Code: 1}.parse()
+
+				if vErrs != nil {
+					t.Fatalf("got validation errors %+v, want none", vErrs)
+				}
+				if got.ID.String() != id {
+					t.Errorf("got ID %v, want %s", got.ID, id)
 				}
 			})
 		}
@@ -725,6 +700,12 @@ func TestAccountHandler_List(t *testing.T) {
 		tooManyIDs[i] = "1"
 	}
 
+	refuse := func(fErr validationErr) func([]*big.Int) ([]account.Account, error) {
+		return func([]*big.Int) ([]account.Account, error) {
+			return nil, validation.NewError([]validationErr{fErr})
+		}
+	}
+
 	tests := []struct {
 		name         string
 		queryIDs     []string
@@ -757,14 +738,14 @@ func TestAccountHandler_List(t *testing.T) {
 		{
 			name:         "returns a bad request for no ids",
 			queryIDs:     []string{},
-			mockFn:       nil,
+			mockFn:       refuse(validation.MissingIDs()),
 			expectedCode: http.StatusBadRequest,
 			expectedKey:  "missing_id",
 		},
 		{
 			name:         "returns a bad request for spaces instead of ids",
 			queryIDs:     []string{"  ,  "},
-			mockFn:       nil,
+			mockFn:       refuse(validation.MissingIDs()),
 			expectedCode: http.StatusBadRequest,
 			expectedKey:  "missing_id",
 		},
@@ -778,21 +759,21 @@ func TestAccountHandler_List(t *testing.T) {
 		{
 			name:         "returns a bad request for a negative id",
 			queryIDs:     []string{"-1"},
-			mockFn:       nil,
+			mockFn:       refuse(validation.Negative("id", "ID")),
 			expectedCode: http.StatusBadRequest,
 			expectedKey:  "negative_id",
 		},
 		{
 			name:         "returns a bad request for an id exceeding 128 bits",
 			queryIDs:     []string{new(big.Int).Lsh(big.NewInt(1), 128).String()},
-			mockFn:       nil,
+			mockFn:       refuse(validation.OutOfBoundsBits("id", "ID", 128)),
 			expectedCode: http.StatusBadRequest,
 			expectedKey:  "out_of_bounds_id",
 		},
 		{
 			name:         "returns a bad request for more ids than TigerBeetle's max batch size",
 			queryIDs:     tooManyIDs,
-			mockFn:       nil,
+			mockFn:       refuse(validation.TooManyIDs(account.MaxDataSize)),
 			expectedCode: http.StatusBadRequest,
 			expectedKey:  "too_many_ids",
 		},
@@ -816,10 +797,6 @@ func TestAccountHandler_List(t *testing.T) {
 			r.URL.RawQuery = q.Encode()
 
 			res, err := h.List(r)
-
-			if tt.expectedRes != nil {
-
-			}
 
 			if tt.expectedRes != nil {
 				if res.Code != tt.expectedCode {
@@ -868,8 +845,8 @@ func TestListBalancesRequest_Parse(t *testing.T) {
 			TimestampMin: 6,
 			TimestampMax: 7,
 			Limit:        8,
-			Debits:       true,
-			Credits:      true,
+			Debits:       ptrTo(true),
+			Credits:      ptrTo(true),
 			Reversed:     true,
 		}
 		if diff := cmp.Diff(expected, *got, cmpHTTPBigInt); diff != "" {
@@ -877,38 +854,45 @@ func TestListBalancesRequest_Parse(t *testing.T) {
 		}
 	})
 
-	t.Run("an id alone falls back to the account default limit and both sides", func(t *testing.T) {
+	t.Run("an id alone leaves the rest unset", func(t *testing.T) {
 		got, vErrs := ListBalancesRequest{AccountID: "1"}.parse()
 		if vErrs != nil {
 			t.Fatalf("expected no validation errors, got %+v", vErrs)
 		}
 
-		expected := account.BalanceFilter{
-			AccountID: big.NewInt(1),
-			Limit:     defaultAccountListLimit,
-			Debits:    true,
-			Credits:   true,
-		}
+		expected := account.BalanceFilter{AccountID: big.NewInt(1)}
 		if diff := cmp.Diff(expected, *got, cmpHTTPBigInt); diff != "" {
 			t.Errorf("mismatch (-want +got):\n%s", diff)
 		}
 	})
 
-	t.Run("the account cap bounds the limit", func(t *testing.T) {
-		got, vErrs := ListBalancesRequest{AccountID: "1", Limit: "8189"}.parse()
+	t.Run("an explicitly disabled side is passed down as false, not as unset", func(t *testing.T) {
+		got, vErrs := ListBalancesRequest{AccountID: "1", Debits: "false"}.parse()
 		if vErrs != nil {
 			t.Fatalf("expected no validation errors, got %+v", vErrs)
 		}
-		if got.Limit != account.MaxDataSize {
-			t.Errorf("expected limit %d, got %d", account.MaxDataSize, got.Limit)
-		}
 
-		got, vErrs = ListBalancesRequest{AccountID: "1", Limit: "8190"}.parse()
+		expected := account.BalanceFilter{AccountID: big.NewInt(1), Debits: ptrTo(false)}
+		if diff := cmp.Diff(expected, *got, cmpHTTPBigInt); diff != "" {
+			t.Errorf("mismatch (-want +got):\n%s", diff)
+		}
+	})
+
+	t.Run("a malformed limit is rejected, an over-cap one is left to the service", func(t *testing.T) {
+		got, vErrs := ListBalancesRequest{AccountID: "1", Limit: "4294967296"}.parse()
 		if got != nil {
 			t.Errorf("expected no filter alongside validation errors, got %+v", got)
 		}
-		if len(vErrs) != 1 || vErrs[0].Key != "out_of_bounds_limit" {
-			t.Fatalf("expected a single out_of_bounds_limit error, got %+v", vErrs)
+		if len(vErrs) != 1 || vErrs[0].Key != "invalid_limit" {
+			t.Fatalf("expected a single invalid_limit error, got %+v", vErrs)
+		}
+
+		got, vErrs = ListBalancesRequest{AccountID: "1", Limit: "8190"}.parse()
+		if vErrs != nil {
+			t.Fatalf("expected no validation errors, got %+v", vErrs)
+		}
+		if got.Limit != 8190 {
+			t.Errorf("expected limit 8190, got %d", got.Limit)
 		}
 	})
 }
@@ -962,9 +946,11 @@ func TestAccountHandler_ListBalances(t *testing.T) {
 			expectedRes:  []AccountBalance{},
 		},
 		{
-			name:         "returns a validation error for a zero id",
-			id:           "0",
-			mockFn:       nil,
+			name: "returns a validation error for a zero id",
+			id:   "0",
+			mockFn: func(_ account.BalanceFilter) ([]account.Balance, error) {
+				return nil, validation.NewError([]validationErr{validation.Zero("id", "Account ID")})
+			},
 			expectedCode: http.StatusUnprocessableEntity,
 			expectedKey:  "validation_error",
 		},
@@ -1115,31 +1101,31 @@ func TestQueryAccountsRequest_Parse(t *testing.T) {
 		}
 	})
 
-	t.Run("an empty query falls back to the account default limit", func(t *testing.T) {
+	t.Run("an empty query leaves every filter unset", func(t *testing.T) {
 		got, vErrs := QueryAccountsRequest{}.parse()
 		if vErrs != nil {
 			t.Fatalf("expected no validation errors, got %+v", vErrs)
 		}
-		if diff := cmp.Diff(account.QueryFilter{Limit: defaultAccountListLimit}, *got, cmpHTTPBigInt); diff != "" {
+		if diff := cmp.Diff(account.QueryFilter{}, *got, cmpHTTPBigInt); diff != "" {
 			t.Errorf("mismatch (-want +got):\n%s", diff)
 		}
 	})
 
-	t.Run("the account cap bounds the limit", func(t *testing.T) {
-		got, vErrs := QueryAccountsRequest{Limit: "8189"}.parse()
-		if vErrs != nil {
-			t.Fatalf("expected no validation errors, got %+v", vErrs)
-		}
-		if got.Limit != account.MaxDataSize {
-			t.Errorf("expected limit %d, got %d", account.MaxDataSize, got.Limit)
-		}
-
-		got, vErrs = QueryAccountsRequest{Limit: "8190"}.parse()
+	t.Run("a malformed limit is rejected, an over-cap one is left to the service", func(t *testing.T) {
+		got, vErrs := QueryAccountsRequest{Limit: "4294967296"}.parse()
 		if got != nil {
 			t.Errorf("expected no filter alongside validation errors, got %+v", got)
 		}
-		if len(vErrs) != 1 || vErrs[0].Key != "out_of_bounds_limit" {
-			t.Fatalf("expected a single out_of_bounds_limit error, got %+v", vErrs)
+		if len(vErrs) != 1 || vErrs[0].Key != "invalid_limit" {
+			t.Fatalf("expected a single invalid_limit error, got %+v", vErrs)
+		}
+
+		got, vErrs = QueryAccountsRequest{Limit: "8190"}.parse()
+		if vErrs != nil {
+			t.Fatalf("expected no validation errors, got %+v", vErrs)
+		}
+		if got.Limit != 8190 {
+			t.Errorf("expected limit 8190, got %d", got.Limit)
 		}
 	})
 }

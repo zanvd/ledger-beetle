@@ -3,6 +3,7 @@ package validation
 import (
 	"errors"
 	"fmt"
+	"math/big"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
@@ -78,6 +79,24 @@ func TestConstructors(t *testing.T) {
 			},
 		},
 		{
+			name: "missing ids",
+			got:  MissingIDs(),
+			want: FieldError{
+				Field: "id",
+				Key:   "missing_id",
+				Msg:   "no ID provided",
+			},
+		},
+		{
+			name: "too many ids",
+			got:  TooManyIDs(8189),
+			want: FieldError{
+				Field: "id",
+				Key:   "too_many_ids",
+				Msg:   "at most 8189 IDs may be requested at once",
+			},
+		},
+		{
 			name: "missing timestamp",
 			got:  MissingTimestamp(),
 			want: FieldError{
@@ -115,6 +134,69 @@ func TestConstructors(t *testing.T) {
 	}
 }
 
+func TestUint128(t *testing.T) {
+	// 2^128 - 1, the widest value the ledger's Uint128 holds.
+	max128 := new(big.Int).Sub(new(big.Int).Lsh(big.NewInt(1), 128), big.NewInt(1))
+
+	tests := []struct {
+		name string
+		v    *big.Int
+		want *FieldError
+	}{
+		{name: "an unset field"},
+		{name: "zero", v: big.NewInt(0)},
+		{name: "a mid-range value", v: big.NewInt(1700000000000000000)},
+		{name: "the highest 128-bit bit alone", v: new(big.Int).Lsh(big.NewInt(1), 127)},
+		{name: "the widest value that fits", v: max128},
+		{
+			name: "one bit too wide",
+			v:    new(big.Int).Lsh(big.NewInt(1), 128),
+			want: ptrTo(OutOfBoundsBits("amount", "Amount", 128)),
+		},
+		{
+			name: "far too wide",
+			v:    new(big.Int).Lsh(big.NewInt(1), 200),
+			want: ptrTo(OutOfBoundsBits("amount", "Amount", 128)),
+		},
+		{
+			name: "negative",
+			v:    big.NewInt(-1),
+			want: ptrTo(Negative("amount", "Amount")),
+		},
+		{
+			// A negative value's BitLen is its magnitude's, so one that is also
+			// too wide is reported as out of bounds rather than as negative.
+			name: "negative and too wide",
+			v:    new(big.Int).Neg(new(big.Int).Lsh(big.NewInt(1), 128)),
+			want: ptrTo(OutOfBoundsBits("amount", "Amount", 128)),
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := Uint128(tt.v, "amount", "Amount")
+
+			if tt.want == nil {
+				if got != nil {
+					t.Fatalf("got %+v, want no error", *got)
+				}
+				return
+			}
+
+			if got == nil {
+				t.Fatalf("got no error, want %+v", *tt.want)
+			}
+			if *got != *tt.want {
+				t.Errorf("got %+v, want %+v", *got, *tt.want)
+			}
+		})
+	}
+}
+
+func ptrTo[T any](v T) *T {
+	return &v
+}
+
 func TestIndexIsTheCallersToSet(t *testing.T) {
 	all := []FieldError{
 		NotAnInteger("amount", "Amount"),
@@ -124,6 +206,8 @@ func TestIndexIsTheCallersToSet(t *testing.T) {
 		Negative("amount", "Amount"),
 		Zero("id", "Account ID"),
 		AboveMax("limit", "Limit", 8189),
+		MissingIDs(),
+		TooManyIDs(8189),
 		MissingTimestamp(),
 		UnexpectedTimestamp(),
 		MixedImportedBatch(),

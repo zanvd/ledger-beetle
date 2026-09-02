@@ -262,6 +262,38 @@ func (e handlerError) Error() string {
 	return fmt.Sprintf("%s: %s", e.key, e.msg)
 }
 
+// newServiceError maps an error from a service onto a response. A request the
+// service refused never reached the ledger and is the caller's to fix, so
+// every field it named is reported at once, under the same 422 the request
+// parsing above reports a malformed one with; the service has already logged
+// it. Anything else is ours, and is logged here as msg, which doubles as what
+// the caller is told.
+func newServiceError(ctx context.Context, err error, msg string) *handlerError {
+	var vErr *validation.Error
+	if errors.As(err, &vErr) {
+		return newHandlerValidationError("validation_error", "failed to validate request", vErr.FieldErrors)
+	}
+
+	logging.LoggerFromContext(ctx).ErrorContext(ctx, msg, "error", err)
+	return newHandlerError(http.StatusInternalServerError, "server_error", msg)
+}
+
+// newListIDsError is newServiceError for the two lookup-by-id endpoints, which
+// have always answered an unusable ID list with a 400 naming the single thing
+// wrong with it rather than the 422 list the filter endpoints answer with.
+// Their IDs arrive as one comma-separated parameter rather than as a body, so
+// there is nothing to attribute a per-field error to.
+func newListIDsError(ctx context.Context, err error, msg string) *handlerError {
+	var vErr *validation.Error
+	if errors.As(err, &vErr) && len(vErr.FieldErrors) > 0 {
+		fErr := vErr.FieldErrors[0]
+		return newHandlerError(http.StatusBadRequest, fErr.Key, fErr.Msg)
+	}
+
+	logging.LoggerFromContext(ctx).ErrorContext(ctx, msg, "error", err)
+	return newHandlerError(http.StatusInternalServerError, "server_error", msg)
+}
+
 type errorBody struct {
 	Key              string            `json:"key"`
 	Msg              string            `json:"message"`

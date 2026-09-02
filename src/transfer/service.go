@@ -119,7 +119,20 @@ var CreateTransferDest = "transfer.create"
 
 func validateCreate(transfers []Transfer) []validation.FieldError {
 	var vErrs []validation.FieldError
+	collect := func(fErr *validation.FieldError, i int) {
+		if fErr != nil {
+			vErrs = append(vErrs, fErr.AtIndex(i))
+		}
+	}
+
 	for i := range transfers {
+		collect(validation.Uint128(transfers[i].ID, "id", "ID"), i)
+		collect(validation.Uint128(transfers[i].DebitAccountID, "debit_account_id", "Debit account ID"), i)
+		collect(validation.Uint128(transfers[i].CreditAccountID, "credit_account_id", "Credit account ID"), i)
+		collect(validation.Uint128(transfers[i].Amount, "amount", "Amount"), i)
+		collect(validation.Uint128(transfers[i].PendingID, "pending_id", "Pending ID"), i)
+		collect(validation.Uint128(transfers[i].UserData128, "user_data_128", "User data 128"), i)
+
 		imported := transfers[i].imported()
 		switch {
 		case imported && transfers[i].Timestamp == 0:
@@ -185,8 +198,36 @@ func (s Service) Close(ctx context.Context) error {
 	return s.pubGroup.Wait(ctx)
 }
 
+func validateList(ids []*big.Int) []validation.FieldError {
+	switch {
+	case len(ids) == 0:
+		return []validation.FieldError{validation.MissingIDs()}
+	case len(ids) > MaxDataSize:
+		return []validation.FieldError{validation.TooManyIDs(MaxDataSize)}
+	}
+
+	var vErrs []validation.FieldError
+	for i := range ids {
+		// A nil is no id at all, and is as unusable as one out of range: both
+		// would panic on the way to the ledger.
+		if ids[i] == nil {
+			vErrs = append(vErrs, validation.NotAnInteger("id", "ID").AtIndex(i))
+			continue
+		}
+		if fErr := validation.Uint128(ids[i], "id", "ID"); fErr != nil {
+			vErrs = append(vErrs, fErr.AtIndex(i))
+		}
+	}
+	return vErrs
+}
+
 func (s Service) List(ctx context.Context, ids []*big.Int) ([]Transfer, error) {
 	logger := logging.LoggerFromContext(ctx)
+
+	if vErrs := validateList(ids); vErrs != nil {
+		logger.WarnContext(ctx, "invalid list transfers request", "errors", vErrs)
+		return nil, validation.NewError(vErrs)
+	}
 
 	transfers, err := s.repo.list(ctx, ids)
 	if err != nil {
@@ -202,23 +243,60 @@ func (s Service) List(ctx context.Context, ids []*big.Int) ([]Transfer, error) {
 	return ts, nil
 }
 
-// AccountFilter selects the transfers touching a single account. AccountID
-// and Limit are required; every other field is an optional filter that is
-// skipped when it is zero. Debits and Credits pick which side of a transfer
-// the account has to be on, and Reversed returns newest-first instead of the
-// default chronological order.
+const defaultListLimit = 100
+
+// AccountFilter selects the transfers touching a single account. AccountID is
+// required; every other field is an optional filter that is skipped when it is
+// zero, Limit falling back to defaultListLimit.
+//
+// Debits and Credits pick which side of a transfer the account has to be on.
+// They are tri-state: naming neither asks for both, which is not the same as
+// naming both as false. Reversed returns newest-first instead of the default
+// chronological order.
 type AccountFilter struct {
 	AccountID    *big.Int
 	UserData128  *big.Int
+	Debits       *bool
+	Credits      *bool
 	UserData64   uint64
 	UserData32   uint32
 	Code         uint16
 	TimestampMin uint64
 	TimestampMax uint64
 	Limit        uint32
-	Debits       bool
-	Credits      bool
 	Reversed     bool
+}
+
+func (f AccountFilter) Validate() []validation.FieldError {
+	var vErrs []validation.FieldError
+	collect := func(fErr *validation.FieldError) {
+		if fErr != nil {
+			vErrs = append(vErrs, *fErr)
+		}
+	}
+
+	if f.AccountID == nil || f.AccountID.Sign() == 0 {
+		vErrs = append(vErrs, validation.Zero("id", "Account ID"))
+	} else {
+		collect(validation.Uint128(f.AccountID, "id", "Account ID"))
+	}
+	collect(validation.Uint128(f.UserData128, "user_data_128", "User data 128"))
+	if f.Limit > MaxDataSize {
+		vErrs = append(vErrs, validation.AboveMax("limit", "Limit", MaxDataSize))
+	}
+
+	return vErrs
+}
+
+func (f AccountFilter) withDefaults() AccountFilter {
+	if f.Debits == nil && f.Credits == nil {
+		debits, credits := true, true
+		f.Debits, f.Credits = &debits, &credits
+	}
+	if f.Limit == 0 {
+		f.Limit = defaultListLimit
+	}
+	return f
 }
 
 func (f AccountFilter) toRepo() accountFilter {
@@ -231,8 +309,8 @@ func (f AccountFilter) toRepo() accountFilter {
 		TimestampMin: f.TimestampMin,
 		TimestampMax: f.TimestampMax,
 		Limit:        f.Limit,
-		Debits:       f.Debits,
-		Credits:      f.Credits,
+		Debits:       f.Debits != nil && *f.Debits,
+		Credits:      f.Credits != nil && *f.Credits,
 		Reversed:     f.Reversed,
 	}
 }
@@ -240,7 +318,12 @@ func (f AccountFilter) toRepo() accountFilter {
 func (s Service) ListByAccount(ctx context.Context, f AccountFilter) ([]Transfer, error) {
 	logger := logging.LoggerFromContext(ctx)
 
-	transfers, err := s.repo.listByAccount(ctx, f.toRepo())
+	if vErrs := f.Validate(); vErrs != nil {
+		logger.WarnContext(ctx, "invalid list account transfers request", "errors", vErrs)
+		return nil, validation.NewError(vErrs)
+	}
+
+	transfers, err := s.repo.listByAccount(ctx, f.withDefaults().toRepo())
 	if err != nil {
 		logger.ErrorContext(ctx, "error listing account transfers", "error", err)
 		return nil, fmt.Errorf("error listing account transfers: %w", err)
@@ -271,6 +354,26 @@ type QueryFilter struct {
 	Reversed     bool
 }
 
+func (f QueryFilter) Validate() []validation.FieldError {
+	var vErrs []validation.FieldError
+
+	if fErr := validation.Uint128(f.UserData128, "user_data_128", "User data 128"); fErr != nil {
+		vErrs = append(vErrs, *fErr)
+	}
+	if f.Limit > MaxDataSize {
+		vErrs = append(vErrs, validation.AboveMax("limit", "Limit", MaxDataSize))
+	}
+
+	return vErrs
+}
+
+func (f QueryFilter) withDefaults() QueryFilter {
+	if f.Limit == 0 {
+		f.Limit = defaultListLimit
+	}
+	return f
+}
+
 func (f QueryFilter) toRepo() queryFilter {
 	return queryFilter{
 		UserData128:  f.UserData128,
@@ -288,7 +391,12 @@ func (f QueryFilter) toRepo() queryFilter {
 func (s Service) Query(ctx context.Context, f QueryFilter) ([]Transfer, error) {
 	logger := logging.LoggerFromContext(ctx)
 
-	transfers, err := s.repo.query(ctx, f.toRepo())
+	if vErrs := f.Validate(); vErrs != nil {
+		logger.WarnContext(ctx, "invalid query transfers request", "errors", vErrs)
+		return nil, validation.NewError(vErrs)
+	}
+
+	transfers, err := s.repo.query(ctx, f.withDefaults().toRepo())
 	if err != nil {
 		logger.ErrorContext(ctx, "error querying transfers", "error", err)
 		return nil, fmt.Errorf("error querying transfers: %w", err)

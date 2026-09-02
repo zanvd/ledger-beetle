@@ -2,6 +2,7 @@ package validation
 
 import (
 	"fmt"
+	"math/big"
 	"strings"
 )
 
@@ -44,6 +45,21 @@ func (e *Error) Error() string {
 		keys = append(keys, fErr.Key)
 	}
 	return fmt.Sprintf("validation failed: %s", strings.Join(keys, ", "))
+}
+
+func Uint128(v *big.Int, field string, name string) *FieldError {
+	if v == nil {
+		return nil
+	}
+	switch {
+	case v.BitLen() > 128:
+		fErr := OutOfBoundsBits(field, name, 128)
+		return &fErr
+	case v.Sign() < 0:
+		fErr := Negative(field, name)
+		return &fErr
+	}
+	return nil
 }
 
 func NotAnInteger(field string, name string) FieldError {
@@ -99,6 +115,22 @@ func AboveMax(field string, name string, max uint64) FieldError {
 		Field: field,
 		Key:   fmt.Sprintf("out_of_bounds_%s", field),
 		Msg:   fmt.Sprintf("%s should be at most %d.", name, max),
+	}
+}
+
+func MissingIDs() FieldError {
+	return FieldError{
+		Field: "id",
+		Key:   "missing_id",
+		Msg:   "no ID provided",
+	}
+}
+
+func TooManyIDs(max int) FieldError {
+	return FieldError{
+		Field: "id",
+		Key:   "too_many_ids",
+		Msg:   fmt.Sprintf("at most %d IDs may be requested at once", max),
 	}
 }
 

@@ -3,15 +3,12 @@ package http
 import (
 	"context"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"math/big"
 	"net/http"
 	"strconv"
 
 	"ledger-beetle/logging"
 	"ledger-beetle/transfer"
-	"ledger-beetle/validation"
 )
 
 type Transfer struct {
@@ -265,12 +262,7 @@ func (h *transferHandler) Create(r *http.Request) (*response[CreateTransferRespo
 
 	res, err := h.transferService.Create(r.Context(), transfers)
 	if err != nil {
-		var vErr *validation.Error
-		if errors.As(err, &vErr) {
-			return nil, newHandlerValidationError("validation_error", "failed to validate request", vErr.FieldErrors)
-		}
-		logger.ErrorContext(r.Context(), "error creating transfers", "error", err)
-		return nil, newHandlerError(http.StatusInternalServerError, "server_error", "error creating transfers")
+		return nil, newServiceError(r.Context(), err, "error creating transfers")
 	}
 
 	resp := CreateTransferResponse{
@@ -309,19 +301,10 @@ func (h *transferHandler) List(r *http.Request) (*response[[]Transfer], error) {
 		logger.WarnContext(r.Context(), "invalid id", "field", vErr.Field, "key", vErr.Key)
 		return nil, newHandlerError(http.StatusBadRequest, vErr.Key, vErr.Msg)
 	}
-	if len(ids) == 0 {
-		logger.WarnContext(r.Context(), "no ID provided")
-		return nil, newHandlerError(http.StatusBadRequest, "missing_id", "no ID provided")
-	}
-	if len(ids) > transfer.MaxDataSize {
-		logger.WarnContext(r.Context(), "too many IDs", "count", len(ids))
-		return nil, newHandlerError(http.StatusBadRequest, "too_many_ids", fmt.Sprintf("at most %d IDs may be requested at once", transfer.MaxDataSize))
-	}
 
 	transfers, err := h.transferService.List(r.Context(), ids)
 	if err != nil {
-		logger.ErrorContext(r.Context(), "error listing transfers", "error", err)
-		return nil, newHandlerError(http.StatusInternalServerError, "server_error", "error listing transfers")
+		return nil, newListIDsError(r.Context(), err, "error listing transfers")
 	}
 
 	resp := make([]Transfer, 0, len(transfers))
@@ -335,8 +318,6 @@ func (h *transferHandler) List(r *http.Request) (*response[[]Transfer], error) {
 	}, nil
 }
 
-const defaultTransferListLimit = 100
-
 type ListByAccountRequest byAccountRequest
 
 func newListByAccountRequest(r *http.Request) ListByAccountRequest {
@@ -344,7 +325,7 @@ func newListByAccountRequest(r *http.Request) ListByAccountRequest {
 }
 
 func (r ListByAccountRequest) parse() (*transfer.AccountFilter, []validationErr) {
-	f, vErrs := byAccountRequest(r).parse(transfer.MaxDataSize, defaultTransferListLimit)
+	f, vErrs := byAccountRequest(r).parse()
 	if vErrs != nil {
 		return nil, vErrs
 	}
@@ -352,14 +333,14 @@ func (r ListByAccountRequest) parse() (*transfer.AccountFilter, []validationErr)
 	return &transfer.AccountFilter{
 		AccountID:    f.AccountID,
 		UserData128:  f.UserData128,
+		Debits:       f.Debits,
+		Credits:      f.Credits,
 		UserData64:   f.UserData64,
 		UserData32:   f.UserData32,
 		Code:         f.Code,
 		TimestampMin: f.TimestampMin,
 		TimestampMax: f.TimestampMax,
 		Limit:        f.Limit,
-		Debits:       f.Debits,
-		Credits:      f.Credits,
 		Reversed:     f.Reversed,
 	}, nil
 }
@@ -375,8 +356,7 @@ func (h *transferHandler) ListByAccount(r *http.Request) (*response[[]Transfer],
 
 	transfers, err := h.transferService.ListByAccount(r.Context(), *filter)
 	if err != nil {
-		logger.ErrorContext(r.Context(), "error listing account transfers", "error", err)
-		return nil, newHandlerError(http.StatusInternalServerError, "server_error", "error listing account transfers")
+		return nil, newServiceError(r.Context(), err, "error listing account transfers")
 	}
 
 	resp := make([]Transfer, 0, len(transfers))
@@ -397,7 +377,7 @@ func newQueryTransfersRequest(r *http.Request) QueryTransfersRequest {
 }
 
 func (r QueryTransfersRequest) parse() (*transfer.QueryFilter, []validationErr) {
-	f, vErrs := queryRequest(r).parse(transfer.MaxDataSize, defaultTransferListLimit)
+	f, vErrs := queryRequest(r).parse()
 	if vErrs != nil {
 		return nil, vErrs
 	}
@@ -426,8 +406,7 @@ func (h *transferHandler) Query(r *http.Request) (*response[[]Transfer], error) 
 
 	transfers, err := h.transferService.Query(r.Context(), *filter)
 	if err != nil {
-		logger.ErrorContext(r.Context(), "error querying transfers", "error", err)
-		return nil, newHandlerError(http.StatusInternalServerError, "server_error", "error querying transfers")
+		return nil, newServiceError(r.Context(), err, "error querying transfers")
 	}
 
 	resp := make([]Transfer, 0, len(transfers))

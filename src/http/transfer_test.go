@@ -110,36 +110,6 @@ func TestTransferHandler_Create(t *testing.T) {
 			expectedRes:      nil,
 		},
 		{
-			name: "handles a negative DebitAccountID",
-			body: func() io.Reader {
-				debAccID := "-1"
-				jb, _ := json.Marshal([]CreateTransferRequest{
-					{DebitAccountID: &debAccID},
-				})
-				return bytes.NewBuffer(jb)
-			}(),
-			mockFn:           nil,
-			expectedCode:     http.StatusUnprocessableEntity,
-			expectedKey:      "validation_error",
-			expectedValidErr: &expectedValidationErr{index: 0, field: "debit_account_id", key: "negative_debit_account_id"},
-			expectedRes:      nil,
-		},
-		{
-			name: "handles a DebitAccountID exceeding 128 bits",
-			body: func() io.Reader {
-				debAccID := new(big.Int).Lsh(big.NewInt(1), 128).String()
-				jb, _ := json.Marshal([]CreateTransferRequest{
-					{DebitAccountID: &debAccID},
-				})
-				return bytes.NewBuffer(jb)
-			}(),
-			mockFn:           nil,
-			expectedCode:     http.StatusUnprocessableEntity,
-			expectedKey:      "validation_error",
-			expectedValidErr: &expectedValidationErr{index: 0, field: "debit_account_id", key: "out_of_bounds_debit_account_id"},
-			expectedRes:      nil,
-		},
-		{
 			name: "handles a CreditAccountID conversion error",
 			body: func() io.Reader {
 				credAccID := "abc"
@@ -152,36 +122,6 @@ func TestTransferHandler_Create(t *testing.T) {
 			expectedCode:     http.StatusUnprocessableEntity,
 			expectedKey:      "validation_error",
 			expectedValidErr: &expectedValidationErr{index: 0, field: "credit_account_id", key: "invalid_credit_account_id"},
-			expectedRes:      nil,
-		},
-		{
-			name: "handles a negative CreditAccountID",
-			body: func() io.Reader {
-				credAccID := "-1"
-				jb, _ := json.Marshal([]CreateTransferRequest{
-					{CreditAccountID: &credAccID},
-				})
-				return bytes.NewBuffer(jb)
-			}(),
-			mockFn:           nil,
-			expectedCode:     http.StatusUnprocessableEntity,
-			expectedKey:      "validation_error",
-			expectedValidErr: &expectedValidationErr{index: 0, field: "credit_account_id", key: "negative_credit_account_id"},
-			expectedRes:      nil,
-		},
-		{
-			name: "handles a CreditAccountID exceeding 128 bits",
-			body: func() io.Reader {
-				credAccID := new(big.Int).Lsh(big.NewInt(1), 128).String()
-				jb, _ := json.Marshal([]CreateTransferRequest{
-					{CreditAccountID: &credAccID},
-				})
-				return bytes.NewBuffer(jb)
-			}(),
-			mockFn:           nil,
-			expectedCode:     http.StatusUnprocessableEntity,
-			expectedKey:      "validation_error",
-			expectedValidErr: &expectedValidationErr{index: 0, field: "credit_account_id", key: "out_of_bounds_credit_account_id"},
 			expectedRes:      nil,
 		},
 		{
@@ -200,36 +140,6 @@ func TestTransferHandler_Create(t *testing.T) {
 			expectedRes:      nil,
 		},
 		{
-			name: "handles a negative Amount",
-			body: func() io.Reader {
-				amount := "-1"
-				jb, _ := json.Marshal([]CreateTransferRequest{
-					{Amount: &amount},
-				})
-				return bytes.NewBuffer(jb)
-			}(),
-			mockFn:           nil,
-			expectedCode:     http.StatusUnprocessableEntity,
-			expectedKey:      "validation_error",
-			expectedValidErr: &expectedValidationErr{index: 0, field: "amount", key: "negative_amount"},
-			expectedRes:      nil,
-		},
-		{
-			name: "handles an Amount exceeding 128 bits",
-			body: func() io.Reader {
-				amount := new(big.Int).Lsh(big.NewInt(1), 128).String()
-				jb, _ := json.Marshal([]CreateTransferRequest{
-					{Amount: &amount},
-				})
-				return bytes.NewBuffer(jb)
-			}(),
-			mockFn:           nil,
-			expectedCode:     http.StatusUnprocessableEntity,
-			expectedKey:      "validation_error",
-			expectedValidErr: &expectedValidationErr{index: 0, field: "amount", key: "out_of_bounds_amount"},
-			expectedRes:      nil,
-		},
-		{
 			name: "handles a PendingID conversion error",
 			body: func() io.Reader {
 				pendingID := "abc"
@@ -245,36 +155,6 @@ func TestTransferHandler_Create(t *testing.T) {
 			expectedRes:      nil,
 		},
 		{
-			name: "handles a negative PendingID",
-			body: func() io.Reader {
-				pendingID := "-1"
-				jb, _ := json.Marshal([]CreateTransferRequest{
-					{PendingID: &pendingID},
-				})
-				return bytes.NewBuffer(jb)
-			}(),
-			mockFn:           nil,
-			expectedCode:     http.StatusUnprocessableEntity,
-			expectedKey:      "validation_error",
-			expectedValidErr: &expectedValidationErr{index: 0, field: "pending_id", key: "negative_pending_id"},
-			expectedRes:      nil,
-		},
-		{
-			name: "handles a PendingID exceeding 128 bits",
-			body: func() io.Reader {
-				pendingID := new(big.Int).Lsh(big.NewInt(1), 128).String()
-				jb, _ := json.Marshal([]CreateTransferRequest{
-					{PendingID: &pendingID},
-				})
-				return bytes.NewBuffer(jb)
-			}(),
-			mockFn:           nil,
-			expectedCode:     http.StatusUnprocessableEntity,
-			expectedKey:      "validation_error",
-			expectedValidErr: &expectedValidationErr{index: 0, field: "pending_id", key: "out_of_bounds_pending_id"},
-			expectedRes:      nil,
-		},
-		{
 			name: "handles a UserData128 conversion error",
 			body: func() io.Reader {
 				ud128 := "abc"
@@ -287,36 +167,6 @@ func TestTransferHandler_Create(t *testing.T) {
 			expectedCode:     http.StatusUnprocessableEntity,
 			expectedKey:      "validation_error",
 			expectedValidErr: &expectedValidationErr{index: 0, field: "user_data_128", key: "invalid_user_data_128"},
-			expectedRes:      nil,
-		},
-		{
-			name: "handles a negative UserData128",
-			body: func() io.Reader {
-				ud128 := "-1"
-				jb, _ := json.Marshal([]CreateTransferRequest{
-					{UserData128: &ud128},
-				})
-				return bytes.NewBuffer(jb)
-			}(),
-			mockFn:           nil,
-			expectedCode:     http.StatusUnprocessableEntity,
-			expectedKey:      "validation_error",
-			expectedValidErr: &expectedValidationErr{index: 0, field: "user_data_128", key: "negative_user_data_128"},
-			expectedRes:      nil,
-		},
-		{
-			name: "handles a UserData128 exceeding 128 bits",
-			body: func() io.Reader {
-				ud128 := new(big.Int).Lsh(big.NewInt(1), 128).String()
-				jb, _ := json.Marshal([]CreateTransferRequest{
-					{UserData128: &ud128},
-				})
-				return bytes.NewBuffer(jb)
-			}(),
-			mockFn:           nil,
-			expectedCode:     http.StatusUnprocessableEntity,
-			expectedKey:      "validation_error",
-			expectedValidErr: &expectedValidationErr{index: 0, field: "user_data_128", key: "out_of_bounds_user_data_128"},
 			expectedRes:      nil,
 		},
 		{
@@ -744,8 +594,6 @@ func TestCreateTransferRequest_Parse_id(t *testing.T) {
 		}{
 			{"not a number", "abc", "invalid_id"},
 			{"empty", "", "invalid_id"},
-			{"negative", "-1", "negative_id"},
-			{"above 128 bits", new(big.Int).Lsh(big.NewInt(1), 128).String(), "out_of_bounds_id"},
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
@@ -760,6 +608,21 @@ func TestCreateTransferRequest_Parse_id(t *testing.T) {
 				}
 				if vErrs[0].Key != tt.key {
 					t.Errorf("got key %q, want %q", vErrs[0].Key, tt.key)
+				}
+			})
+		}
+	})
+
+	t.Run("an out-of-range id parses, for the service to refuse", func(t *testing.T) {
+		for _, id := range []string{"-1", new(big.Int).Lsh(big.NewInt(1), 128).String()} {
+			t.Run(id, func(t *testing.T) {
+				got, vErrs := CreateTransferRequest{ID: &id}.parse()
+
+				if vErrs != nil {
+					t.Fatalf("got validation errors %+v, want none", vErrs)
+				}
+				if got.ID.String() != id {
+					t.Errorf("got ID %v, want %s", got.ID, id)
 				}
 			})
 		}
@@ -922,6 +785,12 @@ func TestTransferHandler_List(t *testing.T) {
 		tooManyIDs[i] = "1"
 	}
 
+	refuse := func(fErr validationErr) func([]*big.Int) ([]transfer.Transfer, error) {
+		return func([]*big.Int) ([]transfer.Transfer, error) {
+			return nil, validation.NewError([]validationErr{fErr})
+		}
+	}
+
 	tests := []struct {
 		name         string
 		queryIDs     []string
@@ -952,14 +821,14 @@ func TestTransferHandler_List(t *testing.T) {
 		{
 			name:         "returns a bad request for no ids",
 			queryIDs:     []string{},
-			mockFn:       nil,
+			mockFn:       refuse(validation.MissingIDs()),
 			expectedCode: http.StatusBadRequest,
 			expectedKey:  "missing_id",
 		},
 		{
 			name:         "returns a bad request for spaces instead of ids",
 			queryIDs:     []string{"  ,  "},
-			mockFn:       nil,
+			mockFn:       refuse(validation.MissingIDs()),
 			expectedCode: http.StatusBadRequest,
 			expectedKey:  "missing_id",
 		},
@@ -973,21 +842,21 @@ func TestTransferHandler_List(t *testing.T) {
 		{
 			name:         "returns a bad request for a negative id",
 			queryIDs:     []string{"-1"},
-			mockFn:       nil,
+			mockFn:       refuse(validation.Negative("id", "ID")),
 			expectedCode: http.StatusBadRequest,
 			expectedKey:  "negative_id",
 		},
 		{
 			name:         "returns a bad request for an id exceeding 128 bits",
 			queryIDs:     []string{new(big.Int).Lsh(big.NewInt(1), 128).String()},
-			mockFn:       nil,
+			mockFn:       refuse(validation.OutOfBoundsBits("id", "ID", 128)),
 			expectedCode: http.StatusBadRequest,
 			expectedKey:  "out_of_bounds_id",
 		},
 		{
 			name:         "returns a bad request for more ids than TigerBeetle's max batch size",
 			queryIDs:     tooManyIDs,
-			mockFn:       nil,
+			mockFn:       refuse(validation.TooManyIDs(transfer.MaxDataSize)),
 			expectedCode: http.StatusBadRequest,
 			expectedKey:  "too_many_ids",
 		},
@@ -1077,7 +946,8 @@ func TestListByAccountRequest_Parse(t *testing.T) {
 			TimestampMin: 47,
 			TimestampMax: 48,
 			Limit:        49,
-			Debits:       true,
+			Debits:       ptrTo(true),
+			Credits:      ptrTo(false),
 			Reversed:     true,
 		}
 		if diff := cmp.Diff(expected, *got, cmpHTTPBigInt); diff != "" {
@@ -1085,38 +955,45 @@ func TestListByAccountRequest_Parse(t *testing.T) {
 		}
 	})
 
-	t.Run("an id alone falls back to the transfer default limit and both sides", func(t *testing.T) {
+	t.Run("an id alone leaves the rest unset", func(t *testing.T) {
 		got, vErrs := ListByAccountRequest{AccountID: "1"}.parse()
 		if vErrs != nil {
 			t.Fatalf("expected no validation errors, got %+v", vErrs)
 		}
 
-		expected := transfer.AccountFilter{
-			AccountID: big.NewInt(1),
-			Limit:     defaultTransferListLimit,
-			Debits:    true,
-			Credits:   true,
-		}
+		expected := transfer.AccountFilter{AccountID: big.NewInt(1)}
 		if diff := cmp.Diff(expected, *got, cmpHTTPBigInt); diff != "" {
 			t.Errorf("mismatch (-want +got):\n%s", diff)
 		}
 	})
 
-	t.Run("the transfer cap bounds the limit", func(t *testing.T) {
-		got, vErrs := ListByAccountRequest{AccountID: "1", Limit: "8189"}.parse()
+	t.Run("an explicitly disabled side is passed down as false, not as unset", func(t *testing.T) {
+		got, vErrs := ListByAccountRequest{AccountID: "1", Debits: "false"}.parse()
 		if vErrs != nil {
 			t.Fatalf("expected no validation errors, got %+v", vErrs)
 		}
-		if got.Limit != transfer.MaxDataSize {
-			t.Errorf("expected limit %d, got %d", transfer.MaxDataSize, got.Limit)
-		}
 
-		got, vErrs = ListByAccountRequest{AccountID: "1", Limit: "8190"}.parse()
+		expected := transfer.AccountFilter{AccountID: big.NewInt(1), Debits: ptrTo(false)}
+		if diff := cmp.Diff(expected, *got, cmpHTTPBigInt); diff != "" {
+			t.Errorf("mismatch (-want +got):\n%s", diff)
+		}
+	})
+
+	t.Run("a malformed limit is rejected, an over-cap one is left to the service", func(t *testing.T) {
+		got, vErrs := ListByAccountRequest{AccountID: "1", Limit: "4294967296"}.parse()
 		if got != nil {
 			t.Errorf("expected no filter alongside validation errors, got %+v", got)
 		}
-		if len(vErrs) != 1 || vErrs[0].Key != "out_of_bounds_limit" {
-			t.Fatalf("expected a single out_of_bounds_limit error, got %+v", vErrs)
+		if len(vErrs) != 1 || vErrs[0].Key != "invalid_limit" {
+			t.Fatalf("expected a single invalid_limit error, got %+v", vErrs)
+		}
+
+		got, vErrs = ListByAccountRequest{AccountID: "1", Limit: "8190"}.parse()
+		if vErrs != nil {
+			t.Fatalf("expected no validation errors, got %+v", vErrs)
+		}
+		if got.Limit != 8190 {
+			t.Errorf("expected limit 8190, got %d", got.Limit)
 		}
 	})
 }
@@ -1188,16 +1065,17 @@ func TestTransferHandler_ListByAccount(t *testing.T) {
 		if got.Limit != 5 {
 			t.Errorf("expected Limit 5, got %d", got.Limit)
 		}
-		if got.Debits || !got.Credits || !got.Reversed {
-			t.Errorf("expected credits+reversed only, got debits=%t credits=%t reversed=%t", got.Debits, got.Credits, got.Reversed)
+		if got.Debits != nil || got.Credits == nil || !*got.Credits || !got.Reversed {
+			t.Errorf("expected an unnamed debits, credits=true and reversed, got %+v", got)
 		}
 	})
 
-	t.Run("a limit above the cap never reaches the service", func(t *testing.T) {
+	t.Run("a filter the service refuses is reported field by field", func(t *testing.T) {
 		h := newTransferHandler(mockTransferService{
 			listByAccountMock: func(_ transfer.AccountFilter) ([]transfer.Transfer, error) {
-				t.Error("expected the service not to be called")
-				return nil, nil
+				return nil, validation.NewError([]validationErr{
+					validation.AboveMax("limit", "Limit", transfer.MaxDataSize),
+				})
 			},
 		})
 
@@ -1224,8 +1102,8 @@ func TestTransferHandler_ListByAccount(t *testing.T) {
 	t.Run("returns a validation error for a bad query", func(t *testing.T) {
 		h := newTransferHandler(mockTransferService{})
 
-		r := httptest.NewRequest(http.MethodGet, "/account/0/transfer?limit=abc", nil)
-		r.SetPathValue("id", "0")
+		r := httptest.NewRequest(http.MethodGet, "/account/1/transfer?limit=abc&reversed=nope", nil)
+		r.SetPathValue("id", "1")
 
 		_, err := h.ListByAccount(r)
 
@@ -1299,31 +1177,31 @@ func TestQueryTransfersRequest_Parse(t *testing.T) {
 		}
 	})
 
-	t.Run("an empty query falls back to the transfer default limit", func(t *testing.T) {
+	t.Run("an empty query leaves every filter unset", func(t *testing.T) {
 		got, vErrs := QueryTransfersRequest{}.parse()
 		if vErrs != nil {
 			t.Fatalf("expected no validation errors, got %+v", vErrs)
 		}
-		if diff := cmp.Diff(transfer.QueryFilter{Limit: defaultTransferListLimit}, *got, cmpHTTPBigInt); diff != "" {
+		if diff := cmp.Diff(transfer.QueryFilter{}, *got, cmpHTTPBigInt); diff != "" {
 			t.Errorf("mismatch (-want +got):\n%s", diff)
 		}
 	})
 
-	t.Run("the transfer cap bounds the limit", func(t *testing.T) {
-		got, vErrs := QueryTransfersRequest{Limit: "8189"}.parse()
-		if vErrs != nil {
-			t.Fatalf("expected no validation errors, got %+v", vErrs)
-		}
-		if got.Limit != transfer.MaxDataSize {
-			t.Errorf("expected limit %d, got %d", transfer.MaxDataSize, got.Limit)
-		}
-
-		got, vErrs = QueryTransfersRequest{Limit: "8190"}.parse()
+	t.Run("a malformed limit is rejected, an over-cap one is left to the service", func(t *testing.T) {
+		got, vErrs := QueryTransfersRequest{Limit: "4294967296"}.parse()
 		if got != nil {
 			t.Errorf("expected no filter alongside validation errors, got %+v", got)
 		}
-		if len(vErrs) != 1 || vErrs[0].Key != "out_of_bounds_limit" {
-			t.Fatalf("expected a single out_of_bounds_limit error, got %+v", vErrs)
+		if len(vErrs) != 1 || vErrs[0].Key != "invalid_limit" {
+			t.Fatalf("expected a single invalid_limit error, got %+v", vErrs)
+		}
+
+		got, vErrs = QueryTransfersRequest{Limit: "8190"}.parse()
+		if vErrs != nil {
+			t.Fatalf("expected no validation errors, got %+v", vErrs)
+		}
+		if got.Limit != 8190 {
+			t.Errorf("expected limit 8190, got %d", got.Limit)
 		}
 	})
 }
@@ -1395,11 +1273,12 @@ func TestTransferHandler_Query(t *testing.T) {
 		}
 	})
 
-	t.Run("a limit above the cap never reaches the service", func(t *testing.T) {
+	t.Run("a filter the service refuses is reported field by field", func(t *testing.T) {
 		h := newTransferHandler(mockTransferService{
 			queryMock: func(_ transfer.QueryFilter) ([]transfer.Transfer, error) {
-				t.Error("expected the service not to be called")
-				return nil, nil
+				return nil, validation.NewError([]validationErr{
+					validation.AboveMax("limit", "Limit", transfer.MaxDataSize),
+				})
 			},
 		})
 

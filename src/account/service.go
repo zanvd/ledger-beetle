@@ -119,7 +119,16 @@ var CreateAccDest = "account.create"
 
 func validateCreate(accounts []Account) []validation.FieldError {
 	var vErrs []validation.FieldError
+	collect := func(fErr *validation.FieldError, i int) {
+		if fErr != nil {
+			vErrs = append(vErrs, fErr.AtIndex(i))
+		}
+	}
+
 	for i := range accounts {
+		collect(validation.Uint128(accounts[i].ID, "id", "ID"), i)
+		collect(validation.Uint128(accounts[i].UserData128, "user_data_128", "User data 128"), i)
+
 		imported := accounts[i].imported()
 		switch {
 		case imported && accounts[i].Timestamp == 0:
@@ -185,8 +194,34 @@ func (s Service) Close(ctx context.Context) error {
 	return s.pubGroup.Wait(ctx)
 }
 
+func validateList(ids []*big.Int) []validation.FieldError {
+	switch {
+	case len(ids) == 0:
+		return []validation.FieldError{validation.MissingIDs()}
+	case len(ids) > MaxDataSize:
+		return []validation.FieldError{validation.TooManyIDs(MaxDataSize)}
+	}
+
+	var vErrs []validation.FieldError
+	for i := range ids {
+		if ids[i] == nil {
+			vErrs = append(vErrs, validation.NotAnInteger("id", "ID").AtIndex(i))
+			continue
+		}
+		if fErr := validation.Uint128(ids[i], "id", "ID"); fErr != nil {
+			vErrs = append(vErrs, fErr.AtIndex(i))
+		}
+	}
+	return vErrs
+}
+
 func (s Service) List(ctx context.Context, ids []*big.Int) ([]Account, error) {
 	logger := logging.LoggerFromContext(ctx)
+
+	if vErrs := validateList(ids); vErrs != nil {
+		logger.WarnContext(ctx, "invalid list accounts request", "errors", vErrs)
+		return nil, validation.NewError(vErrs)
+	}
 
 	accounts, err := s.repo.list(ctx, ids)
 	if err != nil {
@@ -228,26 +263,60 @@ func newBalanceFromRepo(b balance) Balance {
 	}
 }
 
+const defaultListLimit = 100
+
 // BalanceFilter selects which of an account's balance snapshots ListBalances
-// returns. AccountID and Limit are required; every other filter field is
-// optional and a zero value disables it.
+// returns. AccountID is required; every other filter field is optional and a
+// zero value disables it, Limit falling back to defaultListLimit.
 //
 // Debits and Credits select which side the transfer that produced the
-// snapshot touched, and Reversed returns newest-first instead of the
-// chronological default. With neither Debits nor Credits set nothing
-// matches, so callers are expected to set at least one.
+// snapshot touched. They are tri-state: naming neither asks for both, which is
+// not the same as naming both as false. Reversed returns newest-first instead of
+// the chronological default.
 type BalanceFilter struct {
 	AccountID    *big.Int
 	UserData128  *big.Int
+	Debits       *bool
+	Credits      *bool
 	TimestampMin uint64
 	TimestampMax uint64
 	UserData64   uint64
 	Limit        uint32
 	UserData32   uint32
 	Code         uint16
-	Debits       bool
-	Credits      bool
 	Reversed     bool
+}
+
+func (f BalanceFilter) Validate() []validation.FieldError {
+	var vErrs []validation.FieldError
+	collect := func(fErr *validation.FieldError) {
+		if fErr != nil {
+			vErrs = append(vErrs, *fErr)
+		}
+	}
+
+	if f.AccountID == nil || f.AccountID.Sign() == 0 {
+		vErrs = append(vErrs, validation.Zero("id", "Account ID"))
+	} else {
+		collect(validation.Uint128(f.AccountID, "id", "Account ID"))
+	}
+	collect(validation.Uint128(f.UserData128, "user_data_128", "User data 128"))
+	if f.Limit > MaxDataSize {
+		vErrs = append(vErrs, validation.AboveMax("limit", "Limit", MaxDataSize))
+	}
+
+	return vErrs
+}
+
+func (f BalanceFilter) withDefaults() BalanceFilter {
+	if f.Debits == nil && f.Credits == nil {
+		debits, credits := true, true
+		f.Debits, f.Credits = &debits, &credits
+	}
+	if f.Limit == 0 {
+		f.Limit = defaultListLimit
+	}
+	return f
 }
 
 func (f BalanceFilter) toRepo() balanceFilter {
@@ -260,8 +329,8 @@ func (f BalanceFilter) toRepo() balanceFilter {
 		Limit:        f.Limit,
 		UserData32:   f.UserData32,
 		Code:         f.Code,
-		Debits:       f.Debits,
-		Credits:      f.Credits,
+		Debits:       f.Debits != nil && *f.Debits,
+		Credits:      f.Credits != nil && *f.Credits,
 		Reversed:     f.Reversed,
 	}
 }
@@ -269,7 +338,12 @@ func (f BalanceFilter) toRepo() balanceFilter {
 func (s Service) ListBalances(ctx context.Context, f BalanceFilter) ([]Balance, error) {
 	logger := logging.LoggerFromContext(ctx)
 
-	balances, err := s.repo.listBalances(ctx, f.toRepo())
+	if vErrs := f.Validate(); vErrs != nil {
+		logger.WarnContext(ctx, "invalid list account balances request", "errors", vErrs)
+		return nil, validation.NewError(vErrs)
+	}
+
+	balances, err := s.repo.listBalances(ctx, f.withDefaults().toRepo())
 	if err != nil {
 		logger.ErrorContext(ctx, "error listing account balances", "error", err)
 		return nil, fmt.Errorf("error listing account balances: %w", err)
@@ -306,6 +380,26 @@ type QueryFilter struct {
 	Reversed     bool
 }
 
+func (f QueryFilter) Validate() []validation.FieldError {
+	var vErrs []validation.FieldError
+
+	if fErr := validation.Uint128(f.UserData128, "user_data_128", "User data 128"); fErr != nil {
+		vErrs = append(vErrs, *fErr)
+	}
+	if f.Limit > MaxDataSize {
+		vErrs = append(vErrs, validation.AboveMax("limit", "Limit", MaxDataSize))
+	}
+
+	return vErrs
+}
+
+func (f QueryFilter) withDefaults() QueryFilter {
+	if f.Limit == 0 {
+		f.Limit = defaultListLimit
+	}
+	return f
+}
+
 func (f QueryFilter) toRepo() queryFilter {
 	return queryFilter{
 		UserData128:  f.UserData128,
@@ -323,7 +417,12 @@ func (f QueryFilter) toRepo() queryFilter {
 func (s Service) Query(ctx context.Context, f QueryFilter) ([]Account, error) {
 	logger := logging.LoggerFromContext(ctx)
 
-	accounts, err := s.repo.query(ctx, f.toRepo())
+	if vErrs := f.Validate(); vErrs != nil {
+		logger.WarnContext(ctx, "invalid query accounts request", "errors", vErrs)
+		return nil, validation.NewError(vErrs)
+	}
+
+	accounts, err := s.repo.query(ctx, f.withDefaults().toRepo())
 	if err != nil {
 		logger.ErrorContext(ctx, "error querying accounts", "error", err)
 		return nil, fmt.Errorf("error querying accounts: %w", err)

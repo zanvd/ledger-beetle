@@ -248,6 +248,67 @@ func TestService_Create_validation(t *testing.T) {
 		}
 	})
 
+	t.Run("a 128-bit field has to fit the ledger", func(t *testing.T) {
+		negative, tooWide := big.NewInt(-1), new(big.Int).Lsh(big.NewInt(1), 128)
+
+		fields := []struct {
+			field string
+			name  string
+			set   func(*Transfer, *big.Int)
+		}{
+			{"id", "ID", func(t *Transfer, v *big.Int) { t.ID = v }},
+			{"debit_account_id", "Debit account ID", func(t *Transfer, v *big.Int) { t.DebitAccountID = v }},
+			{"credit_account_id", "Credit account ID", func(t *Transfer, v *big.Int) { t.CreditAccountID = v }},
+			{"amount", "Amount", func(t *Transfer, v *big.Int) { t.Amount = v }},
+			{"pending_id", "Pending ID", func(t *Transfer, v *big.Int) { t.PendingID = v }},
+			{"user_data_128", "User data 128", func(t *Transfer, v *big.Int) { t.UserData128 = v }},
+		}
+		values := []struct {
+			name string
+			v    *big.Int
+			want func(field string, name string) validation.FieldError
+		}{
+			{"negative", negative, validation.Negative},
+			{
+				"past 128 bits",
+				tooWide,
+				func(field string, name string) validation.FieldError {
+					return validation.OutOfBoundsBits(field, name, 128)
+				},
+			},
+		}
+
+		for _, f := range fields {
+			for _, v := range values {
+				t.Run(f.field+" "+v.name, func(t *testing.T) {
+					offending := Transfer{}
+					f.set(&offending, v.v)
+
+					var submitted bool
+					_, err := newService(&submitted).Create(ctx, []Transfer{plain(0), offending})
+
+					if submitted {
+						t.Error("expected a refused request never to reach the ledger")
+					}
+					want := []validation.FieldError{v.want(f.field, f.name).AtIndex(1)}
+					if diff := cmp.Diff(want, fieldErrors(t, err)); diff != "" {
+						t.Errorf("field errors mismatch (-want +got):\n%s", diff)
+					}
+				})
+			}
+		}
+	})
+
+	t.Run("an unset 128-bit field is left for the ledger to fill in", func(t *testing.T) {
+		var submitted bool
+		if _, err := newService(&submitted).Create(ctx, []Transfer{{Ledger: 1, Code: 1}}); err != nil {
+			t.Fatalf("got error %v, want none", err)
+		}
+		if !submitted {
+			t.Error("expected the request to reach the ledger")
+		}
+	})
+
 	t.Run("every transfer disagreeing with the first about the imported flag is named", func(t *testing.T) {
 		tests := []struct {
 			name     string
@@ -325,6 +386,386 @@ func TestService_Create_validation(t *testing.T) {
 			t.Errorf("field errors mismatch (-want +got):\n%s", diff)
 		}
 	})
+}
+
+func TestService_List_validation(t *testing.T) {
+	ctx := context.Background()
+
+	ids := func(n int) []*big.Int {
+		out := make([]*big.Int, 0, n)
+		for i := range n {
+			out = append(out, big.NewInt(int64(i+1)))
+		}
+		return out
+	}
+	newService := func(submitted *bool) *Service {
+		return NewService(&mockPublisher{}, &mockRepo{listMock: func() ([]transfer, error) {
+			*submitted = true
+			return nil, nil
+		}})
+	}
+
+	tests := []struct {
+		name    string
+		ids     []*big.Int
+		wantKey string
+	}{
+		{name: "a single id", ids: ids(1)},
+		{name: "as many ids as one request carries", ids: ids(MaxDataSize)},
+		{name: "no ids at all", ids: nil, wantKey: "missing_id"},
+		{name: "an empty list", ids: []*big.Int{}, wantKey: "missing_id"},
+		{name: "one id past the cap", ids: ids(MaxDataSize + 1), wantKey: "too_many_ids"},
+		{
+			name:    "an id past 128 bits",
+			ids:     []*big.Int{new(big.Int).Lsh(big.NewInt(1), 128)},
+			wantKey: "out_of_bounds_id",
+		},
+		{name: "a negative id", ids: []*big.Int{big.NewInt(-1)}, wantKey: "negative_id"},
+		{name: "a missing id", ids: []*big.Int{nil}, wantKey: "invalid_id"},
+		{name: "a zero id", ids: []*big.Int{big.NewInt(0)}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var submitted bool
+			_, err := newService(&submitted).List(ctx, tt.ids)
+
+			if tt.wantKey == "" {
+				if err != nil {
+					t.Fatalf("got error %v, want none", err)
+				}
+				if !submitted {
+					t.Error("expected the request to reach the ledger")
+				}
+				return
+			}
+
+			if submitted {
+				t.Error("expected a refused request never to reach the ledger")
+			}
+			fErrs := fieldErrors(t, err)
+			if len(fErrs) != 1 {
+				t.Fatalf("got %d field errors, want 1: %+v", len(fErrs), fErrs)
+			}
+			if fErrs[0].Field != "id" || fErrs[0].Key != tt.wantKey {
+				t.Errorf("got %+v, want a %s error on \"id\"", fErrs[0], tt.wantKey)
+			}
+		})
+	}
+
+	t.Run("the cap is named in the message", func(t *testing.T) {
+		var submitted bool
+		_, err := newService(&submitted).List(ctx, ids(MaxDataSize+1))
+
+		want := "at most 8189 IDs may be requested at once"
+		if got := fieldErrors(t, err)[0].Msg; got != want {
+			t.Errorf("got %q, want %q", got, want)
+		}
+	})
+
+	t.Run("every unusable id is named, by its position", func(t *testing.T) {
+		var submitted bool
+		_, err := newService(&submitted).List(ctx, []*big.Int{
+			big.NewInt(1),
+			big.NewInt(-1),
+			new(big.Int).Lsh(big.NewInt(1), 128),
+		})
+
+		want := []validation.FieldError{
+			validation.Negative("id", "ID").AtIndex(1),
+			validation.OutOfBoundsBits("id", "ID", 128).AtIndex(2),
+		}
+		if diff := cmp.Diff(want, fieldErrors(t, err)); diff != "" {
+			t.Errorf("field errors mismatch (-want +got):\n%s", diff)
+		}
+	})
+}
+
+func TestAccountFilter_Validate(t *testing.T) {
+	overflow := new(big.Int).Lsh(big.NewInt(1), 128)
+
+	tests := []struct {
+		name   string
+		filter AccountFilter
+		want   []validation.FieldError
+	}{
+		{
+			name:   "an id alone",
+			filter: AccountFilter{AccountID: big.NewInt(1)},
+		},
+		{
+			name: "every field at once",
+			filter: AccountFilter{
+				AccountID:    big.NewInt(1),
+				UserData128:  big.NewInt(2),
+				UserData64:   3,
+				UserData32:   4,
+				Code:         5,
+				TimestampMin: 6,
+				TimestampMax: 7,
+				Limit:        8,
+				Reversed:     true,
+			},
+		},
+		{
+			name:   "a limit at the cap",
+			filter: AccountFilter{AccountID: big.NewInt(1), Limit: MaxDataSize},
+		},
+		{
+			name:   "an inverted timestamp range is left to the ledger",
+			filter: AccountFilter{AccountID: big.NewInt(1), TimestampMin: 10, TimestampMax: 5},
+		},
+		{
+			name:   "a zero id",
+			filter: AccountFilter{AccountID: big.NewInt(0)},
+			want:   []validation.FieldError{validation.Zero("id", "Account ID")},
+		},
+		{
+			name:   "no id at all",
+			filter: AccountFilter{},
+			want:   []validation.FieldError{validation.Zero("id", "Account ID")},
+		},
+		{
+			name:   "a negative id",
+			filter: AccountFilter{AccountID: big.NewInt(-1)},
+			want:   []validation.FieldError{validation.Negative("id", "Account ID")},
+		},
+		{
+			name:   "an id past 128 bits",
+			filter: AccountFilter{AccountID: overflow},
+			want:   []validation.FieldError{validation.OutOfBoundsBits("id", "Account ID", 128)},
+		},
+		{
+			name:   "a user_data_128 past 128 bits",
+			filter: AccountFilter{AccountID: big.NewInt(1), UserData128: overflow},
+			want:   []validation.FieldError{validation.OutOfBoundsBits("user_data_128", "User data 128", 128)},
+		},
+		{
+			name:   "a negative user_data_128",
+			filter: AccountFilter{AccountID: big.NewInt(1), UserData128: big.NewInt(-1)},
+			want:   []validation.FieldError{validation.Negative("user_data_128", "User data 128")},
+		},
+		{
+			name:   "a limit one past the cap is refused rather than capped",
+			filter: AccountFilter{AccountID: big.NewInt(1), Limit: MaxDataSize + 1},
+			want:   []validation.FieldError{validation.AboveMax("limit", "Limit", MaxDataSize)},
+		},
+		{
+			name:   "every problem is collected at once, in field order",
+			filter: AccountFilter{AccountID: big.NewInt(0), UserData128: overflow, Limit: MaxDataSize + 1},
+			want: []validation.FieldError{
+				validation.Zero("id", "Account ID"),
+				validation.OutOfBoundsBits("user_data_128", "User data 128", 128),
+				validation.AboveMax("limit", "Limit", MaxDataSize),
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if diff := cmp.Diff(tt.want, tt.filter.Validate()); diff != "" {
+				t.Errorf("field errors mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+func TestAccountFilter_WithDefaults(t *testing.T) {
+	tests := []struct {
+		name        string
+		filter      AccountFilter
+		wantLimit   uint32
+		wantDebits  bool
+		wantCredits bool
+	}{
+		{
+			name:        "naming neither side asks for both",
+			filter:      AccountFilter{},
+			wantLimit:   defaultListLimit,
+			wantDebits:  true,
+			wantCredits: true,
+		},
+		{
+			name:       "naming only debits leaves credits off",
+			filter:     AccountFilter{Debits: ptrTo(true)},
+			wantLimit:  defaultListLimit,
+			wantDebits: true,
+		},
+		{
+			name:        "naming only credits leaves debits off",
+			filter:      AccountFilter{Credits: ptrTo(true)},
+			wantLimit:   defaultListLimit,
+			wantCredits: true,
+		},
+		{
+			name:      "an explicit false on one side disables both rather than defaulting",
+			filter:    AccountFilter{Debits: ptrTo(false)},
+			wantLimit: defaultListLimit,
+		},
+		{
+			name:      "both sides explicitly off are honoured",
+			filter:    AccountFilter{Debits: ptrTo(false), Credits: ptrTo(false)},
+			wantLimit: defaultListLimit,
+		},
+		{
+			name:        "a limit of its own is left alone",
+			filter:      AccountFilter{Limit: 7},
+			wantLimit:   7,
+			wantDebits:  true,
+			wantCredits: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := tt.filter.withDefaults().toRepo()
+
+			if got.Limit != tt.wantLimit {
+				t.Errorf("got limit %d, want %d", got.Limit, tt.wantLimit)
+			}
+			if got.Debits != tt.wantDebits || got.Credits != tt.wantCredits {
+				t.Errorf(
+					"got debits=%t credits=%t, want debits=%t credits=%t",
+					got.Debits, got.Credits, tt.wantDebits, tt.wantCredits,
+				)
+			}
+		})
+	}
+}
+
+func TestQueryFilter_Validate(t *testing.T) {
+	overflow := new(big.Int).Lsh(big.NewInt(1), 128)
+
+	tests := []struct {
+		name   string
+		filter QueryFilter
+		want   []validation.FieldError
+	}{
+		{
+			name:   "an empty filter matches everything",
+			filter: QueryFilter{},
+		},
+		{
+			name:   "a limit at the cap",
+			filter: QueryFilter{Limit: MaxDataSize},
+		},
+		{
+			name:   "a user_data_128 past 128 bits",
+			filter: QueryFilter{UserData128: overflow},
+			want:   []validation.FieldError{validation.OutOfBoundsBits("user_data_128", "User data 128", 128)},
+		},
+		{
+			name:   "a negative user_data_128",
+			filter: QueryFilter{UserData128: big.NewInt(-1)},
+			want:   []validation.FieldError{validation.Negative("user_data_128", "User data 128")},
+		},
+		{
+			name:   "a limit one past the cap is refused rather than capped",
+			filter: QueryFilter{Limit: MaxDataSize + 1},
+			want:   []validation.FieldError{validation.AboveMax("limit", "Limit", MaxDataSize)},
+		},
+		{
+			name:   "every problem is collected at once, in field order",
+			filter: QueryFilter{UserData128: overflow, Limit: MaxDataSize + 1},
+			want: []validation.FieldError{
+				validation.OutOfBoundsBits("user_data_128", "User data 128", 128),
+				validation.AboveMax("limit", "Limit", MaxDataSize),
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if diff := cmp.Diff(tt.want, tt.filter.Validate()); diff != "" {
+				t.Errorf("field errors mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+func TestService_readsRefuseAnInvalidFilter(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("list by account", func(t *testing.T) {
+		submitted := false
+		s := NewService(&mockPublisher{}, &mockRepo{
+			listByAccountMock: func(accountFilter) ([]transfer, error) {
+				submitted = true
+				return nil, nil
+			},
+		})
+
+		_, err := s.ListByAccount(ctx, AccountFilter{})
+		if submitted {
+			t.Error("expected a refused filter never to reach the ledger")
+		}
+		if got := fieldErrors(t, err); len(got) != 1 || got[0].Key != "zero_id" {
+			t.Errorf("got %+v, want a single zero_id error", got)
+		}
+	})
+
+	t.Run("query", func(t *testing.T) {
+		submitted := false
+		s := NewService(&mockPublisher{}, &mockRepo{
+			queryMock: func(queryFilter) ([]transfer, error) {
+				submitted = true
+				return nil, nil
+			},
+		})
+
+		_, err := s.Query(ctx, QueryFilter{Limit: MaxDataSize + 1})
+		if submitted {
+			t.Error("expected a refused filter never to reach the ledger")
+		}
+		if got := fieldErrors(t, err); len(got) != 1 || got[0].Key != "out_of_bounds_limit" {
+			t.Errorf("got %+v, want a single out_of_bounds_limit error", got)
+		}
+	})
+}
+
+func TestService_readsApplyDefaults(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("list by account", func(t *testing.T) {
+		var got accountFilter
+		s := NewService(&mockPublisher{}, &mockRepo{
+			listByAccountMock: func(f accountFilter) ([]transfer, error) {
+				got = f
+				return nil, nil
+			},
+		})
+
+		if _, err := s.ListByAccount(ctx, AccountFilter{AccountID: big.NewInt(1)}); err != nil {
+			t.Fatalf("got error %v, want none", err)
+		}
+		if got.Limit != defaultListLimit {
+			t.Errorf("got limit %d, want %d", got.Limit, defaultListLimit)
+		}
+		if !got.Debits || !got.Credits {
+			t.Errorf("got debits=%t credits=%t, want both", got.Debits, got.Credits)
+		}
+	})
+
+	t.Run("query", func(t *testing.T) {
+		var got queryFilter
+		s := NewService(&mockPublisher{}, &mockRepo{
+			queryMock: func(f queryFilter) ([]transfer, error) {
+				got = f
+				return nil, nil
+			},
+		})
+
+		if _, err := s.Query(ctx, QueryFilter{}); err != nil {
+			t.Fatalf("got error %v, want none", err)
+		}
+		if got.Limit != defaultListLimit {
+			t.Errorf("got limit %d, want %d", got.Limit, defaultListLimit)
+		}
+	})
+}
+
+func ptrTo[T any](v T) *T {
+	return &v
 }
 
 func fieldErrors(t *testing.T, err error) []validation.FieldError {
@@ -488,7 +929,7 @@ func TestService_ListByAccount(t *testing.T) {
 		}
 		s := NewService(&mockPublisher{}, r)
 
-		got, gotErr := s.ListByAccount(ctx, AccountFilter{AccountID: big.NewInt(1), Limit: 10, Debits: true})
+		got, gotErr := s.ListByAccount(ctx, AccountFilter{AccountID: big.NewInt(1), Limit: 10, Debits: ptrTo(true)})
 		if gotErr != nil {
 			t.Errorf("got %v, want nil", gotErr)
 		}
@@ -503,7 +944,7 @@ func TestService_ListByAccount(t *testing.T) {
 		}
 		s := NewService(&mockPublisher{}, r)
 
-		got, gotErr := s.ListByAccount(ctx, AccountFilter{AccountID: big.NewInt(1), Limit: 10, Debits: true})
+		got, gotErr := s.ListByAccount(ctx, AccountFilter{AccountID: big.NewInt(1), Limit: 10, Debits: ptrTo(true)})
 		if gotErr != nil {
 			t.Errorf("got %v, want nil", gotErr)
 		}
@@ -523,7 +964,7 @@ func TestService_ListByAccount(t *testing.T) {
 		}
 		s := NewService(&mockPublisher{}, r)
 
-		got, gotErr := s.ListByAccount(ctx, AccountFilter{AccountID: big.NewInt(1), Limit: 10, Debits: true})
+		got, gotErr := s.ListByAccount(ctx, AccountFilter{AccountID: big.NewInt(1), Limit: 10, Debits: ptrTo(true)})
 		if gotErr == nil {
 			t.Error("expected an error, got nil")
 		}
@@ -551,7 +992,7 @@ func TestService_ListByAccount(t *testing.T) {
 			TimestampMin: 47,
 			TimestampMax: 48,
 			Limit:        49,
-			Debits:       true,
+			Debits:       ptrTo(true),
 			Reversed:     true,
 		}
 		if _, err := s.ListByAccount(ctx, want); err != nil {
@@ -584,10 +1025,10 @@ func TestService_ListByAccount(t *testing.T) {
 		if got.Limit != want.Limit {
 			t.Errorf("expected Limit %d, got %d", want.Limit, got.Limit)
 		}
-		if got.Debits != want.Debits || got.Credits != want.Credits || got.Reversed != want.Reversed {
+		if !got.Debits || got.Credits || got.Reversed != want.Reversed {
 			t.Errorf(
-				"expected flags debits=%t credits=%t reversed=%t, got debits=%t credits=%t reversed=%t",
-				want.Debits, want.Credits, want.Reversed, got.Debits, got.Credits, got.Reversed,
+				"expected flags debits=true credits=false reversed=%t, got debits=%t credits=%t reversed=%t",
+				want.Reversed, got.Debits, got.Credits, got.Reversed,
 			)
 		}
 	})
