@@ -1,0 +1,148 @@
+syntax = "proto3";
+
+package ledger.v1;
+
+import "ledger/v1/common.proto";
+
+option go_package = "ledger-beetle/grpcsrv/gen/ledger/v1;ledgerv1";
+
+service TransferService {
+  rpc CreateTransfers(CreateTransfersRequest) returns (CreateTransfersResponse);
+  rpc ListTransfers(ListTransfersRequest) returns (ListTransfersResponse);
+  rpc ListAccountTransfers(ListAccountTransfersRequest) returns (ListAccountTransfersResponse);
+  rpc QueryTransfers(QueryTransfersRequest) returns (QueryTransfersResponse);
+}
+
+// TransferFlags mirrors TigerBeetle's transfer flags bitmask
+// (see https://docs.tigerbeetle.com/reference/transfer/#flags). See
+// AccountFlags on why these are booleans rather than a bitmask.
+message TransferFlags {
+  bool linked = 1;
+  bool pending = 2;
+  bool post_pending_transfer = 3;
+  bool void_pending_transfer = 4;
+  bool balancing_debit = 5;
+  bool balancing_credit = 6;
+  bool closing_debit = 7;
+  bool closing_credit = 8;
+  bool imported = 9;
+}
+
+// Transfer is a transfer as the ledger holds it. See Account on why the
+// 128-bit fields are strings and why the tags stop at 15.
+message Transfer {
+  string id = 1;
+  string debit_account_id = 2;
+  string credit_account_id = 3;
+  string amount = 4;
+  string pending_id = 5;
+  string user_data_128 = 6;
+  uint64 user_data_64 = 7;
+  uint32 user_data_32 = 8;
+  uint32 timeout = 9;
+  uint32 ledger = 10;
+  // code is a uint16 in the ledger; see Account.code.
+  uint32 code = 11;
+  TransferFlags flags = 12;
+  // timestamp is the transfer's commit time in nanoseconds since the Unix
+  // epoch, assigned by the cluster unless the transfer was imported.
+  uint64 timestamp = 13;
+}
+
+message CreateTransfer {
+  // id is the transfer's idempotency key. Supplying one is what makes a retry
+  // safe: if a create's response is lost, resubmitting the identical request is
+  // recognised by its ID and reported as existing rather than moving the money
+  // a second time. A caller that wants that guarantee should generate the ID
+  // itself, before the first attempt, and reuse it for every retry.
+  //
+  // Omitting it has the server generate one, which is convenient for a caller
+  // that does not need retry-safety (a one-off backfill, say) but gives it no
+  // way to retry: each attempt would mint a fresh ID and create a duplicate
+  // transfer.
+  //
+  // A caller generating its own should follow TigerBeetle's time-based scheme
+  // (48-bit millisecond timestamp, 80 random bits) rather than a random ID such
+  // as a UUIDv4 — the ledger stores transfers in an LSM tree and random IDs
+  // measurably cost throughput.
+  optional string id = 1;
+  optional string debit_account_id = 2;
+  optional string credit_account_id = 3;
+  optional string amount = 4;
+  optional string pending_id = 5;
+  optional string user_data_128 = 6;
+  uint64 user_data_64 = 7;
+  uint32 user_data_32 = 8;
+  uint32 timeout = 9;
+  uint32 ledger = 10;
+  // code is a uint16 in the ledger; see Transfer.code.
+  uint32 code = 11;
+  TransferFlags flags = 12;
+  // timestamp is the transfer's own commit time, in nanoseconds since the Unix
+  // epoch. It belongs exclusively to the imported flag: it is required when
+  // TransferFlags.imported is set, and rejected when it is not, since a create
+  // without that flag takes its timestamp from the cluster clock and
+  // TigerBeetle refuses a non-zero one outright. It is optional so that an
+  // explicit zero can be told apart from an omitted value.
+  //
+  // The ledger itself enforces that the timestamp is in the past, strictly
+  // greater than that of the last transfer it committed, and at or after that
+  // of both accounts the transfer touches — so accounts have to be imported (or
+  // already exist) before the transfers referencing them, and transfers have to
+  // be submitted in ascending timestamp order. An imported transfer also cannot
+  // carry a timeout.
+  //
+  // TigerBeetle recommends importing a batch as a single linked chain, so a
+  // partial failure cannot leave part of the history committed and the whole
+  // batch can be corrected and resubmitted under the same timestamps. That is
+  // left to the caller rather than imposed here: setting TransferFlags.linked
+  // on every transfer but the last buys that atomicity, at the cost of capping
+  // the request at one TigerBeetle batch, since a chain too long to be
+  // submitted in one is failed rather than split.
+  optional uint64 timestamp = 13;
+}
+
+message CreateTransfersRequest {
+  repeated CreateTransfer transfers = 1;
+}
+
+// CreateTransfersResponse reports the outcome of every transfer in the request:
+// every request index appears in exactly one of created or failed. A transfer
+// the ledger rejects fails alone rather than failing the call, so a partially
+// bad batch still tells the caller exactly which items landed.
+//
+// created also holds the transfers that already existed with exactly the fields
+// submitted, which is how a recognised retry looks; existing names those.
+message CreateTransfersResponse {
+  repeated Transfer created = 1;
+  repeated CreateExisting existing = 2;
+  repeated CreateFailure failed = 3;
+}
+
+message ListTransfersRequest {
+  // ids are the transfers to look up, as decimal strings. At least one is
+  // required.
+  repeated string ids = 1;
+}
+
+message ListTransfersResponse {
+  // transfers holds only the ids that exist, so it may be shorter than the
+  // request and is not positionally aligned with it.
+  repeated Transfer transfers = 1;
+}
+
+message ListAccountTransfersRequest {
+  AccountFilter filter = 1;
+}
+
+message ListAccountTransfersResponse {
+  repeated Transfer transfers = 1;
+}
+
+message QueryTransfersRequest {
+  QueryFilter filter = 1;
+}
+
+message QueryTransfersResponse {
+  repeated Transfer transfers = 1;
+}

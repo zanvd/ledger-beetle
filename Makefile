@@ -2,6 +2,8 @@ COMPOSE_CMD = docker compose -f docker-compose.yaml
 
 DATA_DIR := $(shell pwd)/data
 
+BUF_DIR := $(CURDIR)/src/grpcsrv/bin/buf
+
 .PHONY: setup
 setup:
 	mkdir -p data && \
@@ -29,6 +31,17 @@ up:
 .PHONY: up-detached
 up-detached:
 	@$(COMPOSE_CMD) up --build -d
+
+$(BUF_DIR): src/grpcsrv/tools/go.mod src/grpcsrv/tools/go.sum
+	cd src/grpcsrv/tools && go build -o $(BUF_DIR) github.com/bufbuild/buf/cmd/buf
+
+.PHONY: proto
+proto: BUF_DIR
+	cd src/grpcsrv && $(BUF_DIR) generate
+
+.PHONY: proto-lint
+proto-lint: BUF_DIR
+	cd src/grpcsrv && $(BUF_DIR) lint
 
 .PHONY: test
 test:

@@ -5,3 +5,6 @@ data
 
 # Local config, copied from config.example.yaml.
 config.yaml
+
+# Protobuf tools compiled on demand by the Makefile (see src/grpcsrv/tools).
+src/grpcsrv/bin/

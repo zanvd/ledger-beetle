@@ -1,0 +1,171 @@
+syntax = "proto3";
+
+package ledger.v1;
+
+import "ledger/v1/common.proto";
+
+option go_package = "ledger-beetle/grpcsrv/gen/ledger/v1;ledgerv1";
+
+service AccountService {
+  rpc CreateAccounts(CreateAccountsRequest) returns (CreateAccountsResponse);
+  rpc ListAccounts(ListAccountsRequest) returns (ListAccountsResponse);
+  rpc ListAccountBalances(ListAccountBalancesRequest) returns (ListAccountBalancesResponse);
+  rpc QueryAccounts(QueryAccountsRequest) returns (QueryAccountsResponse);
+}
+
+// AccountFlags mirrors TigerBeetle's account flags bitmask
+// (see https://docs.tigerbeetle.com/reference/account/#flags).
+//
+// The flags are carried as named booleans rather than as the bitmask itself, so
+// a caller never has to know a bit position. The field numbers below are
+// protobuf tags and deliberately bear no relation to TigerBeetle's bit
+// positions; the mapping between the two lives in Go, declared once, so the two
+// directions cannot drift apart.
+message AccountFlags {
+  bool linked = 1;
+  bool debits_must_not_exceed_credits = 2;
+  bool credits_must_not_exceed_debits = 3;
+  bool history = 4;
+  bool imported = 5;
+  bool closed = 6;
+}
+
+// Account is an account as the ledger holds it.
+//
+// The 128-bit fields (id, the balances, user_data_128) are decimal strings:
+// protobuf has no 128-bit integer type, and splitting each into a high and a
+// low uint64 would push the reassembly onto every client. Narrower fields are
+// carried as their natural integer types.
+//
+// Every field fits in tags 1-15, which protobuf encodes with a one-byte tag.
+// Adding a 16th field costs two bytes per occurrence on a message returned
+// thousands at a time, so prefer reusing a freed tag over appending.
+message Account {
+  string id = 1;
+  string debits_pending = 2;
+  string debits_posted = 3;
+  string credits_pending = 4;
+  string credits_posted = 5;
+  string user_data_128 = 6;
+  uint64 user_data_64 = 7;
+  uint32 user_data_32 = 8;
+  // reserved is TigerBeetle's reserved padding. It is always zero and exists
+  // only so this message is a faithful picture of what the ledger stores; it
+  // cannot be set on a create.
+  uint32 reserved = 9;
+  uint32 ledger = 10;
+  // code is a uint16 in the ledger. Protobuf has no 16-bit integer type, so it
+  // is carried as a uint32 and a value above 65535 is rejected as invalid.
+  uint32 code = 11;
+  AccountFlags flags = 12;
+  // timestamp is the account's commit time in nanoseconds since the Unix
+  // epoch, assigned by the cluster unless the account was imported.
+  uint64 timestamp = 13;
+}
+
+message CreateAccount {
+  // id is the account's idempotency key. Supplying one is what makes a retry
+  // safe: if a create's response is lost, resubmitting the identical request is
+  // recognised by its ID and reported as existing rather than creating a second
+  // account. A caller that wants that guarantee should generate the ID itself,
+  // before the first attempt, and reuse it for every retry.
+  //
+  // Omitting it has the server generate one, which is convenient for a caller
+  // that does not need retry-safety (a one-off backfill, say) but gives it no
+  // way to retry: each attempt would mint a fresh ID and create a duplicate.
+  //
+  // A caller generating its own should follow TigerBeetle's time-based scheme
+  // (48-bit millisecond timestamp, 80 random bits) rather than a random ID such
+  // as a UUIDv4 — the ledger stores accounts in an LSM tree and random IDs
+  // measurably cost throughput.
+  optional string id = 1;
+  optional string user_data_128 = 2;
+  uint64 user_data_64 = 3;
+  uint32 user_data_32 = 4;
+  uint32 ledger = 5;
+  // code is a uint16 in the ledger.
+  uint32 code = 6;
+  AccountFlags flags = 7;
+  // timestamp is the account's own commit time, in nanoseconds since the Unix
+  // epoch. It belongs exclusively to the imported flag: it is required when
+  // AccountFlags.imported is set, and rejected when it is not, since a create
+  // without that flag takes its timestamp from the cluster clock and
+  // TigerBeetle refuses a non-zero one outright. It is optional so that an
+  // explicit zero can be told apart from an omitted value.
+  //
+  // The ledger itself enforces that the timestamp is in the past and strictly
+  // greater than that of the last account it committed, so an import has to
+  // submit accounts in ascending timestamp order. An imported transfer's
+  // timestamp must in turn be at or after that of both accounts it touches, so
+  // accounts have to be imported before the transfers referencing them.
+  //
+  // TigerBeetle recommends importing a batch as a single linked chain, so a
+  // partial failure cannot leave part of the history committed and the whole
+  // batch can be corrected and resubmitted under the same timestamps. That is
+  // left to the caller rather than imposed here: setting AccountFlags.linked on
+  // every account but the last buys that atomicity, at the cost of capping the
+  // request at one TigerBeetle batch, since a chain too long to be submitted in
+  // one is failed rather than split.
+  optional uint64 timestamp = 8;
+}
+
+message CreateAccountsRequest {
+  repeated CreateAccount accounts = 1;
+}
+
+// CreateAccountsResponse reports the outcome of every account in the request:
+// every request index appears in exactly one of created or failed. An account
+// the ledger rejects fails alone rather than failing the call, so a partially
+// bad batch still tells the caller exactly which items landed.
+//
+// created also holds the accounts that already existed with exactly the fields
+// submitted, which is how a recognised retry looks; existing names those.
+message CreateAccountsResponse {
+  repeated Account created = 1;
+  repeated CreateExisting existing = 2;
+  repeated CreateFailure failed = 3;
+}
+
+message ListAccountsRequest {
+  // ids are the accounts to look up, as decimal strings. At least one is
+  // required.
+  repeated string ids = 1;
+}
+
+message ListAccountsResponse {
+  // accounts holds only the ids that exist, so it may be shorter than the
+  // request and is not positionally aligned with it.
+  repeated Account accounts = 1;
+}
+
+// AccountBalance is a single historical balance snapshot of an account. It
+// reflects the account's state immediately *after* the transfer identified by
+// timestamp executed, not before, so a chronological run of these shows how the
+// balances moved transfer by transfer.
+//
+// Only accounts created with the history flag (see AccountFlags.history) retain
+// these snapshots. An account created without it has none, and the endpoint
+// returns an empty list rather than an error.
+message AccountBalance {
+  string debits_pending = 1;
+  string debits_posted = 2;
+  string credits_pending = 3;
+  string credits_posted = 4;
+  uint64 timestamp = 5;
+}
+
+message ListAccountBalancesRequest {
+  AccountFilter filter = 1;
+}
+
+message ListAccountBalancesResponse {
+  repeated AccountBalance balances = 1;
+}
+
+message QueryAccountsRequest {
+  QueryFilter filter = 1;
+}
+
+message QueryAccountsResponse {
+  repeated Account accounts = 1;
+}

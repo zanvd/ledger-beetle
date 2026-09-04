@@ -1,0 +1,112 @@
+syntax = "proto3";
+
+package ledger.v1;
+
+option go_package = "ledger-beetle/grpcsrv/gen/ledger/v1;ledgerv1";
+
+// AccountFilter selects rows belonging to a single account. TigerBeetle spells
+// it the same way for an account's balances and for its transfers, so both
+// endpoints share this message.
+//
+// account_id is required; every other field is optional and a zero value
+// disables that filter, limit falling back to a server-side default.
+message AccountFilter {
+  string account_id = 1;
+  // user_data_128 is a decimal string; an empty string disables the filter,
+  // since zero is itself a value the ledger can hold.
+  string user_data_128 = 2;
+  uint64 user_data_64 = 3;
+  uint32 user_data_32 = 4;
+  // code is a uint16 in the ledger; see Account.code.
+  uint32 code = 5;
+  uint64 timestamp_min = 6;
+  uint64 timestamp_max = 7;
+  uint32 limit = 8;
+  // debits and credits select which side the transfer that produced the row
+  // touched. They are tri-state on purpose: naming neither asks for both, which
+  // is not the same as naming both as false. Leaving them unset is what a
+  // caller that does not care about the distinction should do.
+  optional bool debits = 9;
+  optional bool credits = 10;
+  // reversed returns newest-first instead of the chronological default.
+  bool reversed = 11;
+}
+
+// QueryFilter selects rows by their own field values rather than by id. Every
+// field is optional and a zero value disables that filter, so an entirely empty
+// filter matches everything and is bounded only by limit.
+//
+// A query is not a point-in-time snapshot: the ledger may commit rows while one
+// is being served, so a query running concurrently with creates can read-skew,
+// and paging through a moving set can miss or repeat rows. Page by timestamp
+// (using the last result's timestamp as the next timestamp_min) to keep that
+// bounded.
+message QueryFilter {
+  // user_data_128 is a decimal string; an empty string disables the filter.
+  string user_data_128 = 1;
+  uint64 user_data_64 = 2;
+  uint32 user_data_32 = 3;
+  uint32 ledger = 4;
+  // code is a uint16 in the ledger; see Account.code.
+  uint32 code = 5;
+  uint64 timestamp_min = 6;
+  uint64 timestamp_max = 7;
+  uint32 limit = 8;
+  // reversed returns newest-first instead of the chronological default.
+  bool reversed = 9;
+}
+
+// CreateFailure reports one item of a create request that the ledger rejected.
+// A rejected item fails alone: the surrounding call still succeeds and reports
+// the outcome of every other item.
+message CreateFailure {
+  // index is the item's position in the request.
+  int32 index = 1;
+  // key is a stable machine-readable reason a client can switch on without
+  // parsing prose; message is that same reason as a sentence.
+  string key = 2;
+  string message = 3;
+}
+
+// CreateExisting marks one item of a create request that the ledger reported as
+// already existing with exactly the fields submitted — a retry of a create
+// whose response was lost, rather than a failure.
+//
+// Such an item is part of the response's "created" list, because it is now in
+// the ledger either way. This message names it, so a caller that has to tell a
+// fresh row apart from a recognised retry still can, while one that only cares
+// that the row exists can ignore it.
+message CreateExisting {
+  // index is the item's position in the request.
+  int32 index = 1;
+  // created_index is the item's position in the response's "created" list.
+  int32 created_index = 2;
+}
+
+// FieldViolation describes a single field failing validation.
+message FieldViolation {
+  // index identifies which item of a batch request the violation belongs to, so
+  // a client can attribute it to the right item even when the rest of the batch
+  // is valid. It stays zero for a request that is not a batch.
+  int32 index = 1;
+  // field is the field's name as the caller spells it, e.g. "user_data_128".
+  string field = 2;
+  // key is a stable machine-readable reason a client can switch on without
+  // parsing prose, e.g. "out_of_bounds_user_data_128".
+  string key = 3;
+  // message is that same reason as a sentence.
+  string message = 4;
+}
+
+// ValidationError is the error detail attached to an INVALID_ARGUMENT status
+// when a request is refused before it reaches the ledger. A refused request
+// names every field that is wrong at once, rather than stopping at the first,
+// so one round trip is enough to correct it.
+//
+// The server attaches a google.rpc.BadRequest alongside this message, carrying
+// the same violations in the shape generic tooling understands. That shape has
+// no room for FieldViolation.key, which is the part a client is meant to switch
+// on, so this message exists to carry the violations losslessly.
+message ValidationError {
+  repeated FieldViolation field_violations = 1;
+}

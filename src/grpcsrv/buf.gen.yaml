@@ -1,0 +1,19 @@
+# Code generation for the protos in src/grpcsrv/proto/, emitted into
+# src/grpcsrv/gen/. Paths below are relative to this file's own directory. Run
+# via `make proto` from the repository root.
+version: v2
+clean: true
+plugins:
+  - local: ["go", "tool", "protoc-gen-go"]
+    out: gen
+    opt: paths=source_relative
+  - local: ["go", "tool", "protoc-gen-go-grpc"]
+    out: gen
+    opt:
+      - paths=source_relative
+      # Embedding UnimplementedXServer in a server keeps it compiling when a new
+      # RPC is added to the service, instead of breaking the build at the point
+      # the method is missing.
+      - require_unimplemented_servers=true
+inputs:
+  - directory: proto
