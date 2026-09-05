@@ -12,7 +12,6 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
-	"ledger-beetle/account"
 	ledgerv1 "ledger-beetle/grpcsrv/gen/ledger/v1"
 	"ledger-beetle/transfer"
 )
@@ -87,25 +86,12 @@ func TestNewServer_WiresFields(t *testing.T) {
 }
 
 func TestServers_UnimplementedUntilHandlersLand(t *testing.T) {
-	as := &accountServer{accountService: mockAccountService{}}
 	ts := &transferServer{transferService: mockTransferService{}}
 
 	tests := []struct {
 		name string
 		call func(context.Context) (any, error)
 	}{
-		{"CreateAccounts", func(ctx context.Context) (any, error) {
-			return as.CreateAccounts(ctx, &ledgerv1.CreateAccountsRequest{})
-		}},
-		{"ListAccounts", func(ctx context.Context) (any, error) {
-			return as.ListAccounts(ctx, &ledgerv1.ListAccountsRequest{})
-		}},
-		{"ListAccountBalances", func(ctx context.Context) (any, error) {
-			return as.ListAccountBalances(ctx, &ledgerv1.ListAccountBalancesRequest{})
-		}},
-		{"QueryAccounts", func(ctx context.Context) (any, error) {
-			return as.QueryAccounts(ctx, &ledgerv1.QueryAccountsRequest{})
-		}},
 		{"CreateTransfers", func(ctx context.Context) (any, error) {
 			return ts.CreateTransfers(ctx, &ledgerv1.CreateTransfersRequest{})
 		}},
@@ -144,24 +130,6 @@ func newTestServer() *Server {
 		ServerTimeouts{Shutdown: time.Second},
 		ServerLimits{MaxRecvMsgSize: 5 * 1024 * 1024},
 	)
-}
-
-type mockAccountService struct{}
-
-func (mockAccountService) Create(context.Context, []account.Account) (account.CreateResult, error) {
-	return account.CreateResult{}, nil
-}
-
-func (mockAccountService) List(context.Context, []*big.Int) ([]account.Account, error) {
-	return nil, nil
-}
-
-func (mockAccountService) ListBalances(context.Context, account.BalanceFilter) ([]account.Balance, error) {
-	return nil, nil
-}
-
-func (mockAccountService) Query(context.Context, account.QueryFilter) ([]account.Account, error) {
-	return nil, nil
 }
 
 type mockTransferService struct{}
