@@ -64,6 +64,36 @@ func assertStatus(t *testing.T, err error, code codes.Code, msg string) {
 	}
 }
 
+// wantViolation is the part of a ledger.v1.ValidationError field violation a
+// handler test cares about: which item of the batch was refused, the field it
+// names, and the key a client switches on. The message is checked by the tests
+// in this file, which own the shape of the detail itself.
+type wantViolation struct {
+	index int32
+	field string
+	key   string
+}
+
+// assertViolations checks the refusal carried exactly these violations, in
+// order, on the ledger.v1.ValidationError detail — the one detail that keeps the
+// batch index. statusDetails already proves the standard google.rpc.BadRequest
+// travels alongside it. A handler that drops a violation, or reports it against
+// the wrong index, leaves the caller unable to fix the request in one round trip.
+func assertViolations(t *testing.T, err error, want []wantViolation) {
+	t.Helper()
+
+	vErr, _ := statusDetails(t, err)
+
+	got := make([]wantViolation, 0, len(vErr.GetFieldViolations()))
+	for _, v := range vErr.GetFieldViolations() {
+		got = append(got, wantViolation{index: v.GetIndex(), field: v.GetField(), key: v.GetKey()})
+	}
+
+	if diff := cmp.Diff(want, got, cmp.AllowUnexported(wantViolation{})); diff != "" {
+		t.Errorf("unexpected violations (-want +got):\n%s", diff)
+	}
+}
+
 func TestNewValidationStatus_CarriesBothDetails(t *testing.T) {
 	vErrs := []validation.FieldError{
 		validation.NotAnInteger("id", "ID").AtIndex(2),

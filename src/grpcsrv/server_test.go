@@ -1,19 +1,11 @@
 package grpcsrv
 
 import (
-	"context"
 	"log/slog"
 	"maps"
-	"math/big"
 	"slices"
 	"testing"
 	"time"
-
-	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/status"
-
-	ledgerv1 "ledger-beetle/grpcsrv/gen/ledger/v1"
-	"ledger-beetle/transfer"
 )
 
 func TestNewServer_RegistersBothServices(t *testing.T) {
@@ -85,42 +77,6 @@ func TestNewServer_WiresFields(t *testing.T) {
 	}
 }
 
-func TestServers_UnimplementedUntilHandlersLand(t *testing.T) {
-	ts := &transferServer{transferService: mockTransferService{}}
-
-	tests := []struct {
-		name string
-		call func(context.Context) (any, error)
-	}{
-		{"CreateTransfers", func(ctx context.Context) (any, error) {
-			return ts.CreateTransfers(ctx, &ledgerv1.CreateTransfersRequest{})
-		}},
-		{"ListTransfers", func(ctx context.Context) (any, error) {
-			return ts.ListTransfers(ctx, &ledgerv1.ListTransfersRequest{})
-		}},
-		{"ListAccountTransfers", func(ctx context.Context) (any, error) {
-			return ts.ListAccountTransfers(ctx, &ledgerv1.ListAccountTransfersRequest{})
-		}},
-		{"QueryTransfers", func(ctx context.Context) (any, error) {
-			return ts.QueryTransfers(ctx, &ledgerv1.QueryTransfersRequest{})
-		}},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			_, err := tt.call(context.Background())
-
-			st, ok := status.FromError(err)
-			if !ok {
-				t.Fatalf("expected a gRPC status error, got %T (%v)", err, err)
-			}
-			if st.Code() != codes.Unimplemented {
-				t.Errorf("expected code %s, got %s", codes.Unimplemented, st.Code())
-			}
-		})
-	}
-}
-
 func newTestServer() *Server {
 	return NewServer(
 		slog.New(slog.DiscardHandler),
@@ -130,22 +86,4 @@ func newTestServer() *Server {
 		ServerTimeouts{Shutdown: time.Second},
 		ServerLimits{MaxRecvMsgSize: 5 * 1024 * 1024},
 	)
-}
-
-type mockTransferService struct{}
-
-func (mockTransferService) Create(context.Context, []transfer.Transfer) (transfer.CreateResult, error) {
-	return transfer.CreateResult{}, nil
-}
-
-func (mockTransferService) List(context.Context, []*big.Int) ([]transfer.Transfer, error) {
-	return nil, nil
-}
-
-func (mockTransferService) ListByAccount(context.Context, transfer.AccountFilter) ([]transfer.Transfer, error) {
-	return nil, nil
-}
-
-func (mockTransferService) Query(context.Context, transfer.QueryFilter) ([]transfer.Transfer, error) {
-	return nil, nil
 }

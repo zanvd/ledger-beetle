@@ -15,33 +15,6 @@ import (
 	"ledger-beetle/validation"
 )
 
-// wantViolation is the part of a ledger.v1.ValidationError violation a handler
-// test cares about: which item of the request was refused, and why. The message
-// is left to errors_test.go, which owns the shape of the detail itself.
-type wantViolation struct {
-	index int32
-	field string
-	key   string
-}
-
-// assertViolations checks the refusal named exactly these violations, in order.
-// A handler that drops one, or reports it against the wrong batch index, leaves
-// the caller unable to correct the request in a single round trip.
-func assertViolations(t *testing.T, err error, want []wantViolation) {
-	t.Helper()
-
-	gotDetail, _ := statusDetails(t, err)
-
-	got := make([]wantViolation, 0, len(gotDetail.GetFieldViolations()))
-	for _, v := range gotDetail.GetFieldViolations() {
-		got = append(got, wantViolation{index: v.GetIndex(), field: v.GetField(), key: v.GetKey()})
-	}
-
-	if diff := cmp.Diff(want, got, cmp.AllowUnexported(wantViolation{})); diff != "" {
-		t.Errorf("unexpected violations (-want +got):\n%s", diff)
-	}
-}
-
 func TestAccountServer_CreateAccounts(t *testing.T) {
 	accounts := []account.Account{baseAccount(1), baseAccount(2), baseAccount(3)}
 
