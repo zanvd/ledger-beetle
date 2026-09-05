@@ -36,6 +36,12 @@ logging:
 		if cfg.HTTP.Address != ":8080" {
 			t.Errorf("got http.address %q, want default %q", cfg.HTTP.Address, ":8080")
 		}
+		if cfg.GRPC.Address != ":9090" {
+			t.Errorf("got grpc.address %q, want default %q", cfg.GRPC.Address, ":9090")
+		}
+		if cfg.GRPC.MaxRecvMsgSize != 5*1024*1024 {
+			t.Errorf("got grpc.max_recv_msg_size %d, want default %d", cfg.GRPC.MaxRecvMsgSize, 5*1024*1024)
+		}
 		if got := len(cfg.TigerBeetle.Addresses); got != 3 {
 			t.Errorf("got %d default tigerbeetle addresses, want 3", got)
 		}
@@ -53,6 +59,10 @@ http:
   read_timeout: 8s
   write_timeout: 15s
   idle_timeout: 60s
+grpc:
+  address: ":9091"
+  shutdown_timeout: 12s
+  max_recv_msg_size: 1048576
 logging:
   level: warn
   format: text
@@ -75,6 +85,11 @@ event:
 				ReadTimeout:       Duration(8 * time.Second),
 				WriteTimeout:      Duration(15 * time.Second),
 				IdleTimeout:       Duration(60 * time.Second),
+			},
+			GRPC: GRPC{
+				Address:         ":9091",
+				ShutdownTimeout: Duration(12 * time.Second),
+				MaxRecvMsgSize:  1024 * 1024,
 			},
 			Logging: Logging{Level: LogLevelWarn, Format: LogFormatText},
 			Event: Event{
@@ -153,6 +168,31 @@ event:
 			name:   "unknown field",
 			yaml:   "tigerbeetle:\n  adresses: [\"3001\"]\n",
 			errSub: "adresses",
+		},
+		{
+			name:   "invalid grpc duration",
+			yaml:   "grpc:\n  shutdown_timeout: \"not a duration\"\n",
+			errSub: "invalid duration",
+		},
+		{
+			name:   "grpc address equal to the http address",
+			yaml:   "grpc:\n  address: \":8080\"\n",
+			errSub: "grpc.address",
+		},
+		{
+			name:   "http address equal to the grpc address",
+			yaml:   "http:\n  address: \":9090\"\n",
+			errSub: "grpc.address",
+		},
+		{
+			name:   "zero grpc max recv msg size",
+			yaml:   "grpc:\n  max_recv_msg_size: 0\n",
+			errSub: "grpc.max_recv_msg_size",
+		},
+		{
+			name:   "negative grpc max recv msg size",
+			yaml:   "grpc:\n  max_recv_msg_size: -1\n",
+			errSub: "grpc.max_recv_msg_size",
 		},
 		{
 			name:   "unknown logging level",

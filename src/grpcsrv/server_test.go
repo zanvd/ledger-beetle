@@ -62,8 +62,9 @@ func TestNewServer_RegistersBothServices(t *testing.T) {
 func TestNewServer_WiresFields(t *testing.T) {
 	logger := slog.New(slog.DiscardHandler)
 	timeouts := ServerTimeouts{Shutdown: 5 * time.Second}
+	limits := ServerLimits{MaxRecvMsgSize: 5 * 1024 * 1024}
 
-	srv := NewServer(logger, mockAccountService{}, mockTransferService{}, ":9090", timeouts)
+	srv := NewServer(logger, mockAccountService{}, mockTransferService{}, ":9090", timeouts, limits)
 
 	if srv.grpcSrv == nil {
 		t.Error("expected a gRPC server to be built")
@@ -76,6 +77,9 @@ func TestNewServer_WiresFields(t *testing.T) {
 	}
 	if srv.timeouts != timeouts {
 		t.Errorf("expected timeouts %+v, got %+v", timeouts, srv.timeouts)
+	}
+	if srv.limits != limits {
+		t.Errorf("expected limits %+v, got %+v", limits, srv.limits)
 	}
 	if srv.shuttingDown.Load() {
 		t.Error("expected a fresh server not to be shutting down")
@@ -138,6 +142,7 @@ func newTestServer() *Server {
 		mockTransferService{},
 		"127.0.0.1:0",
 		ServerTimeouts{Shutdown: time.Second},
+		ServerLimits{MaxRecvMsgSize: 5 * 1024 * 1024},
 	)
 }
 

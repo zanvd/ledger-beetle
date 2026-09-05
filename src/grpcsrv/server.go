@@ -23,26 +23,37 @@ type ServerTimeouts struct {
 	Shutdown time.Duration
 }
 
+type ServerLimits struct {
+	// MaxRecvMsgSize caps request size in bytes. The Create endpoints chunk their input internally,
+	// so they have no batch ceiling of their own. HTTP doesn't have the max size enforced, atm.
+	MaxRecvMsgSize int
+}
+
 type Server struct {
 	grpcSrv      *grpc.Server
 	logger       *slog.Logger
 	address      string
 	timeouts     ServerTimeouts
+	limits       ServerLimits
 	shuttingDown atomic.Bool
 }
 
-func NewServer(l *slog.Logger, as accountService, ts transferService, address string, timeouts ServerTimeouts) *Server {
+func NewServer(l *slog.Logger, as accountService, ts transferService, address string, timeouts ServerTimeouts, limits ServerLimits) *Server {
 	s := &Server{
 		logger:   l,
 		address:  address,
 		timeouts: timeouts,
+		limits:   limits,
 	}
 
-	s.grpcSrv = grpc.NewServer(grpc.ChainUnaryInterceptor(
-		reqLogger(l),
-		recovery,
-		s.shutdownGuard,
-	))
+	s.grpcSrv = grpc.NewServer(
+		grpc.MaxRecvMsgSize(limits.MaxRecvMsgSize),
+		grpc.ChainUnaryInterceptor(
+			reqLogger(l),
+			recovery,
+			s.shutdownGuard,
+		),
+	)
 
 	ledgerv1.RegisterAccountServiceServer(s.grpcSrv, &accountServer{accountService: as})
 	ledgerv1.RegisterTransferServiceServer(s.grpcSrv, &transferServer{transferService: ts})

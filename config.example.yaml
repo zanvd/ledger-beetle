@@ -17,6 +17,11 @@ http:
   write_timeout: 20s
   idle_timeout: 90s
 
+grpc:
+  address: ":9090"
+  shutdown_timeout: 5s
+  max_recv_msg_size: 5242880
+
 logging:
   level: debug     # debug | info | warn | error
   format: json     # json | text

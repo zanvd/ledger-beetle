@@ -16,6 +16,7 @@ import (
 	"ledger-beetle/account"
 	"ledger-beetle/config"
 	"ledger-beetle/event"
+	"ledger-beetle/grpcsrv"
 	lbHttp "ledger-beetle/http"
 	"ledger-beetle/transfer"
 )
@@ -77,16 +78,27 @@ func run() error {
 	txService := transfer.NewService(pub, txRepo)
 
 	logger.DebugContext(ctx, "creating an HTTP server")
-	srv := lbHttp.NewServer(logger, accService, txService, cfg.HTTP.Address, lbHttp.ServerTimeouts{
+	httpSrv := lbHttp.NewServer(logger, accService, txService, cfg.HTTP.Address, lbHttp.ServerTimeouts{
 		Shutdown:   cfg.HTTP.ShutdownTimeout.Duration(),
 		ReadHeader: cfg.HTTP.ReadHeaderTimeout.Duration(),
 		Read:       cfg.HTTP.ReadTimeout.Duration(),
 		Write:      cfg.HTTP.WriteTimeout.Duration(),
 		Idle:       cfg.HTTP.IdleTimeout.Duration(),
 	})
-	runErr := srv.Run(ctx)
-	if runErr != nil {
-		logger.ErrorContext(ctx, "failed to run the server", "error", runErr)
+
+	logger.DebugContext(ctx, "creating a gRPC server")
+	grpcSrv := grpcsrv.NewServer(logger, accService, txService, cfg.GRPC.Address, grpcsrv.ServerTimeouts{
+		Shutdown: cfg.GRPC.ShutdownTimeout.Duration(),
+	}, grpcsrv.ServerLimits{
+		MaxRecvMsgSize: cfg.GRPC.MaxRecvMsgSize,
+	})
+
+	runErrs := runServers(ctx, httpSrv.Run, grpcSrv.Run)
+	if runErrs[0] != nil {
+		logger.ErrorContext(ctx, "failed to run the HTTP server", "error", runErrs[0])
+	}
+	if runErrs[1] != nil {
+		logger.ErrorContext(ctx, "failed to run the gRPC server", "error", runErrs[1])
 	}
 
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), cfg.Event.PublishShutdownTimeout.Duration())
@@ -99,10 +111,33 @@ func run() error {
 		logger.WarnContext(ctx, "shutting down with transfer publishes still in flight", "error", closeErrs[1])
 	}
 
-	if runErr != nil {
-		return fmt.Errorf("failed to run the server: %v", runErr)
+	if err := errors.Join(runErrs...); err != nil {
+		return fmt.Errorf("failed to run the servers: %w", err)
 	}
 	return nil
+}
+
+// runServers runs every server concurrently and returns their errors
+// positionally. The first server to return cancels the context the others
+// run under, so one exiting shuts the rest down with it.
+func runServers(ctx context.Context, servers ...func(context.Context) error) []error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	errs := make([]error, len(servers))
+
+	var wg sync.WaitGroup
+	wg.Add(len(servers))
+	for i, run := range servers {
+		go func() {
+			defer wg.Done()
+			defer cancel()
+			errs[i] = run(ctx)
+		}()
+	}
+	wg.Wait()
+
+	return errs
 }
 
 func closeServices(ctx context.Context, closers ...func(context.Context) error) []error {

@@ -14,6 +14,4 @@ WORKDIR /app/bin/
 
 COPY --from=builder /app/bin/http-api .
 
-EXPOSE 8080
-
 CMD ["./http-api"]

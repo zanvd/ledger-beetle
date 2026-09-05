@@ -13,6 +13,7 @@ import (
 type Config struct {
 	TigerBeetle TigerBeetle `yaml:"tigerbeetle"`
 	HTTP        HTTP        `yaml:"http"`
+	GRPC        GRPC        `yaml:"grpc"`
 	Logging     Logging     `yaml:"logging"`
 	Event       Event       `yaml:"event"`
 }
@@ -29,6 +30,12 @@ type HTTP struct {
 	ReadTimeout       Duration `yaml:"read_timeout"`
 	WriteTimeout      Duration `yaml:"write_timeout"`
 	IdleTimeout       Duration `yaml:"idle_timeout"`
+}
+
+type GRPC struct {
+	Address         string   `yaml:"address"`
+	ShutdownTimeout Duration `yaml:"shutdown_timeout"`
+	MaxRecvMsgSize  int      `yaml:"max_recv_msg_size"`
 }
 
 type Logging struct {
@@ -89,6 +96,11 @@ func defaults() Config {
 			WriteTimeout:      Duration(20 * time.Second),
 			IdleTimeout:       Duration(90 * time.Second),
 		},
+		GRPC: GRPC{
+			Address:         ":9090",
+			ShutdownTimeout: Duration(5 * time.Second),
+			MaxRecvMsgSize:  5 * 1024 * 1024, // 5 MiB
+		},
 		Logging: Logging{
 			Level:  LogLevelDebug,
 			Format: LogFormatJSON,
@@ -141,6 +153,14 @@ func (c Config) validate() error {
 
 	if len(c.TigerBeetle.Addresses) == 0 {
 		return errors.New("tigerbeetle.addresses: at least one address is required")
+	}
+
+	if c.GRPC.Address == c.HTTP.Address {
+		return fmt.Errorf("grpc.address: must differ from http.address, both are %q", c.GRPC.Address)
+	}
+
+	if c.GRPC.MaxRecvMsgSize <= 0 {
+		return fmt.Errorf("grpc.max_recv_msg_size: must be positive, got %d", c.GRPC.MaxRecvMsgSize)
 	}
 
 	switch c.Event.Driver {
