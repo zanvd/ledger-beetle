@@ -1,4 +1,4 @@
-package http
+package httpsrv
 
 func ptrTo[T any](v T) *T {
 	return &v

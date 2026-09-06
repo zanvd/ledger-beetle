@@ -9,7 +9,7 @@ import (
 	"strconv"
 	"testing"
 
-	lbhttp "ledger-beetle/http"
+	lbhttp "ledger-beetle/httpsrv"
 )
 
 const testLedger = 1

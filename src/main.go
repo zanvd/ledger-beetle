@@ -17,7 +17,7 @@ import (
 	"ledger-beetle/config"
 	"ledger-beetle/event"
 	"ledger-beetle/grpcsrv"
-	lbHttp "ledger-beetle/http"
+	"ledger-beetle/httpsrv"
 	"ledger-beetle/transfer"
 )
 
@@ -78,7 +78,7 @@ func run() error {
 	txService := transfer.NewService(pub, txRepo)
 
 	logger.DebugContext(ctx, "creating an HTTP server")
-	httpSrv := lbHttp.NewServer(logger, accService, txService, cfg.HTTP.Address, lbHttp.ServerTimeouts{
+	httpSrv := httpsrv.NewServer(logger, accService, txService, cfg.HTTP.Address, httpsrv.ServerTimeouts{
 		Shutdown:   cfg.HTTP.ShutdownTimeout.Duration(),
 		ReadHeader: cfg.HTTP.ReadHeaderTimeout.Duration(),
 		Read:       cfg.HTTP.ReadTimeout.Duration(),

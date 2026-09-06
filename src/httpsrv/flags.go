@@ -1,4 +1,4 @@
-package http
+package httpsrv
 
 // flagBit pairs a boolean flag field with the TigerBeetle bit position it
 // occupies. Flags structs (AccountFlags, TransferFlags) build a []flagBit

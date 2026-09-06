@@ -16,7 +16,7 @@ import (
 	"strings"
 	"testing"
 
-	lbhttp "ledger-beetle/http"
+	lbhttp "ledger-beetle/httpsrv"
 )
 
 type apiResponse[T any] struct {
