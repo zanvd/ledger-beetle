@@ -48,6 +48,9 @@ func NewServer(l *slog.Logger, as accountService, ts transferService, address st
 		timeouts: timeouts,
 	}
 
+	// No shutdownGuard here — see Server.health.
+	mux.HandleFunc("GET /health", reqLogger(s.logger, jsonMiddleware(s.health)))
+
 	ah := newAccountHandler(as)
 	mux.HandleFunc("POST /account", reqLogger(s.logger, jsonMiddleware(shutdownGuard(s, ah.Create))))
 	mux.HandleFunc("GET /account", reqLogger(s.logger, jsonMiddleware(shutdownGuard(s, ah.List))))
