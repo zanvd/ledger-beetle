@@ -7,9 +7,11 @@ import (
 	"log/slog"
 	"math/rand/v2"
 	"runtime/debug"
+	"strings"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
+	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 
@@ -62,8 +64,14 @@ func recovery(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler 
 	return handler(ctx, req)
 }
 
+// healthMethodPrefix matches every method of the health service. Those are the
+// one exception to the shutdown guard: a draining server has to keep answering
+// health checks, so a caller learns it is NOT_SERVING rather than getting an
+// Unavailable that says nothing about why.
+var healthMethodPrefix = "/" + healthpb.Health_ServiceDesc.ServiceName + "/"
+
 func (s *Server) shutdownGuard(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
-	if s.shuttingDown.Load() {
+	if s.shuttingDown.Load() && !strings.HasPrefix(info.FullMethod, healthMethodPrefix) {
 		return nil, status.Error(codes.Unavailable, "server is shutting down")
 	}
 	return handler(ctx, req)

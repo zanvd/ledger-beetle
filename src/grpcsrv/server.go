@@ -11,6 +11,9 @@ import (
 	"time"
 
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/health"
+	healthpb "google.golang.org/grpc/health/grpc_health_v1"
+	"google.golang.org/grpc/reflection"
 
 	"ledger-beetle/account"
 	ledgerv1 "ledger-beetle/grpcsrv/gen/ledger/v1"
@@ -31,6 +34,7 @@ type ServerLimits struct {
 
 type Server struct {
 	grpcSrv      *grpc.Server
+	health       *health.Server
 	logger       *slog.Logger
 	address      string
 	timeouts     ServerTimeouts
@@ -44,6 +48,7 @@ func NewServer(l *slog.Logger, as accountService, ts transferService, address st
 		address:  address,
 		timeouts: timeouts,
 		limits:   limits,
+		health:   health.NewServer(),
 	}
 
 	s.grpcSrv = grpc.NewServer(
@@ -58,6 +63,18 @@ func NewServer(l *slog.Logger, as accountService, ts transferService, address st
 	ledgerv1.RegisterAccountServiceServer(s.grpcSrv, &accountServer{accountService: as})
 	ledgerv1.RegisterTransferServiceServer(s.grpcSrv, &transferServer{transferService: ts})
 
+	// health.NewServer seeds the overall "" status as SERVING; naming the two
+	// services as well lets a prober ask about one of them on its own.
+	// beginShutdown flips all three at once.
+	healthpb.RegisterHealthServer(s.grpcSrv, s.health)
+	s.health.SetServingStatus(ledgerv1.AccountService_ServiceDesc.ServiceName, healthpb.HealthCheckResponse_SERVING)
+	s.health.SetServingStatus(ledgerv1.TransferService_ServiceDesc.ServiceName, healthpb.HealthCheckResponse_SERVING)
+
+	// Reflection lets grpcurl / buf curl call the server without a local copy
+	// of the protos. Register, rather than RegisterV1, also serves the
+	// v1alpha service that older tooling still asks for.
+	reflection.Register(s.grpcSrv)
+
 	return s
 }
 
@@ -66,10 +83,17 @@ func (s *Server) Run(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("failed to listen on %s: %w", s.address, err)
 	}
+	return s.serve(ctx, lis)
+}
 
+// serve runs the server on an already-bound listener. Run is the entry point;
+// the tests call this with a listener of their own, so they know the address
+// before anything serves on it — which a configured ":0" would otherwise only
+// reveal from the inside.
+func (s *Server) serve(ctx context.Context, lis net.Listener) error {
 	serveErr := make(chan error, 1)
 	go func() {
-		s.logger.InfoContext(ctx, "starting gRPC server", "port", s.address)
+		s.logger.InfoContext(ctx, "starting gRPC server", "port", lis.Addr().String())
 		serveErr <- s.grpcSrv.Serve(lis)
 	}()
 
@@ -79,7 +103,7 @@ func (s *Server) Run(ctx context.Context) error {
 			return fmt.Errorf("gRPC server error: %w", err)
 		}
 	case <-ctx.Done():
-		s.shuttingDown.Store(true)
+		s.beginShutdown()
 
 		s.logger.InfoContext(ctx, "shutting down gRPC server")
 
@@ -96,8 +120,7 @@ func (s *Server) Run(ctx context.Context) error {
 		case <-stopped:
 			s.logger.InfoContext(ctx, "gRPC server shut down")
 		case <-timer.C:
-			s.grpcSrv.Stop()
-			<-stopped
+			go s.grpcSrv.Stop()
 			return fmt.Errorf(
 				"%w: %s",
 				errors.New("failed to gracefully shutdown gRPC server, force stopped it"),
@@ -107,6 +130,16 @@ func (s *Server) Run(ctx context.Context) error {
 	}
 
 	return nil
+}
+
+// beginShutdown moves the server into shutting down: shutdownGuard starts
+// refusing new RPCs and the health service reports NOT_SERVING for every
+// service it knows, so anything routing to this instance can take it out
+// before GracefulStop begins draining. health.Server.Shutdown latches, so the
+// statuses cannot be flipped back afterward.
+func (s *Server) beginShutdown() {
+	s.shuttingDown.Store(true)
+	s.health.Shutdown()
 }
 
 type accountServer struct {

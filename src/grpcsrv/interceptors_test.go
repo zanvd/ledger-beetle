@@ -11,6 +11,7 @@ import (
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
+	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 
@@ -188,6 +189,36 @@ func TestShutdownGuard_BlocksWhenShuttingDown(t *testing.T) {
 	}
 	if st.Message() != "server is shutting down" {
 		t.Errorf("expected message %q, got %q", "server is shutting down", st.Message())
+	}
+}
+
+func TestShutdownGuard_LetsHealthChecksThroughWhileShuttingDown(t *testing.T) {
+	tests := []struct {
+		name   string
+		method string
+	}{
+		{name: "check", method: healthpb.Health_Check_FullMethodName},
+		{name: "list", method: healthpb.Health_List_FullMethodName},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s := &Server{}
+			s.shuttingDown.Store(true)
+
+			want := "ok"
+			handler := func(ctx context.Context, req any) (any, error) { return want, nil }
+			info := &grpc.UnaryServerInfo{FullMethod: tt.method}
+
+			got, err := s.shutdownGuard(context.Background(), nil, info, handler)
+
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if got != want {
+				t.Errorf("expected response %v, got %v", want, got)
+			}
+		})
 	}
 }
 

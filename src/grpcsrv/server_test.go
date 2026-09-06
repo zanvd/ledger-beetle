@@ -6,9 +6,13 @@ import (
 	"slices"
 	"testing"
 	"time"
+
+	healthpb "google.golang.org/grpc/health/grpc_health_v1"
+
+	ledgerv1 "ledger-beetle/grpcsrv/gen/ledger/v1"
 )
 
-func TestNewServer_RegistersBothServices(t *testing.T) {
+func TestNewServer_RegistersServices(t *testing.T) {
 	srv := newTestServer()
 
 	// Registration is written once, here, so the handler tasks never have
@@ -30,6 +34,17 @@ func TestNewServer_RegistersBothServices(t *testing.T) {
 	}
 
 	info := srv.grpcSrv.GetServiceInfo()
+
+	for _, service := range []string{
+		"grpc.health.v1.Health",
+		"grpc.reflection.v1.ServerReflection",
+		"grpc.reflection.v1alpha.ServerReflection",
+	} {
+		if _, ok := info[service]; !ok {
+			t.Errorf("expected %s to be registered, registered services: %v", service, slices.Sorted(maps.Keys(info)))
+		}
+	}
+
 	for service, wantMethods := range want {
 		got, ok := info[service]
 		if !ok {
@@ -74,6 +89,51 @@ func TestNewServer_WiresFields(t *testing.T) {
 	}
 	if srv.shuttingDown.Load() {
 		t.Error("expected a fresh server not to be shutting down")
+	}
+	if srv.health == nil {
+		t.Error("expected a health server to be built")
+	}
+}
+
+func TestNewServer_HealthStartsServing(t *testing.T) {
+	srv := newTestServer()
+
+	for _, service := range []string{
+		"",
+		ledgerv1.AccountService_ServiceDesc.ServiceName,
+		ledgerv1.TransferService_ServiceDesc.ServiceName,
+	} {
+		res, err := srv.health.Check(t.Context(), &healthpb.HealthCheckRequest{Service: service})
+		if err != nil {
+			t.Fatalf("unexpected error checking %q: %v", service, err)
+		}
+		if res.GetStatus() != healthpb.HealthCheckResponse_SERVING {
+			t.Errorf("expected %q to be %s, got %s", service, healthpb.HealthCheckResponse_SERVING, res.GetStatus())
+		}
+	}
+}
+
+func TestBeginShutdown_GuardsRPCsAndReportsNotServing(t *testing.T) {
+	srv := newTestServer()
+
+	srv.beginShutdown()
+
+	if !srv.shuttingDown.Load() {
+		t.Error("expected the server to be marked as shutting down")
+	}
+
+	for _, service := range []string{
+		"",
+		ledgerv1.AccountService_ServiceDesc.ServiceName,
+		ledgerv1.TransferService_ServiceDesc.ServiceName,
+	} {
+		res, err := srv.health.Check(t.Context(), &healthpb.HealthCheckRequest{Service: service})
+		if err != nil {
+			t.Fatalf("unexpected error checking %q: %v", service, err)
+		}
+		if res.GetStatus() != healthpb.HealthCheckResponse_NOT_SERVING {
+			t.Errorf("expected %q to be %s, got %s", service, healthpb.HealthCheckResponse_NOT_SERVING, res.GetStatus())
+		}
 	}
 }
 

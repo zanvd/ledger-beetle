@@ -4,6 +4,11 @@ DATA_DIR := $(shell pwd)/data
 
 BUF_DIR := $(CURDIR)/src/grpcsrv/bin/buf
 
+E2E_BASE_URL ?= http://localhost:8080
+E2E_GRPC_ADDR ?= localhost:9090
+export E2E_BASE_URL
+export E2E_GRPC_ADDR
+
 .PHONY: setup
 setup:
 	mkdir -p data && \
