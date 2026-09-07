@@ -946,8 +946,8 @@ func TestListByAccountRequest_Parse(t *testing.T) {
 			TimestampMin: 47,
 			TimestampMax: 48,
 			Limit:        49,
-			Debits:       ptrTo(true),
-			Credits:      ptrTo(false),
+			Debits:       new(true),
+			Credits:      new(false),
 			Reversed:     true,
 		}
 		if diff := cmp.Diff(expected, *got, cmpHTTPBigInt); diff != "" {
@@ -973,7 +973,7 @@ func TestListByAccountRequest_Parse(t *testing.T) {
 			t.Fatalf("expected no validation errors, got %+v", vErrs)
 		}
 
-		expected := transfer.AccountFilter{AccountID: big.NewInt(1), Debits: ptrTo(false)}
+		expected := transfer.AccountFilter{AccountID: big.NewInt(1), Debits: new(false)}
 		if diff := cmp.Diff(expected, *got, cmpHTTPBigInt); diff != "" {
 			t.Errorf("mismatch (-want +got):\n%s", diff)
 		}

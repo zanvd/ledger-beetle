@@ -29,10 +29,6 @@ var cmpBigInt = cmp.Comparer(func(x, y *big.Int) bool {
 	return x.Cmp(y) == 0
 })
 
-func ptrTo[T any](v T) *T {
-	return &v
-}
-
 func mustBigInt(t *testing.T, s string) *big.Int {
 	t.Helper()
 
@@ -245,14 +241,14 @@ func TestNewAccountFromProto(t *testing.T) {
 		{
 			name: "every field set",
 			req: &ledgerv1.CreateAccount{
-				Id:           ptrTo(maxUint128),
-				UserData_128: ptrTo("42"),
+				Id:           new(maxUint128),
+				UserData_128: new("42"),
 				UserData_64:  math.MaxUint64,
 				UserData_32:  math.MaxUint32,
 				Ledger:       700,
 				Code:         math.MaxUint16,
 				Flags:        &ledgerv1.AccountFlags{Imported: true, History: true},
-				Timestamp:    ptrTo(uint64(1700000000000000000)),
+				Timestamp:    new(uint64(1700000000000000000)),
 			},
 			want: account.Account{
 				ID:          mustBigInt(t, maxUint128),
@@ -281,14 +277,14 @@ func TestNewAccountFromProto(t *testing.T) {
 		{
 			name: "explicit zero id is kept",
 			req: &ledgerv1.CreateAccount{
-				Id:        ptrTo("0"),
-				Timestamp: ptrTo(uint64(0)),
+				Id:        new("0"),
+				Timestamp: new(uint64(0)),
 			},
 			want: account.Account{ID: big.NewInt(0)},
 		},
 		{
 			name: "malformed id",
-			req:  &ledgerv1.CreateAccount{Id: ptrTo("not-a-number"), Ledger: 700},
+			req:  &ledgerv1.CreateAccount{Id: new("not-a-number"), Ledger: 700},
 			want: account.Account{Ledger: 700},
 			wantErrs: []validation.FieldError{
 				validation.NotAnInteger("id", "ID"),
@@ -296,7 +292,7 @@ func TestNewAccountFromProto(t *testing.T) {
 		},
 		{
 			name: "malformed user data 128",
-			req:  &ledgerv1.CreateAccount{Id: ptrTo("1"), UserData_128: ptrTo("0x2a")},
+			req:  &ledgerv1.CreateAccount{Id: new("1"), UserData_128: new("0x2a")},
 			want: account.Account{ID: big.NewInt(1)},
 			wantErrs: []validation.FieldError{
 				validation.NotAnInteger("user_data_128", "User data 128"),
@@ -313,8 +309,8 @@ func TestNewAccountFromProto(t *testing.T) {
 		{
 			name: "every malformed field is reported at once",
 			req: &ledgerv1.CreateAccount{
-				Id:           ptrTo("one"),
-				UserData_128: ptrTo("two"),
+				Id:           new("one"),
+				UserData_128: new("two"),
 				Code:         math.MaxUint32,
 			},
 			want: account.Account{},
@@ -350,19 +346,19 @@ func TestNewTransferFromProto(t *testing.T) {
 		{
 			name: "every field set",
 			req: &ledgerv1.CreateTransfer{
-				Id:              ptrTo("1"),
-				DebitAccountId:  ptrTo("2"),
-				CreditAccountId: ptrTo("3"),
-				Amount:          ptrTo(maxUint128),
-				PendingId:       ptrTo("4"),
-				UserData_128:    ptrTo("5"),
+				Id:              new("1"),
+				DebitAccountId:  new("2"),
+				CreditAccountId: new("3"),
+				Amount:          new(maxUint128),
+				PendingId:       new("4"),
+				UserData_128:    new("5"),
 				UserData_64:     6,
 				UserData_32:     7,
 				Timeout:         60,
 				Ledger:          700,
 				Code:            10,
 				Flags:           &ledgerv1.TransferFlags{Pending: true},
-				Timestamp:       ptrTo(uint64(99)),
+				Timestamp:       new(uint64(99)),
 			},
 			want: transfer.Transfer{
 				ID:              big.NewInt(1),
@@ -387,7 +383,7 @@ func TestNewTransferFromProto(t *testing.T) {
 		},
 		{
 			name: "malformed amount",
-			req:  &ledgerv1.CreateTransfer{Id: ptrTo("1"), Amount: ptrTo("1.5")},
+			req:  &ledgerv1.CreateTransfer{Id: new("1"), Amount: new("1.5")},
 			want: transfer.Transfer{ID: big.NewInt(1)},
 			wantErrs: []validation.FieldError{
 				validation.NotAnInteger("amount", "Amount"),
@@ -403,12 +399,12 @@ func TestNewTransferFromProto(t *testing.T) {
 		{
 			name: "every malformed field is reported at once",
 			req: &ledgerv1.CreateTransfer{
-				Id:              ptrTo("a"),
-				DebitAccountId:  ptrTo("b"),
-				CreditAccountId: ptrTo("c"),
-				Amount:          ptrTo("d"),
-				PendingId:       ptrTo("e"),
-				UserData_128:    ptrTo("f"),
+				Id:              new("a"),
+				DebitAccountId:  new("b"),
+				CreditAccountId: new("c"),
+				Amount:          new("d"),
+				PendingId:       new("e"),
+				UserData_128:    new("f"),
 				Code:            math.MaxUint16 + 1,
 			},
 			wantErrs: []validation.FieldError{
@@ -490,7 +486,7 @@ func TestNewIDsFromProto(t *testing.T) {
 		{
 			name:    "stops at the first malformed id",
 			raw:     []string{"1", "nope", "also-nope"},
-			wantErr: ptrTo(validation.NotAnInteger("id", "ID")),
+			wantErr: new(validation.NotAnInteger("id", "ID")),
 		},
 	}
 
@@ -518,8 +514,8 @@ func fullAccountFilter() *ledgerv1.AccountFilter {
 		TimestampMin: 10,
 		TimestampMax: 20,
 		Limit:        50,
-		Debits:       ptrTo(true),
-		Credits:      ptrTo(false),
+		Debits:       new(true),
+		Credits:      new(false),
 		Reversed:     true,
 	}
 }
@@ -533,8 +529,8 @@ func TestNewBalanceFilterFromProto(t *testing.T) {
 	want := account.BalanceFilter{
 		AccountID:    mustBigInt(t, maxUint128),
 		UserData128:  big.NewInt(42),
-		Debits:       ptrTo(true),
-		Credits:      ptrTo(false),
+		Debits:       new(true),
+		Credits:      new(false),
 		TimestampMin: 10,
 		TimestampMax: 20,
 		UserData64:   1,
@@ -558,8 +554,8 @@ func TestNewTransferAccountFilterFromProto(t *testing.T) {
 	want := transfer.AccountFilter{
 		AccountID:    mustBigInt(t, maxUint128),
 		UserData128:  big.NewInt(42),
-		Debits:       ptrTo(true),
-		Credits:      ptrTo(false),
+		Debits:       new(true),
+		Credits:      new(false),
 		UserData64:   1,
 		UserData32:   2,
 		Code:         math.MaxUint16,
@@ -642,13 +638,13 @@ func TestNewByAccountFilterFromProto_TriStateSides(t *testing.T) {
 		{"neither named", &ledgerv1.AccountFilter{AccountId: "1"}, nil, nil},
 		{
 			"both named as false",
-			&ledgerv1.AccountFilter{AccountId: "1", Debits: ptrTo(false), Credits: ptrTo(false)},
-			ptrTo(false), ptrTo(false),
+			&ledgerv1.AccountFilter{AccountId: "1", Debits: new(false), Credits: new(false)},
+			new(false), new(false),
 		},
 		{
 			"only debits named",
-			&ledgerv1.AccountFilter{AccountId: "1", Debits: ptrTo(true)},
-			ptrTo(true), nil,
+			&ledgerv1.AccountFilter{AccountId: "1", Debits: new(true)},
+			new(true), nil,
 		},
 	}
 
@@ -670,7 +666,7 @@ func TestNewByAccountFilterFromProto_TriStateSides(t *testing.T) {
 }
 
 func TestNewByAccountFilterFromProto_DoesNotAliasRequest(t *testing.T) {
-	req := &ledgerv1.AccountFilter{AccountId: "1", Debits: ptrTo(true), Credits: ptrTo(true)}
+	req := &ledgerv1.AccountFilter{AccountId: "1", Debits: new(true), Credits: new(true)}
 
 	got, vErrs := newBalanceFilterFromProto(req)
 	if vErrs != nil {
@@ -841,12 +837,12 @@ func TestParseCode(t *testing.T) {
 		{
 			name:    "one past the widest",
 			raw:     math.MaxUint16 + 1,
-			wantErr: ptrTo(validation.OutOfBoundsBits("code", "Code", 16)),
+			wantErr: new(validation.OutOfBoundsBits("code", "Code", 16)),
 		},
 		{
 			name:    "widest a uint32 holds",
 			raw:     math.MaxUint32,
-			wantErr: ptrTo(validation.OutOfBoundsBits("code", "Code", 16)),
+			wantErr: new(validation.OutOfBoundsBits("code", "Code", 16)),
 		},
 	}
 
@@ -883,10 +879,10 @@ func TestParseBigInt(t *testing.T) {
 			raw:  "680564733841876926926749214863536422910",
 			want: mustBigInt(t, "680564733841876926926749214863536422910"),
 		},
-		{name: "empty", raw: "", wantErr: ptrTo(validation.NotAnInteger("id", "ID"))},
-		{name: "not a number", raw: "abc", wantErr: ptrTo(validation.NotAnInteger("id", "ID"))},
-		{name: "hexadecimal", raw: "0x2a", wantErr: ptrTo(validation.NotAnInteger("id", "ID"))},
-		{name: "fractional", raw: "1.5", wantErr: ptrTo(validation.NotAnInteger("id", "ID"))},
+		{name: "empty", raw: "", wantErr: new(validation.NotAnInteger("id", "ID"))},
+		{name: "not a number", raw: "abc", wantErr: new(validation.NotAnInteger("id", "ID"))},
+		{name: "hexadecimal", raw: "0x2a", wantErr: new(validation.NotAnInteger("id", "ID"))},
+		{name: "fractional", raw: "1.5", wantErr: new(validation.NotAnInteger("id", "ID"))},
 	}
 
 	for _, tt := range tests {

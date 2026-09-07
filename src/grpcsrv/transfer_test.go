@@ -47,9 +47,9 @@ func TestTransferServer_CreateTransfers(t *testing.T) {
 
 	validItem := func() *ledgerv1.CreateTransfer {
 		return &ledgerv1.CreateTransfer{
-			DebitAccountId:  ptrTo("2"),
-			CreditAccountId: ptrTo("3"),
-			Amount:          ptrTo("123"),
+			DebitAccountId:  new("2"),
+			CreditAccountId: new("3"),
+			Amount:          new("123"),
 			Ledger:          5,
 			Code:            1,
 		}
@@ -123,12 +123,12 @@ func TestTransferServer_CreateTransfers(t *testing.T) {
 			req: &ledgerv1.CreateTransfersRequest{
 				Transfers: []*ledgerv1.CreateTransfer{
 					{
-						Id:              ptrTo("abc"),
-						DebitAccountId:  ptrTo("def"),
-						CreditAccountId: ptrTo("3"),
-						Amount:          ptrTo("ghi"),
-						PendingId:       ptrTo("jkl"),
-						UserData_128:    ptrTo("mno"),
+						Id:              new("abc"),
+						DebitAccountId:  new("def"),
+						CreditAccountId: new("3"),
+						Amount:          new("ghi"),
+						PendingId:       new("jkl"),
+						UserData_128:    new("mno"),
 						Code:            math.MaxUint16 + 1,
 					},
 				},
@@ -150,7 +150,7 @@ func TestTransferServer_CreateTransfers(t *testing.T) {
 				Transfers: []*ledgerv1.CreateTransfer{
 					validItem(),
 					validItem(),
-					{Amount: ptrTo("not-a-number"), Ledger: 5, Code: 1},
+					{Amount: new("not-a-number"), Ledger: 5, Code: 1},
 				},
 			},
 			wantCode:       codes.InvalidArgument,
@@ -238,24 +238,24 @@ func TestTransferServer_CreateTransfers_PassesTransfersToService(t *testing.T) {
 	req := &ledgerv1.CreateTransfersRequest{
 		Transfers: []*ledgerv1.CreateTransfer{
 			{
-				DebitAccountId:  ptrTo("2"),
-				CreditAccountId: ptrTo("3"),
-				Amount:          ptrTo("123"),
+				DebitAccountId:  new("2"),
+				CreditAccountId: new("3"),
+				Amount:          new("123"),
 				Ledger:          5,
 				Code:            1,
 			},
 			{
-				Id:           ptrTo(maxUint128),
-				Amount:       ptrTo("0"),
-				PendingId:    ptrTo("4"),
-				UserData_128: ptrTo("7"),
+				Id:           new(maxUint128),
+				Amount:       new("0"),
+				PendingId:    new("4"),
+				UserData_128: new("7"),
 				UserData_64:  42,
 				UserData_32:  10,
 				Timeout:      1000,
 				Ledger:       5,
 				Code:         1,
 				Flags:        &ledgerv1.TransferFlags{Imported: true},
-				Timestamp:    ptrTo(uint64(1700000000000000000)),
+				Timestamp:    new(uint64(1700000000000000000)),
 			},
 		},
 	}
@@ -546,7 +546,7 @@ func TestTransferServer_ListAccountTransfers_PassesFilterToService(t *testing.T)
 		TimestampMin: 47,
 		TimestampMax: 48,
 		Limit:        49,
-		Credits:      ptrTo(false),
+		Credits:      new(false),
 		Reversed:     true,
 	}}
 	if _, err := s.ListAccountTransfers(testCtx(), req); err != nil {
@@ -562,7 +562,7 @@ func TestTransferServer_ListAccountTransfers_PassesFilterToService(t *testing.T)
 		TimestampMin: 47,
 		TimestampMax: 48,
 		Limit:        49,
-		Credits:      ptrTo(false),
+		Credits:      new(false),
 		Reversed:     true,
 	}
 	if diff := cmp.Diff(want, got, cmpBigInt); diff != "" {

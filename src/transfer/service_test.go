@@ -587,24 +587,24 @@ func TestAccountFilter_WithDefaults(t *testing.T) {
 		},
 		{
 			name:       "naming only debits leaves credits off",
-			filter:     AccountFilter{Debits: ptrTo(true)},
+			filter:     AccountFilter{Debits: new(true)},
 			wantLimit:  defaultListLimit,
 			wantDebits: true,
 		},
 		{
 			name:        "naming only credits leaves debits off",
-			filter:      AccountFilter{Credits: ptrTo(true)},
+			filter:      AccountFilter{Credits: new(true)},
 			wantLimit:   defaultListLimit,
 			wantCredits: true,
 		},
 		{
 			name:      "an explicit false on one side disables both rather than defaulting",
-			filter:    AccountFilter{Debits: ptrTo(false)},
+			filter:    AccountFilter{Debits: new(false)},
 			wantLimit: defaultListLimit,
 		},
 		{
 			name:      "both sides explicitly off are honoured",
-			filter:    AccountFilter{Debits: ptrTo(false), Credits: ptrTo(false)},
+			filter:    AccountFilter{Debits: new(false), Credits: new(false)},
 			wantLimit: defaultListLimit,
 		},
 		{
@@ -762,10 +762,6 @@ func TestService_readsApplyDefaults(t *testing.T) {
 			t.Errorf("got limit %d, want %d", got.Limit, defaultListLimit)
 		}
 	})
-}
-
-func ptrTo[T any](v T) *T {
-	return &v
 }
 
 func fieldErrors(t *testing.T, err error) []validation.FieldError {
@@ -929,7 +925,7 @@ func TestService_ListByAccount(t *testing.T) {
 		}
 		s := NewService(&mockPublisher{}, r)
 
-		got, gotErr := s.ListByAccount(ctx, AccountFilter{AccountID: big.NewInt(1), Limit: 10, Debits: ptrTo(true)})
+		got, gotErr := s.ListByAccount(ctx, AccountFilter{AccountID: big.NewInt(1), Limit: 10, Debits: new(true)})
 		if gotErr != nil {
 			t.Errorf("got %v, want nil", gotErr)
 		}
@@ -944,7 +940,7 @@ func TestService_ListByAccount(t *testing.T) {
 		}
 		s := NewService(&mockPublisher{}, r)
 
-		got, gotErr := s.ListByAccount(ctx, AccountFilter{AccountID: big.NewInt(1), Limit: 10, Debits: ptrTo(true)})
+		got, gotErr := s.ListByAccount(ctx, AccountFilter{AccountID: big.NewInt(1), Limit: 10, Debits: new(true)})
 		if gotErr != nil {
 			t.Errorf("got %v, want nil", gotErr)
 		}
@@ -964,7 +960,7 @@ func TestService_ListByAccount(t *testing.T) {
 		}
 		s := NewService(&mockPublisher{}, r)
 
-		got, gotErr := s.ListByAccount(ctx, AccountFilter{AccountID: big.NewInt(1), Limit: 10, Debits: ptrTo(true)})
+		got, gotErr := s.ListByAccount(ctx, AccountFilter{AccountID: big.NewInt(1), Limit: 10, Debits: new(true)})
 		if gotErr == nil {
 			t.Error("expected an error, got nil")
 		}
@@ -992,7 +988,7 @@ func TestService_ListByAccount(t *testing.T) {
 			TimestampMin: 47,
 			TimestampMax: 48,
 			Limit:        49,
-			Debits:       ptrTo(true),
+			Debits:       new(true),
 			Reversed:     true,
 		}
 		if _, err := s.ListByAccount(ctx, want); err != nil {

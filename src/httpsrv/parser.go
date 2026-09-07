@@ -17,7 +17,7 @@ import (
 func parseStrToBigInt(str string, fieldKey string, fieldName string) (*big.Int, *validationErr) {
 	bigInt, ok := new(big.Int).SetString(str, 10)
 	if !ok {
-		return bigInt, ptrTo(validation.NotAnInteger(fieldKey, fieldName))
+		return bigInt, new(validation.NotAnInteger(fieldKey, fieldName))
 	}
 	return bigInt, nil
 }
@@ -32,15 +32,15 @@ func parseStrToUint64(str string, fieldKey string, fieldName string) (uint64, *v
 	// ParseUint rejects a leading minus as a syntax error, so the negative
 	// case is separated out first to keep its key distinct.
 	if strings.HasPrefix(str, "-") {
-		return 0, ptrTo(validation.Negative(fieldKey, fieldName))
+		return 0, new(validation.Negative(fieldKey, fieldName))
 	}
 
 	v, err := strconv.ParseUint(str, 10, 64)
 	if errors.Is(err, strconv.ErrRange) {
-		return 0, ptrTo(validation.OutOfBoundsBits(fieldKey, fieldName, 64))
+		return 0, new(validation.OutOfBoundsBits(fieldKey, fieldName, 64))
 	}
 	if err != nil {
-		return 0, ptrTo(validation.NotAnInteger(fieldKey, fieldName))
+		return 0, new(validation.NotAnInteger(fieldKey, fieldName))
 	}
 	return v, nil
 }
@@ -62,7 +62,7 @@ func parseUintQuery(raw string, bitSize int, fieldKey string, fieldName string) 
 	}
 	v, err := strconv.ParseUint(raw, 10, bitSize)
 	if err != nil {
-		return 0, ptrTo(validation.NotAnIntegerOfBits(fieldKey, fieldName, bitSize))
+		return 0, new(validation.NotAnIntegerOfBits(fieldKey, fieldName, bitSize))
 	}
 	return v, nil
 }
@@ -78,7 +78,7 @@ func parseBoolQuery(raw string, fieldKey string, fieldName string) (bool, *valid
 	}
 	v, err := strconv.ParseBool(raw)
 	if err != nil {
-		return false, ptrTo(validation.NotABool(fieldKey, fieldName))
+		return false, new(validation.NotABool(fieldKey, fieldName))
 	}
 	return v, nil
 }

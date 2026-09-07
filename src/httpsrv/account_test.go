@@ -845,8 +845,8 @@ func TestListBalancesRequest_Parse(t *testing.T) {
 			TimestampMin: 6,
 			TimestampMax: 7,
 			Limit:        8,
-			Debits:       ptrTo(true),
-			Credits:      ptrTo(true),
+			Debits:       new(true),
+			Credits:      new(true),
 			Reversed:     true,
 		}
 		if diff := cmp.Diff(expected, *got, cmpHTTPBigInt); diff != "" {
@@ -872,7 +872,7 @@ func TestListBalancesRequest_Parse(t *testing.T) {
 			t.Fatalf("expected no validation errors, got %+v", vErrs)
 		}
 
-		expected := account.BalanceFilter{AccountID: big.NewInt(1), Debits: ptrTo(false)}
+		expected := account.BalanceFilter{AccountID: big.NewInt(1), Debits: new(false)}
 		if diff := cmp.Diff(expected, *got, cmpHTTPBigInt); diff != "" {
 			t.Errorf("mismatch (-want +got):\n%s", diff)
 		}

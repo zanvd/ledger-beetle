@@ -215,25 +215,25 @@ func TestParseCreateTimestamp(t *testing.T) {
 		wantErrKey string
 	}{
 		{name: "absent", raw: nil},
-		{name: "explicitly zero", raw: ptrTo("0")},
+		{name: "explicitly zero", raw: new("0")},
 		{
 			name:    "supplied",
-			raw:     ptrTo("1700000000000000000"),
+			raw:     new("1700000000000000000"),
 			wantVal: 1700000000000000000,
 		},
 		{
 			name:       "malformed",
-			raw:        ptrTo("abc"),
+			raw:        new("abc"),
 			wantErrKey: "invalid_timestamp",
 		},
 		{
 			name:       "negative",
-			raw:        ptrTo("-1"),
+			raw:        new("-1"),
 			wantErrKey: "negative_timestamp",
 		},
 		{
 			name:       "above 64 bits",
-			raw:        ptrTo("18446744073709551616"),
+			raw:        new("18446744073709551616"),
 			wantErrKey: "out_of_bounds_timestamp",
 		},
 	}
@@ -555,8 +555,8 @@ func TestByAccountRequest_Parse(t *testing.T) {
 				TimestampMin: 6,
 				TimestampMax: 7,
 				Limit:        8,
-				Debits:       ptrTo(true),
-				Credits:      ptrTo(true),
+				Debits:       new(true),
+				Credits:      new(true),
 				Reversed:     true,
 			},
 		},
@@ -630,25 +630,25 @@ func TestByAccountRequest_Parse(t *testing.T) {
 		{
 			name:     "naming only debits leaves credits unnamed",
 			req:      byAccountRequest{AccountID: "1", Debits: "true"},
-			expected: byAccountFilter{AccountID: big.NewInt(1), Debits: ptrTo(true)},
+			expected: byAccountFilter{AccountID: big.NewInt(1), Debits: new(true)},
 		},
 		{
 			name:     "naming only credits leaves debits unnamed",
 			req:      byAccountRequest{AccountID: "1", Credits: "true"},
-			expected: byAccountFilter{AccountID: big.NewInt(1), Credits: ptrTo(true)},
+			expected: byAccountFilter{AccountID: big.NewInt(1), Credits: new(true)},
 		},
 		{
 			name:     "an explicit false is kept apart from an unnamed side",
 			req:      byAccountRequest{AccountID: "1", Debits: "false"},
-			expected: byAccountFilter{AccountID: big.NewInt(1), Debits: ptrTo(false)},
+			expected: byAccountFilter{AccountID: big.NewInt(1), Debits: new(false)},
 		},
 		{
 			name: "both sides explicitly off are kept",
 			req:  byAccountRequest{AccountID: "1", Debits: "false", Credits: "false"},
 			expected: byAccountFilter{
 				AccountID: big.NewInt(1),
-				Debits:    ptrTo(false),
-				Credits:   ptrTo(false),
+				Debits:    new(false),
+				Credits:   new(false),
 			},
 		},
 		{

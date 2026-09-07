@@ -242,7 +242,7 @@ func TestStatusFromListIDsError(t *testing.T) {
 			err:        validation.NewError([]validation.FieldError{validation.MissingIDs()}),
 			wantCode:   codes.InvalidArgument,
 			wantMsg:    "no ID provided",
-			wantDetail: ptrTo(validation.MissingIDs()),
+			wantDetail: new(validation.MissingIDs()),
 		},
 		{
 			name: "only the first of several is reported",
@@ -252,7 +252,7 @@ func TestStatusFromListIDsError(t *testing.T) {
 			}),
 			wantCode:   codes.InvalidArgument,
 			wantMsg:    validation.TooManyIDs(8189).Msg,
-			wantDetail: ptrTo(validation.TooManyIDs(8189)),
+			wantDetail: new(validation.TooManyIDs(8189)),
 		},
 		{
 			name:     "a validation error with no fields is internal",

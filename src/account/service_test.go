@@ -580,24 +580,24 @@ func TestBalanceFilter_WithDefaults(t *testing.T) {
 		},
 		{
 			name:       "naming only debits leaves credits off",
-			filter:     BalanceFilter{Debits: ptrTo(true)},
+			filter:     BalanceFilter{Debits: new(true)},
 			wantLimit:  defaultListLimit,
 			wantDebits: true,
 		},
 		{
 			name:        "naming only credits leaves debits off",
-			filter:      BalanceFilter{Credits: ptrTo(true)},
+			filter:      BalanceFilter{Credits: new(true)},
 			wantLimit:   defaultListLimit,
 			wantCredits: true,
 		},
 		{
 			name:      "an explicit false on one side disables both rather than defaulting",
-			filter:    BalanceFilter{Debits: ptrTo(false)},
+			filter:    BalanceFilter{Debits: new(false)},
 			wantLimit: defaultListLimit,
 		},
 		{
 			name:      "both sides explicitly off are honoured",
-			filter:    BalanceFilter{Debits: ptrTo(false), Credits: ptrTo(false)},
+			filter:    BalanceFilter{Debits: new(false), Credits: new(false)},
 			wantLimit: defaultListLimit,
 		},
 		{
@@ -757,10 +757,6 @@ func TestService_readsApplyDefaults(t *testing.T) {
 	})
 }
 
-func ptrTo[T any](v T) *T {
-	return &v
-}
-
 func fieldErrors(t *testing.T, err error) []validation.FieldError {
 	t.Helper()
 
@@ -893,8 +889,8 @@ func TestService_ListBalances(t *testing.T) {
 		Limit:        6,
 		UserData32:   7,
 		Code:         8,
-		Debits:       ptrTo(true),
-		Credits:      ptrTo(true),
+		Debits:       new(true),
+		Credits:      new(true),
 		Reversed:     true,
 	}
 

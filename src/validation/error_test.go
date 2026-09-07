@@ -151,24 +151,24 @@ func TestUint128(t *testing.T) {
 		{
 			name: "one bit too wide",
 			v:    new(big.Int).Lsh(big.NewInt(1), 128),
-			want: ptrTo(OutOfBoundsBits("amount", "Amount", 128)),
+			want: new(OutOfBoundsBits("amount", "Amount", 128)),
 		},
 		{
 			name: "far too wide",
 			v:    new(big.Int).Lsh(big.NewInt(1), 200),
-			want: ptrTo(OutOfBoundsBits("amount", "Amount", 128)),
+			want: new(OutOfBoundsBits("amount", "Amount", 128)),
 		},
 		{
 			name: "negative",
 			v:    big.NewInt(-1),
-			want: ptrTo(Negative("amount", "Amount")),
+			want: new(Negative("amount", "Amount")),
 		},
 		{
 			// A negative value's BitLen is its magnitude's, so one that is also
 			// too wide is reported as out of bounds rather than as negative.
 			name: "negative and too wide",
 			v:    new(big.Int).Neg(new(big.Int).Lsh(big.NewInt(1), 128)),
-			want: ptrTo(OutOfBoundsBits("amount", "Amount", 128)),
+			want: new(OutOfBoundsBits("amount", "Amount", 128)),
 		},
 	}
 
@@ -191,10 +191,6 @@ func TestUint128(t *testing.T) {
 			}
 		})
 	}
-}
-
-func ptrTo[T any](v T) *T {
-	return &v
 }
 
 func TestIndexIsTheCallersToSet(t *testing.T) {

@@ -67,7 +67,7 @@ func TestAccountServer_CreateAccounts(t *testing.T) {
 			name: "handles a user_data_128 conversion error",
 			req: &ledgerv1.CreateAccountsRequest{
 				Accounts: []*ledgerv1.CreateAccount{
-					{UserData_128: ptrTo("abc"), Ledger: 1, Code: 10},
+					{UserData_128: new("abc"), Ledger: 1, Code: 10},
 				},
 			},
 			expectedCode: codes.InvalidArgument,
@@ -80,7 +80,7 @@ func TestAccountServer_CreateAccounts(t *testing.T) {
 				Accounts: []*ledgerv1.CreateAccount{
 					{Ledger: 1, Code: 10},
 					{Ledger: 1, Code: 10},
-					{UserData_128: ptrTo("not-a-number"), Ledger: 1, Code: 10},
+					{UserData_128: new("not-a-number"), Ledger: 1, Code: 10},
 				},
 			},
 			expectedCode: codes.InvalidArgument,
@@ -101,7 +101,7 @@ func TestAccountServer_CreateAccounts(t *testing.T) {
 			req: &ledgerv1.CreateAccountsRequest{
 				Accounts: []*ledgerv1.CreateAccount{
 					{Ledger: 1, Code: 10},
-					{Id: ptrTo("nope"), UserData_128: ptrTo("also-nope"), Ledger: 1, Code: 70000},
+					{Id: new("nope"), UserData_128: new("also-nope"), Ledger: 1, Code: 70000},
 				},
 			},
 			expectedCode: codes.InvalidArgument,
@@ -176,14 +176,14 @@ func TestAccountServer_CreateAccounts_reachesService(t *testing.T) {
 		_, err := s.CreateAccounts(context.Background(), &ledgerv1.CreateAccountsRequest{
 			Accounts: []*ledgerv1.CreateAccount{
 				{
-					Id:           ptrTo("7"),
-					UserData_128: ptrTo(maxUint128),
+					Id:           new("7"),
+					UserData_128: new(maxUint128),
 					UserData_64:  42,
 					UserData_32:  10,
 					Ledger:       1,
 					Code:         10,
 					Flags:        &ledgerv1.AccountFlags{Imported: true},
-					Timestamp:    ptrTo(uint64(1700000000000000000)),
+					Timestamp:    new(uint64(1700000000000000000)),
 				},
 				{Ledger: 2, Code: 20},
 			},
@@ -377,7 +377,7 @@ func TestAccountServer_ListAccountBalances(t *testing.T) {
 	}{
 		{
 			name:   "returns balances",
-			filter: &ledgerv1.AccountFilter{AccountId: "1", Debits: ptrTo(true), Credits: ptrTo(true)},
+			filter: &ledgerv1.AccountFilter{AccountId: "1", Debits: new(true), Credits: new(true)},
 			mockFn: func(_ account.BalanceFilter) ([]account.Balance, error) {
 				return []account.Balance{baseBalance(100), baseBalance(200)}, nil
 			},
@@ -493,7 +493,7 @@ func TestAccountServer_ListAccountBalances_reachesService(t *testing.T) {
 			TimestampMin: 6,
 			TimestampMax: 7,
 			Limit:        8,
-			Debits:       ptrTo(false),
+			Debits:       new(false),
 			Reversed:     true,
 		},
 	})
@@ -510,7 +510,7 @@ func TestAccountServer_ListAccountBalances_reachesService(t *testing.T) {
 		TimestampMin: 6,
 		TimestampMax: 7,
 		Limit:        8,
-		Debits:       ptrTo(false),
+		Debits:       new(false),
 		Reversed:     true,
 	}
 	if diff := cmp.Diff(want, got, cmpBigInt); diff != "" {
