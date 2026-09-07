@@ -247,8 +247,8 @@ func TestError(t *testing.T) {
 	t.Run("is recognisable through errors.As", func(t *testing.T) {
 		wrapped := fmt.Errorf("creating accounts: %w", NewError([]FieldError{MissingTimestamp()}))
 
-		var vErr *Error
-		if !errors.As(wrapped, &vErr) {
+		vErr, ok := errors.AsType[*Error](wrapped)
+		if !ok {
 			t.Fatalf("expected a *validation.Error, got %v", wrapped)
 		}
 		if len(vErr.FieldErrors) != 1 {

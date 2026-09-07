@@ -221,8 +221,8 @@ func TestTransferHandler_Create(t *testing.T) {
 					t.Errorf("mismatch (-want +got):\n%s", diff)
 				}
 			} else {
-				var he *handlerError
-				if !errors.As(err, &he) {
+				he, ok := errors.AsType[*handlerError](err)
+				if !ok {
 					t.Fatalf("error is not a handlerError: %v", err)
 				}
 				if he.code != tt.expectedCode {
@@ -517,8 +517,8 @@ func TestTransferHandler_Create_imported(t *testing.T) {
 
 		_, err := h.Create(r)
 
-		var he *handlerError
-		if !errors.As(err, &he) {
+		he, ok := errors.AsType[*handlerError](err)
+		if !ok {
 			t.Fatalf("error is not a handlerError: %v", err)
 		}
 		if he.code != http.StatusUnprocessableEntity {
@@ -889,8 +889,8 @@ func TestTransferHandler_List(t *testing.T) {
 					t.Errorf("mismatch (-want +got):\n%s", diff)
 				}
 			} else {
-				var he *handlerError
-				if !errors.As(err, &he) {
+				he, ok := errors.AsType[*handlerError](err)
+				if !ok {
 					t.Fatalf("error is not a handlerError: %v", err)
 				}
 				if he.code != tt.expectedCode {
@@ -1084,8 +1084,8 @@ func TestTransferHandler_ListByAccount(t *testing.T) {
 
 		_, err := h.ListByAccount(r)
 
-		var he *handlerError
-		if !errors.As(err, &he) {
+		he, ok := errors.AsType[*handlerError](err)
+		if !ok {
 			t.Fatalf("error is not a handlerError: %v", err)
 		}
 		if he.code != http.StatusUnprocessableEntity {
@@ -1107,8 +1107,8 @@ func TestTransferHandler_ListByAccount(t *testing.T) {
 
 		_, err := h.ListByAccount(r)
 
-		var he *handlerError
-		if !errors.As(err, &he) {
+		he, ok := errors.AsType[*handlerError](err)
+		if !ok {
 			t.Fatalf("error is not a handlerError: %v", err)
 		}
 		if he.code != http.StatusUnprocessableEntity {
@@ -1134,8 +1134,8 @@ func TestTransferHandler_ListByAccount(t *testing.T) {
 
 		_, err := h.ListByAccount(r)
 
-		var he *handlerError
-		if !errors.As(err, &he) {
+		he, ok := errors.AsType[*handlerError](err)
+		if !ok {
 			t.Fatalf("error is not a handlerError: %v", err)
 		}
 		if he.code != http.StatusInternalServerError {
@@ -1284,8 +1284,8 @@ func TestTransferHandler_Query(t *testing.T) {
 
 		_, err := h.Query(httptest.NewRequest(http.MethodGet, "/transfer/query?limit=100000", nil))
 
-		var he *handlerError
-		if !errors.As(err, &he) {
+		he, ok := errors.AsType[*handlerError](err)
+		if !ok {
 			t.Fatalf("error is not a handlerError: %v", err)
 		}
 		if he.code != http.StatusUnprocessableEntity {
@@ -1304,8 +1304,8 @@ func TestTransferHandler_Query(t *testing.T) {
 
 		_, err := h.Query(httptest.NewRequest(http.MethodGet, "/transfer/query?ledger=abc&reversed=maybe", nil))
 
-		var he *handlerError
-		if !errors.As(err, &he) {
+		he, ok := errors.AsType[*handlerError](err)
+		if !ok {
 			t.Fatalf("error is not a handlerError: %v", err)
 		}
 		if he.code != http.StatusUnprocessableEntity {
@@ -1328,8 +1328,8 @@ func TestTransferHandler_Query(t *testing.T) {
 
 		_, err := h.Query(httptest.NewRequest(http.MethodGet, "/transfer/query", nil))
 
-		var he *handlerError
-		if !errors.As(err, &he) {
+		he, ok := errors.AsType[*handlerError](err)
+		if !ok {
 			t.Fatalf("error is not a handlerError: %v", err)
 		}
 		if he.code != http.StatusInternalServerError {

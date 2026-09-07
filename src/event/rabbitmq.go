@@ -279,8 +279,8 @@ func isConnectionError(err error) bool {
 		return false
 	}
 
-	var netErr net.Error
-	return errors.Is(err, amqp.ErrClosed) || errors.As(err, &netErr)
+	_, isNet := errors.AsType[net.Error](err)
+	return errors.Is(err, amqp.ErrClosed) || isNet
 }
 
 func dialAMQP(url string) (rmqConnection, rmqChannel, error) {

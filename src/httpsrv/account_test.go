@@ -184,8 +184,8 @@ func TestAccountHandler_Create(t *testing.T) {
 					t.Errorf("response mismatch (-want +got):\n%s", diff)
 				}
 			} else {
-				var he *handlerError
-				if !errors.As(err, &he) {
+				he, ok := errors.AsType[*handlerError](err)
+				if !ok {
 					t.Fatalf("error is not a handlerError: %v", err)
 				}
 				if he.code != tt.expectedCode {
@@ -516,8 +516,8 @@ func TestAccountHandler_Create_imported(t *testing.T) {
 
 		_, err := h.Create(r)
 
-		var he *handlerError
-		if !errors.As(err, &he) {
+		he, ok := errors.AsType[*handlerError](err)
+		if !ok {
 			t.Fatalf("error is not a handlerError: %v", err)
 		}
 		if he.code != http.StatusUnprocessableEntity {
@@ -806,8 +806,8 @@ func TestAccountHandler_List(t *testing.T) {
 					t.Errorf("mismatch (-want +got):\n%s", diff)
 				}
 			} else {
-				var he *handlerError
-				if !errors.As(err, &he) {
+				he, ok := errors.AsType[*handlerError](err)
+				if !ok {
 					t.Fatalf("error is not a handlerError: %v", err)
 				}
 				if he.code != tt.expectedCode {
@@ -1002,8 +1002,8 @@ func TestAccountHandler_ListBalances(t *testing.T) {
 				return
 			}
 
-			var he *handlerError
-			if !errors.As(err, &he) {
+			he, ok := errors.AsType[*handlerError](err)
+			if !ok {
 				t.Fatalf("error is not a handlerError: %v", err)
 			}
 			if he.code != tt.expectedCode {
@@ -1198,8 +1198,8 @@ func TestAccountHandler_Query(t *testing.T) {
 				return
 			}
 
-			var he *handlerError
-			if !errors.As(err, &he) {
+			he, ok := errors.AsType[*handlerError](err)
+			if !ok {
 				t.Fatalf("error is not a handlerError: %v", err)
 			}
 			if he.code != tt.expectedCode {

@@ -140,8 +140,7 @@ func TestIsConnectionError(t *testing.T) {
 	// itself as a network timeout, so without the guard an expiring caller
 	// deadline would tear down a healthy connection.
 	t.Run("an expired caller deadline poses as a network error", func(t *testing.T) {
-		var netErr net.Error
-		if !errors.As(context.DeadlineExceeded, &netErr) {
+		if _, ok := errors.AsType[net.Error](context.DeadlineExceeded); !ok {
 			t.Skip("context.DeadlineExceeded no longer satisfies net.Error; the guard in isConnectionError may be redundant")
 		}
 	})

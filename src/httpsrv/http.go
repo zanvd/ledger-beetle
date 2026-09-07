@@ -175,8 +175,7 @@ func jsonMiddleware[T any](next jsonHandlerFunc[T]) http.HandlerFunc {
 		defer putBuf(buf)
 
 		if err != nil {
-			var he *handlerError
-			if errors.As(err, &he) {
+			if he, ok := errors.AsType[*handlerError](err); ok {
 				if encErr := json.NewEncoder(buf).Encode(newErrorBody(he)); encErr != nil {
 					logger.ErrorContext(r.Context(), "failed to encode error response", "error", encErr)
 					http.Error(w, encodeFailedMsg, http.StatusInternalServerError)
@@ -272,8 +271,7 @@ func (e handlerError) Error() string {
 // it. Anything else is ours, and is logged here as msg, which doubles as what
 // the caller is told.
 func newServiceError(ctx context.Context, err error, msg string) *handlerError {
-	var vErr *validation.Error
-	if errors.As(err, &vErr) {
+	if vErr, ok := errors.AsType[*validation.Error](err); ok {
 		return newHandlerValidationError("validation_error", "failed to validate request", vErr.FieldErrors)
 	}
 
@@ -287,8 +285,7 @@ func newServiceError(ctx context.Context, err error, msg string) *handlerError {
 // Their IDs arrive as one comma-separated parameter rather than as a body, so
 // there is nothing to attribute a per-field error to.
 func newListIDsError(ctx context.Context, err error, msg string) *handlerError {
-	var vErr *validation.Error
-	if errors.As(err, &vErr) && len(vErr.FieldErrors) > 0 {
+	if vErr, ok := errors.AsType[*validation.Error](err); ok && len(vErr.FieldErrors) > 0 {
 		fErr := vErr.FieldErrors[0]
 		return newHandlerError(http.StatusBadRequest, fErr.Key, fErr.Msg)
 	}

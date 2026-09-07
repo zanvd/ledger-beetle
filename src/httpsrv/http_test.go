@@ -124,8 +124,8 @@ func TestShutdownGuard_BlocksWhenShuttingDown(t *testing.T) {
 		t.Errorf("expected nil response, got %+v", res)
 	}
 
-	var he *handlerError
-	if !errors.As(err, &he) {
+	he, ok := errors.AsType[*handlerError](err)
+	if !ok {
 		t.Fatalf("expected *handlerError, got %T (%v)", err, err)
 	}
 	if he.code != http.StatusServiceUnavailable {

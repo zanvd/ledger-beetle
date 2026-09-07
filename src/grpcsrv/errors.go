@@ -77,8 +77,7 @@ func newFieldErrorStatus(ctx context.Context, fErr validation.FieldError) error 
 }
 
 func statusFromServiceError(ctx context.Context, err error, msg string) error {
-	var vErr *validation.Error
-	if errors.As(err, &vErr) {
+	if vErr, ok := errors.AsType[*validation.Error](err); ok {
 		return newValidationStatus(ctx, vErr.FieldErrors)
 	}
 
@@ -87,8 +86,7 @@ func statusFromServiceError(ctx context.Context, err error, msg string) error {
 }
 
 func statusFromListIDsError(ctx context.Context, err error, msg string) error {
-	var vErr *validation.Error
-	if errors.As(err, &vErr) && len(vErr.FieldErrors) > 0 {
+	if vErr, ok := errors.AsType[*validation.Error](err); ok && len(vErr.FieldErrors) > 0 {
 		return newFieldErrorStatus(ctx, vErr.FieldErrors[0])
 	}
 

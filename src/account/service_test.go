@@ -760,8 +760,8 @@ func TestService_readsApplyDefaults(t *testing.T) {
 func fieldErrors(t *testing.T, err error) []validation.FieldError {
 	t.Helper()
 
-	var vErr *validation.Error
-	if !errors.As(err, &vErr) {
+	vErr, ok := errors.AsType[*validation.Error](err)
+	if !ok {
 		t.Fatalf("expected a *validation.Error, got %v", err)
 	}
 	return vErr.FieldErrors
