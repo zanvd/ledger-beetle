@@ -124,10 +124,7 @@ type accountFilter struct {
 }
 
 func (f accountFilter) toLedger() beetle.AccountFilter {
-	limit := f.Limit
-	if limit > MaxDataSize {
-		limit = MaxDataSize
-	}
+	limit := min(f.Limit, MaxDataSize)
 
 	accountID := f.AccountID
 	if accountID == nil {
@@ -172,10 +169,7 @@ type queryFilter struct {
 }
 
 func (f queryFilter) toLedger() beetle.QueryFilter {
-	limit := f.Limit
-	if limit > MaxDataSize {
-		limit = MaxDataSize
-	}
+	limit := min(f.Limit, MaxDataSize)
 
 	userData128 := f.UserData128
 	if userData128 == nil {
