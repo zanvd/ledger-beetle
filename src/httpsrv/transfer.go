@@ -124,7 +124,7 @@ type CreateTransferRequest struct {
 	Timeout         *uint32       `json:"timeout,omitempty"`
 	Ledger          *uint32       `json:"ledger,omitempty"`
 	Code            *uint16       `json:"code,omitempty"`
-	Flags           TransferFlags `json:"flags,omitempty"`
+	Flags           TransferFlags `json:"flags"`
 	// Timestamp is the transfer's own commit time, in nanoseconds since the
 	// Unix epoch as a decimal string. It belongs exclusively to the imported
 	// flag: it is required when TransferFlags.Imported is set, and rejected

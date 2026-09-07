@@ -113,7 +113,7 @@ type CreateAccountReq struct {
 	UserData32  *uint32      `json:"user_data_32,omitempty"`
 	Ledger      uint32       `json:"ledger"`
 	Code        uint16       `json:"code"`
-	Flags       AccountFlags `json:"flags,omitempty"`
+	Flags       AccountFlags `json:"flags"`
 	// Timestamp is the account's own commit time, in nanoseconds since the
 	// Unix epoch as a decimal string. It belongs exclusively to the imported
 	// flag: it is required when AccountFlags.Imported is set, and rejected
