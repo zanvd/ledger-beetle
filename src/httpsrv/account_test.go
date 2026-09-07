@@ -644,7 +644,7 @@ func TestAccountFlagsFromUint16(t *testing.T) {
 // checking every possible AccountFlags value survives an encode/decode
 // round trip.
 func TestAccountFlags_RoundTrip(t *testing.T) {
-	n := reflect.TypeOf(AccountFlags{}).NumField()
+	n := reflect.TypeFor[AccountFlags]().NumField()
 	for i := range 1 << n {
 		var f AccountFlags
 		v := reflect.ValueOf(&f).Elem()

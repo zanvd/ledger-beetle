@@ -261,7 +261,7 @@ func TestTransferHandler_Create(t *testing.T) {
 // but not the other) by checking every possible TransferFlags value survives
 // an encode/decode round trip.
 func TestTransferFlags_RoundTrip(t *testing.T) {
-	n := reflect.TypeOf(TransferFlags{}).NumField()
+	n := reflect.TypeFor[TransferFlags]().NumField()
 	for i := range 1 << n {
 		var f TransferFlags
 		v := reflect.ValueOf(&f).Elem()
