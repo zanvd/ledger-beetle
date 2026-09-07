@@ -6,12 +6,12 @@ COPY src/go.mod src/go.sum ./
 RUN go mod download
 
 COPY src .
-RUN GOOS=linux go build -o /app/bin/stress ./cmd/stress
+RUN GOOS=linux go build -o /app/bin/loadtest ./cmd/loadtest
 
 FROM debian:bookworm-slim
 
 WORKDIR /app/bin/
 
-COPY --from=builder /app/bin/stress .
+COPY --from=builder /app/bin/loadtest .
 
-ENTRYPOINT ["./stress"]
+ENTRYPOINT ["./loadtest"]

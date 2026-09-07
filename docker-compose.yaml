@@ -52,21 +52,21 @@ services:
   # namespace instead of reaching it through the host's port-forwarding path
   # (e.g. Docker Desktop's VM boundary, which has its own, much lower
   # concurrency ceiling than the service itself). Not started by `up`/`up
-  # -detached` (see the "stress" profile) — invoke on demand, naming the
+  # -detached` (see the "loadtest" profile) — invoke on demand, naming the
   # transport to drive as the first argument, e.g.:
-  #   docker compose --profile stress run --rm stress http -concurrency 10000
-  #   docker compose --profile stress run --rm stress grpc -concurrency 10000
-  stress:
+  #   docker compose --profile loadtest run --rm loadtest http -concurrency 10000
+  #   docker compose --profile loadtest run --rm loadtest grpc -concurrency 10000
+  loadtest:
     build:
       context: .
-      dockerfile: Dockerfile.stress
-    image: ledger-beetle-stress
-    container_name: ledger-beetle-stress
+      dockerfile: Dockerfile.loadtest
+    image: ledger-beetle-loadtest
+    container_name: ledger-beetle-loadtest
     network_mode: host
     depends_on:
       - http
     profiles:
-      - stress
+      - loadtest
 
 volumes:
   tb-data:

@@ -1,4 +1,4 @@
-// Command stress load-tests a running ledger-beetle server over one of its two
+// Command loadtest load-tests a running ledger-beetle server over one of its two
 // transports. It warms up a pool of accounts, then hammers a weighted mix of
 // the create/list/query operations either for a fixed duration or a fixed
 // request count, and reports latency, throughput and error stats.
@@ -18,11 +18,11 @@
 //
 // Usage:
 //
-//	go run ./cmd/stress -h
-//	go run ./cmd/stress http -h
+//	go run ./cmd/loadtest -h
+//	go run ./cmd/loadtest http -h
 //
-//	go run ./cmd/stress http -url http://localhost:8080 -duration 30s -concurrency 50
-//	go run ./cmd/stress grpc -addr localhost:9090 -duration 30s -concurrency 50
+//	go run ./cmd/loadtest http -url http://localhost:8080 -duration 30s -concurrency 50
+//	go run ./cmd/loadtest grpc -addr localhost:9090 -duration 30s -concurrency 50
 package main
 
 import (
@@ -53,7 +53,7 @@ func main() {
 // maxDataSize mirrors account.MaxDataSize/transfer.MaxDataSize: the number of
 // events TigerBeetle handles in one physical batch. Duplicated here as a local
 // constant rather than imported, since it is a property of the ledger the
-// server talks to rather than of either wire protocol; cmd/stress only ever
+// server talks to rather than of either wire protocol; cmd/loadtest only ever
 // talks to the server over one of its published APIs. (The gRPC transport does
 // import grpcsrv/gen/ledger/v1 — that generated package is the published wire
 // contract itself, which is why the e2e suite imports it too, not a repository
@@ -107,7 +107,7 @@ type config struct {
 // --- CLI -------------------------------------------------------------------
 
 func usage(out io.Writer) {
-	fmt.Fprintf(out, `Usage: stress <%s|%s> [flags]
+	fmt.Fprintf(out, `Usage: loadtest <%s|%s> [flags]
 
 Load-tests a running ledger-beetle server over one transport. A deployment
 fronts the ledger with one or the other, so exactly one is named per run.
@@ -116,7 +116,7 @@ Commands:
   %-4s  drive the JSON API   (target: -url,  default %s)
   %-4s  drive the gRPC API   (target: -addr, default %s)
 
-Run "stress <command> -h" for the flags a command takes.
+Run "loadtest <command> -h" for the flags a command takes.
 `, transportHTTP, transportGRPC, transportHTTP, defaultHTTPTarget, transportGRPC, defaultGRPCTarget)
 }
 
@@ -178,7 +178,7 @@ func parseArgs(args []string, out io.Writer) (string, config, error) {
 	fs := flag.NewFlagSet(name, flag.ContinueOnError)
 	fs.SetOutput(out)
 	fs.Usage = func() {
-		fmt.Fprintf(out, "Usage: stress %s [flags]\n\nFlags:\n", name)
+		fmt.Fprintf(out, "Usage: loadtest %s [flags]\n\nFlags:\n", name)
 		fs.PrintDefaults()
 	}
 
