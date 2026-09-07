@@ -60,9 +60,14 @@ test-e2e:
 	$(COMPOSE_CMD) down; \
 	exit $$status
 
+# The load generator drives one transport per run, named as its first
+# argument; TRANSPORT picks which, e.g.
+#   make test-load TRANSPORT=grpc ARGS="-duration 10s"
+TRANSPORT ?= http
+
 .PHONY: test-load
 test-load:
-	cd src && go run ./cmd/stress $(ARGS)
+	cd src && go run ./cmd/stress $(TRANSPORT) $(ARGS)
 
 # test-load-docker runs the load generator as a sibling container in the same
 # (host) network as the service, instead of from the host machine — avoids
@@ -71,4 +76,4 @@ test-load:
 .PHONY: test-load-docker
 test-load-docker:
 	@$(COMPOSE_CMD) --profile stress build stress
-	@$(COMPOSE_CMD) --profile stress run --rm stress $(ARGS)
+	@$(COMPOSE_CMD) --profile stress run --rm stress $(TRANSPORT) $(ARGS)
