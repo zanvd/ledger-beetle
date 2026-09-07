@@ -1,6 +1,6 @@
 module ledger-beetle
 
-go 1.25.0
+go 1.26.8
 
 require github.com/tigerbeetle/tigerbeetle-go v0.17.9
 
