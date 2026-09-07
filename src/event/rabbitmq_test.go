@@ -433,11 +433,9 @@ func TestRabbitMQ_Publish(t *testing.T) {
 			var wg sync.WaitGroup
 			errs := make(chan error, publishers)
 			for range publishers {
-				wg.Add(1)
-				go func() {
-					defer wg.Done()
+				wg.Go(func() {
 					errs <- r.Publish(ctx, "account.create", []byte(`{}`))
-				}()
+				})
 			}
 
 			for range publishers {
@@ -528,17 +526,13 @@ func TestRabbitMQ_Publish(t *testing.T) {
 		var wg sync.WaitGroup
 		errs := make(chan error, publishers)
 		for range publishers {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
+			wg.Go(func() {
 				errs <- r.Publish(ctx, "account.create", []byte(`{}`))
-			}()
+			})
 		}
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			_ = r.Close()
-		}()
+		})
 		wg.Wait()
 		close(errs)
 
@@ -828,11 +822,9 @@ func TestRabbitMQ_Close(t *testing.T) {
 
 				var wg sync.WaitGroup
 				for range publishers {
-					wg.Add(1)
-					go func() {
-						defer wg.Done()
+					wg.Go(func() {
 						_ = r.Publish(context.Background(), "account.create", []byte(`{}`))
-					}()
+					})
 				}
 				for range publishers {
 					<-arrived // every publisher is inside the dead channel

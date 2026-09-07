@@ -323,15 +323,13 @@ func seed(ctx context.Context, c caller, cfg config, p *pool) ([]result, time.Du
 	start := time.Now()
 	for i := 0; i < maxAttempts && p.accountLen() < cfg.seedAccounts; i++ {
 		sem <- struct{}{}
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			defer func() { <-sem }()
 			r := scenarioAccountCreate(ctx, c, cfg, p)
 			mu.Lock()
 			results = append(results, r)
 			mu.Unlock()
-		}()
+		})
 	}
 	wg.Wait()
 	return results, time.Since(start)
