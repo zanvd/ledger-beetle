@@ -391,7 +391,7 @@ func TestLabelsAreCompleteAndDistinct(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			seen := map[string]bool{}
-			for o := op(0); o < numOps; o++ {
+			for o := range numOps {
 				label := tt.labels[o]
 				if label == "" {
 					t.Errorf("operation %d has no label", o)
@@ -609,7 +609,7 @@ func TestPickScenarioHonoursWeights(t *testing.T) {
 	}
 
 	counts := map[int]int{}
-	for i := 0; i < 4000; i++ {
+	for range 4000 {
 		counts[pickScenario(mix, 4)(context.Background(), nil, config{}, nil).status]++
 	}
 

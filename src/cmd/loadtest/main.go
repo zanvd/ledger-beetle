@@ -318,7 +318,7 @@ func run() error {
 
 	fmt.Println()
 	printReport("Load test — overall", stats, true)
-	for o := op(0); o < numOps; o++ {
+	for o := range numOps {
 		endpoint := t.label(o)
 		var subset []result
 		for _, r := range loadResults {

@@ -49,7 +49,7 @@ func Plan(n int, maxSize int, linked func(i int) bool) (chunks []Range, oversize
 	// at index 0; a chunk stays open until a chain fails to fit into it.
 	chunkStart, chunkEnd := 0, 0
 	chainStart := 0
-	for i := 0; i < n; i++ {
+	for i := range n {
 		if i < n-1 && linked(i) {
 			// The chain continues into the next item.
 			continue

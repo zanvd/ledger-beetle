@@ -81,7 +81,7 @@ func newGRPCTransport(cfg config) (*grpcTransport, error) {
 		conns:   make([]*grpc.ClientConn, 0, n),
 		callers: make([]*grpcCaller, 0, n),
 	}
-	for i := 0; i < n; i++ {
+	for range n {
 		conn, err := grpc.NewClient(cfg.target, opts...)
 		if err != nil {
 			t.close()
