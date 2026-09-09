@@ -48,6 +48,10 @@ proto: $(BUF_DIR)
 proto-lint: $(BUF_DIR)
 	cd src/grpcsrv && $(BUF_DIR) lint
 
+.PHONY: openapi
+openapi:
+	cd src && go run ./cmd/openapi
+
 .PHONY: test
 test:
 	cd src && go test -race ./...

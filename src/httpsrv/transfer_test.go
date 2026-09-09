@@ -36,7 +36,7 @@ func TestTransferHandler_Create(t *testing.T) {
 		expectedCode     int
 		expectedKey      string
 		expectedValidErr *expectedValidationErr
-		expectedRes      *CreateTransferResponse
+		expectedRes      *TransferCreateResult
 	}{
 		{
 			name: "successfully creates transfers",
@@ -47,7 +47,7 @@ func TestTransferHandler_Create(t *testing.T) {
 				ledger := transfers[0].Ledger
 				code := transfers[0].Code
 
-				jb, _ := json.Marshal([]CreateTransferRequest{
+				jb, _ := json.Marshal([]TransferCreateRequest{
 					{
 						UserData128: &ud128,
 						UserData64:  &ud64,
@@ -75,7 +75,7 @@ func TestTransferHandler_Create(t *testing.T) {
 			},
 			expectedCode:     http.StatusCreated,
 			expectedValidErr: nil,
-			expectedRes: &CreateTransferResponse{
+			expectedRes: &TransferCreateResult{
 				Created: []Transfer{
 					newTransferFromService(transfers[0]),
 				},
@@ -98,7 +98,7 @@ func TestTransferHandler_Create(t *testing.T) {
 			name: "handles a DebitAccountID conversion error",
 			body: func() io.Reader {
 				debAccID := "abc"
-				jb, _ := json.Marshal([]CreateTransferRequest{
+				jb, _ := json.Marshal([]TransferCreateRequest{
 					{DebitAccountID: &debAccID},
 				})
 				return bytes.NewBuffer(jb)
@@ -113,7 +113,7 @@ func TestTransferHandler_Create(t *testing.T) {
 			name: "handles a CreditAccountID conversion error",
 			body: func() io.Reader {
 				credAccID := "abc"
-				jb, _ := json.Marshal([]CreateTransferRequest{
+				jb, _ := json.Marshal([]TransferCreateRequest{
 					{CreditAccountID: &credAccID},
 				})
 				return bytes.NewBuffer(jb)
@@ -128,7 +128,7 @@ func TestTransferHandler_Create(t *testing.T) {
 			name: "handles an Amount conversion error",
 			body: func() io.Reader {
 				amount := "abc"
-				jb, _ := json.Marshal([]CreateTransferRequest{
+				jb, _ := json.Marshal([]TransferCreateRequest{
 					{Amount: &amount},
 				})
 				return bytes.NewBuffer(jb)
@@ -143,7 +143,7 @@ func TestTransferHandler_Create(t *testing.T) {
 			name: "handles a PendingID conversion error",
 			body: func() io.Reader {
 				pendingID := "abc"
-				jb, _ := json.Marshal([]CreateTransferRequest{
+				jb, _ := json.Marshal([]TransferCreateRequest{
 					{PendingID: &pendingID},
 				})
 				return bytes.NewBuffer(jb)
@@ -158,7 +158,7 @@ func TestTransferHandler_Create(t *testing.T) {
 			name: "handles a UserData128 conversion error",
 			body: func() io.Reader {
 				ud128 := "abc"
-				jb, _ := json.Marshal([]CreateTransferRequest{
+				jb, _ := json.Marshal([]TransferCreateRequest{
 					{UserData128: &ud128},
 				})
 				return bytes.NewBuffer(jb)
@@ -176,7 +176,7 @@ func TestTransferHandler_Create(t *testing.T) {
 				code := uint16(1)
 				amount := "10"
 				badAmount := "not-a-number"
-				jb, _ := json.Marshal([]CreateTransferRequest{
+				jb, _ := json.Marshal([]TransferCreateRequest{
 					{Amount: &amount, Ledger: &ledger, Code: &code},
 					{Amount: &amount, Ledger: &ledger, Code: &code},
 					{Amount: &badAmount, Ledger: &ledger, Code: &code},
@@ -192,7 +192,7 @@ func TestTransferHandler_Create(t *testing.T) {
 		{
 			name: "handles a service error",
 			body: func() io.Reader {
-				jb, _ := json.Marshal([]CreateTransferRequest{})
+				jb, _ := json.Marshal([]TransferCreateRequest{})
 				return bytes.NewBuffer(jb)
 			}(),
 			mockFn: func() (transfer.CreateResult, error) {
@@ -312,10 +312,10 @@ func TestNewTransferFromService(t *testing.T) {
 	}
 }
 
-func TestCreateTransferRequest_Parse(t *testing.T) {
+func TestTransferCreateRequest_Parse(t *testing.T) {
 	ledger := uint32(7)
 	code := uint16(3)
-	req := CreateTransferRequest{
+	req := TransferCreateRequest{
 		Ledger: &ledger,
 		Code:   &code,
 		Flags:  TransferFlags{Pending: true, BalancingCredit: true},
@@ -338,12 +338,12 @@ func TestCreateTransferRequest_Parse(t *testing.T) {
 	}
 }
 
-func TestCreateTransferRequest_Parse_timestamp(t *testing.T) {
+func TestTransferCreateRequest_Parse_timestamp(t *testing.T) {
 	const historical = "1700000000000000000"
 
 	t.Run("an imported transfer carries its timestamp and flag through", func(t *testing.T) {
 		ts := historical
-		req := CreateTransferRequest{
+		req := TransferCreateRequest{
 			Flags:     TransferFlags{Imported: true},
 			Timestamp: &ts,
 		}
@@ -361,7 +361,7 @@ func TestCreateTransferRequest_Parse_timestamp(t *testing.T) {
 	})
 
 	t.Run("a non-imported transfer parses to a zero timestamp", func(t *testing.T) {
-		req := CreateTransferRequest{}
+		req := TransferCreateRequest{}
 
 		got, vErrs := req.parse()
 		if vErrs != nil {
@@ -374,7 +374,7 @@ func TestCreateTransferRequest_Parse_timestamp(t *testing.T) {
 
 	t.Run("a timestamp without the imported flag parses and is passed down", func(t *testing.T) {
 		ts := historical
-		req := CreateTransferRequest{Timestamp: &ts}
+		req := TransferCreateRequest{Timestamp: &ts}
 
 		got, vErrs := req.parse()
 		if vErrs != nil {
@@ -386,7 +386,7 @@ func TestCreateTransferRequest_Parse_timestamp(t *testing.T) {
 	})
 
 	t.Run("the imported flag without a timestamp parses and is passed down", func(t *testing.T) {
-		req := CreateTransferRequest{Flags: TransferFlags{Imported: true}}
+		req := TransferCreateRequest{Flags: TransferFlags{Imported: true}}
 
 		got, vErrs := req.parse()
 		if vErrs != nil {
@@ -413,7 +413,7 @@ func TestCreateTransferRequest_Parse_timestamp(t *testing.T) {
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
-				req := CreateTransferRequest{
+				req := TransferCreateRequest{
 					Flags:     TransferFlags{Imported: true},
 					Timestamp: &tt.ts,
 				}
@@ -435,7 +435,7 @@ func TestCreateTransferRequest_Parse_timestamp(t *testing.T) {
 	t.Run("a timeout on an imported transfer is left to the ledger", func(t *testing.T) {
 		ts := historical
 		timeout := uint32(30)
-		req := CreateTransferRequest{
+		req := TransferCreateRequest{
 			Flags:     TransferFlags{Imported: true},
 			Timestamp: &ts,
 			Timeout:   &timeout,
@@ -454,7 +454,7 @@ func TestCreateTransferRequest_Parse_timestamp(t *testing.T) {
 func TestTransferHandler_Create_imported(t *testing.T) {
 	const historical = "1700000000000000000"
 
-	body := func(reqs ...CreateTransferRequest) io.Reader {
+	body := func(reqs ...TransferCreateRequest) io.Reader {
 		jb, err := json.Marshal(reqs)
 		if err != nil {
 			t.Fatalf("error marshalling request: %v", err)
@@ -473,8 +473,8 @@ func TestTransferHandler_Create_imported(t *testing.T) {
 
 		first, second := historical, "1700000000000000001"
 		r := httptest.NewRequest(http.MethodPost, "/transfer", body(
-			CreateTransferRequest{Flags: TransferFlags{Imported: true}, Timestamp: &first},
-			CreateTransferRequest{Flags: TransferFlags{Imported: true}, Timestamp: &second},
+			TransferCreateRequest{Flags: TransferFlags{Imported: true}, Timestamp: &first},
+			TransferCreateRequest{Flags: TransferFlags{Imported: true}, Timestamp: &second},
 		))
 
 		if _, err := h.Create(r); err != nil {
@@ -511,8 +511,8 @@ func TestTransferHandler_Create_imported(t *testing.T) {
 		})
 
 		r := httptest.NewRequest(http.MethodPost, "/transfer", body(
-			CreateTransferRequest{Flags: TransferFlags{Imported: true}},
-			CreateTransferRequest{},
+			TransferCreateRequest{Flags: TransferFlags{Imported: true}},
+			TransferCreateRequest{},
 		))
 
 		_, err := h.Create(r)
@@ -533,14 +533,14 @@ func TestTransferHandler_Create_imported(t *testing.T) {
 	})
 }
 
-func TestCreateTransferRequest_Parse_omittedAccountIDs(t *testing.T) {
+func TestTransferCreateRequest_Parse_omittedAccountIDs(t *testing.T) {
 	// debit_account_id/credit_account_id are optional: a
 	// post_pending_transfer/void_pending_transfer inherits them from the
 	// referenced pending transfer. Omitting them must parse cleanly (nil,
 	// no validation error) rather than fail - the repository layer is
 	// responsible for defaulting the nils before they reach TigerBeetle.
 	pendingID := "4"
-	req := CreateTransferRequest{
+	req := TransferCreateRequest{
 		PendingID: &pendingID,
 		Flags:     TransferFlags{PostPendingTransfer: true},
 	}
@@ -557,10 +557,10 @@ func TestCreateTransferRequest_Parse_omittedAccountIDs(t *testing.T) {
 	}
 }
 
-func TestCreateTransferRequest_Parse_id(t *testing.T) {
+func TestTransferCreateRequest_Parse_id(t *testing.T) {
 	t.Run("a supplied id is parsed", func(t *testing.T) {
 		id := "340282366920938463463374607431768211454"
-		req := CreateTransferRequest{ID: &id}
+		req := TransferCreateRequest{ID: &id}
 
 		got, vErrs := req.parse()
 		if vErrs != nil {
@@ -575,7 +575,7 @@ func TestCreateTransferRequest_Parse_id(t *testing.T) {
 	})
 
 	t.Run("an omitted id parses to nil", func(t *testing.T) {
-		req := CreateTransferRequest{}
+		req := TransferCreateRequest{}
 
 		got, vErrs := req.parse()
 		if vErrs != nil {
@@ -597,7 +597,7 @@ func TestCreateTransferRequest_Parse_id(t *testing.T) {
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
-				req := CreateTransferRequest{ID: &tt.id}
+				req := TransferCreateRequest{ID: &tt.id}
 
 				_, vErrs := req.parse()
 				if len(vErrs) != 1 {
@@ -616,7 +616,7 @@ func TestCreateTransferRequest_Parse_id(t *testing.T) {
 	t.Run("an out-of-range id parses, for the service to refuse", func(t *testing.T) {
 		for _, id := range []string{"-1", new(big.Int).Lsh(big.NewInt(1), 128).String()} {
 			t.Run(id, func(t *testing.T) {
-				got, vErrs := CreateTransferRequest{ID: &id}.parse()
+				got, vErrs := TransferCreateRequest{ID: &id}.parse()
 
 				if vErrs != nil {
 					t.Fatalf("got validation errors %+v, want none", vErrs)
@@ -630,7 +630,7 @@ func TestCreateTransferRequest_Parse_id(t *testing.T) {
 
 	t.Run("a zero id is left to the ledger", func(t *testing.T) {
 		id := "0"
-		req := CreateTransferRequest{ID: &id}
+		req := TransferCreateRequest{ID: &id}
 
 		got, vErrs := req.parse()
 		if vErrs != nil {
@@ -643,11 +643,11 @@ func TestCreateTransferRequest_Parse_id(t *testing.T) {
 
 	t.Run("a mixed batch keeps each item's own id", func(t *testing.T) {
 		id := "7"
-		supplied, vErrs := CreateTransferRequest{ID: &id}.parse()
+		supplied, vErrs := TransferCreateRequest{ID: &id}.parse()
 		if vErrs != nil {
 			t.Fatalf("got validation errors %+v, want none", vErrs)
 		}
-		omitted, vErrs := CreateTransferRequest{}.parse()
+		omitted, vErrs := TransferCreateRequest{}.parse()
 		if vErrs != nil {
 			t.Fatalf("got validation errors %+v, want none", vErrs)
 		}
@@ -670,7 +670,7 @@ func TestTransferHandler_Create_existing(t *testing.T) {
 	}})
 
 	id := "2"
-	jb, _ := json.Marshal([]CreateTransferRequest{
+	jb, _ := json.Marshal([]TransferCreateRequest{
 		{},
 		{ID: &id},
 	})
@@ -684,7 +684,7 @@ func TestTransferHandler_Create_existing(t *testing.T) {
 	if res.Code != http.StatusCreated {
 		t.Errorf("got code %d, want %d", res.Code, http.StatusCreated)
 	}
-	want := CreateTransferResponse{
+	want := TransferCreateResult{
 		Created: []Transfer{
 			newTransferFromService(transfers[0]),
 			newTransferFromService(transfers[1]),

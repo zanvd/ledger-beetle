@@ -1,0 +1,1405 @@
+openapi: 3.1.0
+info:
+  description: HTTP API for the Ledger Beetle accounting ledger over TigerBeetle.
+  title: Ledger Beetle
+  version: 1.0.0
+paths:
+  /account:
+    get:
+      parameters:
+      - description: Comma-separated list of IDs, each a 128-bit unsigned integer
+          as a decimal string. Whitespace around entries is ignored and empty entries
+          are skipped, so "1, 2,3" is three IDs and "" is none.
+        in: query
+        name: id
+        schema:
+          description: Comma-separated list of IDs, each a 128-bit unsigned integer
+            as a decimal string. Whitespace around entries is ignored and empty entries
+            are skipped, so "1, 2,3" is three IDs and "" is none.
+          examples:
+          - 1,2,3
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountListResponse'
+          description: The accounts that were found. IDs that match nothing are omitted
+            rather than reported, so a shorter list than was asked for is not an error.
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+          description: The ID parameter could not be read, or named an ID the ledger
+            will not accept. The IDs arrive as one comma-separated parameter rather
+            than as a body, so there is nothing to attribute a per-field error to
+            and the single thing wrong with the list is reported instead of the 422
+            list the filter endpoints answer with.
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+            text/plain:
+              schema:
+                type: string
+          description: 'Something went wrong on the server. Key: server_error. Answered
+            as text/plain instead of JSON in the two fallback cases - an error the
+            handler did not classify, and a failure to encode the response body itself.'
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+          description: 'The server is draining and refused the request. Key: server_shut_down.'
+      summary: Look up accounts by ID
+      tags:
+      - Account
+    post:
+      requestBody:
+        content:
+          application/json:
+            schema:
+              items:
+                $ref: '#/components/schemas/AccountCreateRequest'
+              type: array
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountCreateResponse'
+          description: The request was submitted to the ledger. Every request index
+            appears in exactly one of created or failed; existing names the ones that
+            already existed with exactly the fields submitted, which is how a recognised
+            retry looks. A 201 does not mean every account was created - check failed.
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+          description: 'The request body is not a JSON array of the expected shape,
+            or carries an unknown field. Key: invalid_request.'
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+          description: 'The request was well-formed but failed validation. Key: validation_error;
+            validation_errors names every field at fault, so one response reports
+            them all rather than only the first.'
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+            text/plain:
+              schema:
+                type: string
+          description: 'Something went wrong on the server. Key: server_error. Answered
+            as text/plain instead of JSON in the two fallback cases - an error the
+            handler did not classify, and a failure to encode the response body itself.'
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+          description: 'The server is draining and refused the request. Key: server_shut_down.'
+      summary: Create accounts
+      tags:
+      - Account
+  /account/{id}/balance:
+    get:
+      parameters:
+      - description: Match this caller-defined 128-bit value, as a decimal string.
+          Omit or 0 to disable.
+        in: query
+        name: user_data_128
+        schema:
+          description: Match this caller-defined 128-bit value, as a decimal string.
+            Omit or 0 to disable.
+          examples:
+          - "0"
+          type: string
+      - description: Match this caller-defined 64-bit value. Omit or 0 to disable.
+        in: query
+        name: user_data_64
+        schema:
+          description: Match this caller-defined 64-bit value. Omit or 0 to disable.
+          minimum: 0
+          type: integer
+      - description: Match this caller-defined 32-bit value. Omit or 0 to disable.
+        in: query
+        name: user_data_32
+        schema:
+          description: Match this caller-defined 32-bit value. Omit or 0 to disable.
+          minimum: 0
+          type: integer
+      - description: Match this caller-defined type code. Omit or 0 to disable.
+        in: query
+        name: code
+        schema:
+          description: Match this caller-defined type code. Omit or 0 to disable.
+          examples:
+          - 100
+          minimum: 0
+          type: integer
+      - description: Inclusive lower bound on the commit timestamp, in nanoseconds
+          since the Unix epoch, as a decimal string.
+        in: query
+        name: timestamp_min
+        schema:
+          description: Inclusive lower bound on the commit timestamp, in nanoseconds
+            since the Unix epoch, as a decimal string.
+          examples:
+          - "1700000000000000000"
+          type: string
+      - description: Inclusive upper bound on the commit timestamp, same encoding
+          as timestamp_min.
+        in: query
+        name: timestamp_max
+        schema:
+          description: Inclusive upper bound on the commit timestamp, same encoding
+            as timestamp_min.
+          type: string
+      - description: Maximum number of results. Bounded by the ledger's own cap; omitted
+          or 0 falls back to the service default.
+        in: query
+        name: limit
+        schema:
+          description: Maximum number of results. Bounded by the ledger's own cap;
+            omitted or 0 falls back to the service default.
+          examples:
+          - 100
+          minimum: 0
+          type: integer
+      - description: 'Select the account''s debit side. Tri-state: naming neither
+          debits nor credits asks for both, which is not the same as naming both as
+          false.'
+        in: query
+        name: debits
+        schema:
+          description: 'Select the account''s debit side. Tri-state: naming neither
+            debits nor credits asks for both, which is not the same as naming both
+            as false.'
+          type: boolean
+      - description: 'Select the account''s credit side. Tri-state: naming neither
+          debits nor credits asks for both, which is not the same as naming both as
+          false.'
+        in: query
+        name: credits
+        schema:
+          description: 'Select the account''s credit side. Tri-state: naming neither
+            debits nor credits asks for both, which is not the same as naming both
+            as false.'
+          type: boolean
+      - description: Return results newest-first instead of the chronological default.
+        in: query
+        name: reversed
+        schema:
+          description: Return results newest-first instead of the chronological default.
+          type: boolean
+      - description: Account to select by, a 128-bit unsigned integer as a decimal
+          string. Required and must be non-zero.
+        in: path
+        name: id
+        required: true
+        schema:
+          description: Account to select by, a 128-bit unsigned integer as a decimal
+            string. Required and must be non-zero.
+          examples:
+          - "1"
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountBalanceListResponse'
+          description: The account's balance snapshots, each reflecting its state
+            immediately after the transfer at that timestamp. Only accounts created
+            with the history flag retain these; an account created without it has
+            none and the list comes back empty rather than as an error.
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+          description: 'The request was well-formed but failed validation. Key: validation_error;
+            validation_errors names every field at fault, so one response reports
+            them all rather than only the first.'
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+            text/plain:
+              schema:
+                type: string
+          description: 'Something went wrong on the server. Key: server_error. Answered
+            as text/plain instead of JSON in the two fallback cases - an error the
+            handler did not classify, and a failure to encode the response body itself.'
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+          description: 'The server is draining and refused the request. Key: server_shut_down.'
+      summary: List an account's historical balances
+      tags:
+      - Account
+  /account/{id}/transfer:
+    get:
+      parameters:
+      - description: Match this caller-defined 128-bit value, as a decimal string.
+          Omit or 0 to disable.
+        in: query
+        name: user_data_128
+        schema:
+          description: Match this caller-defined 128-bit value, as a decimal string.
+            Omit or 0 to disable.
+          examples:
+          - "0"
+          type: string
+      - description: Match this caller-defined 64-bit value. Omit or 0 to disable.
+        in: query
+        name: user_data_64
+        schema:
+          description: Match this caller-defined 64-bit value. Omit or 0 to disable.
+          minimum: 0
+          type: integer
+      - description: Match this caller-defined 32-bit value. Omit or 0 to disable.
+        in: query
+        name: user_data_32
+        schema:
+          description: Match this caller-defined 32-bit value. Omit or 0 to disable.
+          minimum: 0
+          type: integer
+      - description: Match this caller-defined type code. Omit or 0 to disable.
+        in: query
+        name: code
+        schema:
+          description: Match this caller-defined type code. Omit or 0 to disable.
+          examples:
+          - 100
+          minimum: 0
+          type: integer
+      - description: Inclusive lower bound on the commit timestamp, in nanoseconds
+          since the Unix epoch, as a decimal string.
+        in: query
+        name: timestamp_min
+        schema:
+          description: Inclusive lower bound on the commit timestamp, in nanoseconds
+            since the Unix epoch, as a decimal string.
+          examples:
+          - "1700000000000000000"
+          type: string
+      - description: Inclusive upper bound on the commit timestamp, same encoding
+          as timestamp_min.
+        in: query
+        name: timestamp_max
+        schema:
+          description: Inclusive upper bound on the commit timestamp, same encoding
+            as timestamp_min.
+          type: string
+      - description: Maximum number of results. Bounded by the ledger's own cap; omitted
+          or 0 falls back to the service default.
+        in: query
+        name: limit
+        schema:
+          description: Maximum number of results. Bounded by the ledger's own cap;
+            omitted or 0 falls back to the service default.
+          examples:
+          - 100
+          minimum: 0
+          type: integer
+      - description: 'Select the account''s debit side. Tri-state: naming neither
+          debits nor credits asks for both, which is not the same as naming both as
+          false.'
+        in: query
+        name: debits
+        schema:
+          description: 'Select the account''s debit side. Tri-state: naming neither
+            debits nor credits asks for both, which is not the same as naming both
+            as false.'
+          type: boolean
+      - description: 'Select the account''s credit side. Tri-state: naming neither
+          debits nor credits asks for both, which is not the same as naming both as
+          false.'
+        in: query
+        name: credits
+        schema:
+          description: 'Select the account''s credit side. Tri-state: naming neither
+            debits nor credits asks for both, which is not the same as naming both
+            as false.'
+          type: boolean
+      - description: Return results newest-first instead of the chronological default.
+        in: query
+        name: reversed
+        schema:
+          description: Return results newest-first instead of the chronological default.
+          type: boolean
+      - description: Account to select by, a 128-bit unsigned integer as a decimal
+          string. Required and must be non-zero.
+        in: path
+        name: id
+        required: true
+        schema:
+          description: Account to select by, a 128-bit unsigned integer as a decimal
+            string. Required and must be non-zero.
+          examples:
+          - "1"
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TransferListResponse'
+          description: The transfers touching the account, filtered as asked.
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+          description: 'The request was well-formed but failed validation. Key: validation_error;
+            validation_errors names every field at fault, so one response reports
+            them all rather than only the first.'
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+            text/plain:
+              schema:
+                type: string
+          description: 'Something went wrong on the server. Key: server_error. Answered
+            as text/plain instead of JSON in the two fallback cases - an error the
+            handler did not classify, and a failure to encode the response body itself.'
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+          description: 'The server is draining and refused the request. Key: server_shut_down.'
+      summary: List an account's transfers
+      tags:
+      - Transfer
+  /account/query:
+    get:
+      parameters:
+      - description: Match this caller-defined 128-bit value, as a decimal string.
+          Omit or 0 to disable.
+        in: query
+        name: user_data_128
+        schema:
+          description: Match this caller-defined 128-bit value, as a decimal string.
+            Omit or 0 to disable.
+          examples:
+          - "0"
+          type: string
+      - description: Match this caller-defined 64-bit value. Omit or 0 to disable.
+        in: query
+        name: user_data_64
+        schema:
+          description: Match this caller-defined 64-bit value. Omit or 0 to disable.
+          minimum: 0
+          type: integer
+      - description: Match this caller-defined 32-bit value. Omit or 0 to disable.
+        in: query
+        name: user_data_32
+        schema:
+          description: Match this caller-defined 32-bit value. Omit or 0 to disable.
+          minimum: 0
+          type: integer
+      - description: Match this ledger. Omit or 0 to disable.
+        in: query
+        name: ledger
+        schema:
+          description: Match this ledger. Omit or 0 to disable.
+          examples:
+          - 1
+          minimum: 0
+          type: integer
+      - description: Match this caller-defined type code. Omit or 0 to disable.
+        in: query
+        name: code
+        schema:
+          description: Match this caller-defined type code. Omit or 0 to disable.
+          examples:
+          - 100
+          minimum: 0
+          type: integer
+      - description: Inclusive lower bound on the commit timestamp, in nanoseconds
+          since the Unix epoch, as a decimal string. Timestamps exceed 2^53, so they
+          are not safe as JSON numbers.
+        in: query
+        name: timestamp_min
+        schema:
+          description: Inclusive lower bound on the commit timestamp, in nanoseconds
+            since the Unix epoch, as a decimal string. Timestamps exceed 2^53, so
+            they are not safe as JSON numbers.
+          examples:
+          - "1700000000000000000"
+          type: string
+      - description: Inclusive upper bound on the commit timestamp, same encoding
+          as timestamp_min.
+        in: query
+        name: timestamp_max
+        schema:
+          description: Inclusive upper bound on the commit timestamp, same encoding
+            as timestamp_min.
+          type: string
+      - description: Maximum number of results. Bounded by the ledger's own cap; omitted
+          or 0 falls back to the service default.
+        in: query
+        name: limit
+        schema:
+          description: Maximum number of results. Bounded by the ledger's own cap;
+            omitted or 0 falls back to the service default.
+          examples:
+          - 100
+          minimum: 0
+          type: integer
+      - description: Return results newest-first instead of the chronological default.
+        in: query
+        name: reversed
+        schema:
+          description: Return results newest-first instead of the chronological default.
+          type: boolean
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountListResponse'
+          description: The accounts matching the filter.
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+          description: 'The request was well-formed but failed validation. Key: validation_error;
+            validation_errors names every field at fault, so one response reports
+            them all rather than only the first.'
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+            text/plain:
+              schema:
+                type: string
+          description: 'Something went wrong on the server. Key: server_error. Answered
+            as text/plain instead of JSON in the two fallback cases - an error the
+            handler did not classify, and a failure to encode the response body itself.'
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+          description: 'The server is draining and refused the request. Key: server_shut_down.'
+      summary: Query accounts by filter
+      tags:
+      - Account
+  /health:
+    get:
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthCheckResponse'
+          description: The server is accepting requests.
+        "500":
+          content:
+            text/plain:
+              schema:
+                type: string
+          description: The response could not be encoded. Answered as text/plain;
+            this route never produces a JSON error body.
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthCheckResponse'
+          description: The server is draining. It keeps answering health checks while
+            in-flight requests finish, so a load balancer learns to take it out of
+            rotation from the check itself rather than from the generic error every
+            other route answers with.
+      summary: Report whether the server is accepting requests
+      tags:
+      - Health
+  /transfer:
+    get:
+      parameters:
+      - description: Comma-separated list of IDs, each a 128-bit unsigned integer
+          as a decimal string. Whitespace around entries is ignored and empty entries
+          are skipped, so "1, 2,3" is three IDs and "" is none.
+        in: query
+        name: id
+        schema:
+          description: Comma-separated list of IDs, each a 128-bit unsigned integer
+            as a decimal string. Whitespace around entries is ignored and empty entries
+            are skipped, so "1, 2,3" is three IDs and "" is none.
+          examples:
+          - 1,2,3
+          type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TransferListResponse'
+          description: The transfers that were found. IDs that match nothing are omitted
+            rather than reported, so a shorter list than was asked for is not an error.
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+          description: The ID parameter could not be read, or named an ID the ledger
+            will not accept. The IDs arrive as one comma-separated parameter rather
+            than as a body, so there is nothing to attribute a per-field error to
+            and the single thing wrong with the list is reported instead of the 422
+            list the filter endpoints answer with.
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+            text/plain:
+              schema:
+                type: string
+          description: 'Something went wrong on the server. Key: server_error. Answered
+            as text/plain instead of JSON in the two fallback cases - an error the
+            handler did not classify, and a failure to encode the response body itself.'
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+          description: 'The server is draining and refused the request. Key: server_shut_down.'
+      summary: Look up transfers by ID
+      tags:
+      - Transfer
+    post:
+      requestBody:
+        content:
+          application/json:
+            schema:
+              items:
+                $ref: '#/components/schemas/TransferCreateRequest'
+              type: array
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TransferCreateResponse'
+          description: The request was submitted to the ledger. Every request index
+            appears in exactly one of created or failed; existing names the ones that
+            already existed with exactly the fields submitted, which is how a recognised
+            retry looks. A 201 does not mean every transfer moved - check failed.
+        "400":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+          description: 'The request body is not a JSON array of the expected shape,
+            or carries an unknown field. Key: invalid_request.'
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+          description: 'The request was well-formed but failed validation. Key: validation_error;
+            validation_errors names every field at fault, so one response reports
+            them all rather than only the first.'
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+            text/plain:
+              schema:
+                type: string
+          description: 'Something went wrong on the server. Key: server_error. Answered
+            as text/plain instead of JSON in the two fallback cases - an error the
+            handler did not classify, and a failure to encode the response body itself.'
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+          description: 'The server is draining and refused the request. Key: server_shut_down.'
+      summary: Create transfers
+      tags:
+      - Transfer
+  /transfer/query:
+    get:
+      parameters:
+      - description: Match this caller-defined 128-bit value, as a decimal string.
+          Omit or 0 to disable.
+        in: query
+        name: user_data_128
+        schema:
+          description: Match this caller-defined 128-bit value, as a decimal string.
+            Omit or 0 to disable.
+          examples:
+          - "0"
+          type: string
+      - description: Match this caller-defined 64-bit value. Omit or 0 to disable.
+        in: query
+        name: user_data_64
+        schema:
+          description: Match this caller-defined 64-bit value. Omit or 0 to disable.
+          minimum: 0
+          type: integer
+      - description: Match this caller-defined 32-bit value. Omit or 0 to disable.
+        in: query
+        name: user_data_32
+        schema:
+          description: Match this caller-defined 32-bit value. Omit or 0 to disable.
+          minimum: 0
+          type: integer
+      - description: Match this ledger. Omit or 0 to disable.
+        in: query
+        name: ledger
+        schema:
+          description: Match this ledger. Omit or 0 to disable.
+          examples:
+          - 1
+          minimum: 0
+          type: integer
+      - description: Match this caller-defined type code. Omit or 0 to disable.
+        in: query
+        name: code
+        schema:
+          description: Match this caller-defined type code. Omit or 0 to disable.
+          examples:
+          - 100
+          minimum: 0
+          type: integer
+      - description: Inclusive lower bound on the commit timestamp, in nanoseconds
+          since the Unix epoch, as a decimal string. Timestamps exceed 2^53, so they
+          are not safe as JSON numbers.
+        in: query
+        name: timestamp_min
+        schema:
+          description: Inclusive lower bound on the commit timestamp, in nanoseconds
+            since the Unix epoch, as a decimal string. Timestamps exceed 2^53, so
+            they are not safe as JSON numbers.
+          examples:
+          - "1700000000000000000"
+          type: string
+      - description: Inclusive upper bound on the commit timestamp, same encoding
+          as timestamp_min.
+        in: query
+        name: timestamp_max
+        schema:
+          description: Inclusive upper bound on the commit timestamp, same encoding
+            as timestamp_min.
+          type: string
+      - description: Maximum number of results. Bounded by the ledger's own cap; omitted
+          or 0 falls back to the service default.
+        in: query
+        name: limit
+        schema:
+          description: Maximum number of results. Bounded by the ledger's own cap;
+            omitted or 0 falls back to the service default.
+          examples:
+          - 100
+          minimum: 0
+          type: integer
+      - description: Return results newest-first instead of the chronological default.
+        in: query
+        name: reversed
+        schema:
+          description: Return results newest-first instead of the chronological default.
+          type: boolean
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TransferListResponse'
+          description: The transfers matching the filter.
+        "422":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+          description: 'The request was well-formed but failed validation. Key: validation_error;
+            validation_errors names every field at fault, so one response reports
+            them all rather than only the first.'
+        "500":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+            text/plain:
+              schema:
+                type: string
+          description: 'Something went wrong on the server. Key: server_error. Answered
+            as text/plain instead of JSON in the two fallback cases - an error the
+            handler did not classify, and a failure to encode the response body itself.'
+        "503":
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorBody'
+          description: 'The server is draining and refused the request. Key: server_shut_down.'
+      summary: Query transfers by filter
+      tags:
+      - Transfer
+components:
+  schemas:
+    Account:
+      properties:
+        code:
+          description: Caller-defined account type.
+          examples:
+          - 100
+          minimum: 0
+          type: integer
+        credits_pending:
+          description: Sum of the pending transfers crediting this account, as a decimal
+            string.
+          examples:
+          - "0"
+          type: string
+        credits_posted:
+          description: Sum of the posted transfers crediting this account, as a decimal
+            string.
+          examples:
+          - "1500"
+          type: string
+        debits_pending:
+          description: Sum of the pending transfers debiting this account, as a decimal
+            string.
+          examples:
+          - "0"
+          type: string
+        debits_posted:
+          description: Sum of the posted transfers debiting this account, as a decimal
+            string.
+          examples:
+          - "1000"
+          type: string
+        flags:
+          $ref: '#/components/schemas/AccountFlags'
+        id:
+          description: Account ID, a 128-bit unsigned integer as a decimal string.
+          examples:
+          - "1"
+          type: string
+        ledger:
+          description: Ledger this account belongs to. Transfers may only move value
+            between accounts on the same ledger.
+          examples:
+          - 1
+          minimum: 0
+          type: integer
+        reserved:
+          description: Reserved by TigerBeetle for future use. Always zero.
+          examples:
+          - 0
+          minimum: 0
+          type: integer
+        timestamp:
+          description: Commit time assigned by the cluster, in nanoseconds since the
+            Unix epoch, as a decimal string.
+          examples:
+          - "1700000000000000000"
+          type: string
+        user_data_32:
+          description: Caller-defined 32-bit value. Zero when unset.
+          examples:
+          - 0
+          minimum: 0
+          type: integer
+        user_data_64:
+          description: Caller-defined 64-bit value. Zero when unset.
+          examples:
+          - 0
+          minimum: 0
+          type: integer
+        user_data_128:
+          description: Caller-defined 128-bit value, as a decimal string. Zero when
+            unset.
+          examples:
+          - "0"
+          type: string
+      type: object
+    AccountBalance:
+      properties:
+        credits_pending:
+          description: The account's pending credits immediately after the transfer
+            at this timestamp, as a decimal string.
+          examples:
+          - "0"
+          type: string
+        credits_posted:
+          description: The account's posted credits immediately after the transfer
+            at this timestamp, as a decimal string.
+          examples:
+          - "1500"
+          type: string
+        debits_pending:
+          description: The account's pending debits immediately after the transfer
+            at this timestamp, as a decimal string.
+          examples:
+          - "0"
+          type: string
+        debits_posted:
+          description: The account's posted debits immediately after the transfer
+            at this timestamp, as a decimal string.
+          examples:
+          - "1000"
+          type: string
+        timestamp:
+          description: Commit time of the transfer that produced this snapshot, in
+            nanoseconds since the Unix epoch, as a decimal string.
+          examples:
+          - "1700000000000000000"
+          type: string
+      type: object
+    AccountBalanceListResponse:
+      properties:
+        code:
+          description: Repeat of the HTTP status code.
+          type: integer
+        data:
+          items:
+            $ref: '#/components/schemas/AccountBalance'
+          type:
+          - array
+          - "null"
+      type: object
+    AccountCreateRequest:
+      properties:
+        code:
+          description: Caller-defined account type. Must be non-zero.
+          examples:
+          - 100
+          minimum: 0
+          type: integer
+        flags:
+          $ref: '#/components/schemas/AccountFlags'
+        id:
+          description: 'Idempotency key: a 128-bit unsigned integer as a decimal string.
+            Supplying one is what makes a retry safe - resubmitting an identical request
+            is recognised by its ID and reported under "existing" rather than creating
+            a second account. Omit it and the server generates one, which is convenient
+            for a caller that does not need retry-safety but leaves it no way to retry,
+            since each attempt mints a fresh ID. Generate IDs using TigerBeetle''s
+            time-based scheme (48-bit millisecond timestamp, 80 random bits) rather
+            than a random ID such as a UUIDv4: accounts are stored in an LSM tree
+            and random IDs measurably cost throughput.'
+          examples:
+          - "1"
+          type:
+          - "null"
+          - string
+        ledger:
+          description: Ledger this account belongs to. Must be non-zero.
+          examples:
+          - 1
+          minimum: 0
+          type: integer
+        timestamp:
+          description: 'The account''s own commit time, in nanoseconds since the Unix
+            epoch, as a decimal string. Belongs exclusively to the imported flag:
+            required when flags.imported is set, rejected when it is not. The ledger
+            enforces that the timestamp is in the past and strictly greater than that
+            of the last account it committed, so an import has to submit accounts
+            in ascending timestamp order; an imported transfer''s timestamp must in
+            turn be at or after that of both accounts it touches, so accounts have
+            to be imported before the transfers referencing them.'
+          examples:
+          - "1700000000000000000"
+          type:
+          - "null"
+          - string
+        user_data_32:
+          description: Caller-defined 32-bit value. Defaults to zero.
+          examples:
+          - 0
+          minimum: 0
+          type:
+          - "null"
+          - integer
+        user_data_64:
+          description: Caller-defined 64-bit value. Defaults to zero.
+          examples:
+          - 0
+          minimum: 0
+          type:
+          - "null"
+          - integer
+        user_data_128:
+          description: Caller-defined 128-bit value, as a decimal string. Defaults
+            to zero.
+          examples:
+          - "0"
+          type:
+          - "null"
+          - string
+      type: object
+    AccountCreateResponse:
+      properties:
+        code:
+          description: Repeat of the HTTP status code.
+          type: integer
+        data:
+          $ref: '#/components/schemas/AccountCreateResult'
+      type: object
+    AccountCreateResult:
+      properties:
+        created:
+          description: The accounts that were created, plus those that already existed
+            with exactly the fields submitted. Existing names the latter.
+          items:
+            $ref: '#/components/schemas/Account'
+          type:
+          - array
+          - "null"
+        existing:
+          description: The request items the ledger reported as already existing -
+            a recognised retry rather than a failure.
+          items:
+            $ref: '#/components/schemas/CreateExisting'
+          type:
+          - array
+          - "null"
+        failed:
+          description: The request items the ledger rejected, each naming why.
+          items:
+            $ref: '#/components/schemas/CreateFailure'
+          type:
+          - array
+          - "null"
+      type: object
+    AccountFlags:
+      properties:
+        closed:
+          description: The account is closed and rejects further transfers. Set by
+            a closing transfer, not on create.
+          type: boolean
+        credits_must_not_exceed_debits:
+          description: Reject any transfer that would push this account's credits
+            past its debits. Mutually exclusive with debits_must_not_exceed_credits.
+          type: boolean
+        debits_must_not_exceed_credits:
+          description: Reject any transfer that would push this account's debits past
+            its credits. Mutually exclusive with credits_must_not_exceed_debits.
+          type: boolean
+        history:
+          description: Retain a balance snapshot per transfer touching this account.
+            Only accounts created with this flag have anything to return from GET
+            /account/{id}/balance.
+          type: boolean
+        imported:
+          description: Import the account with a caller-supplied timestamp instead
+            of the cluster clock. Requires the timestamp field on create; rejected
+            without it.
+          type: boolean
+        linked:
+          description: 'Chain this account to the next one in the request: either
+            both succeed or both fail. Set it on every account of a chain but the
+            last.'
+          type: boolean
+      type: object
+    AccountListResponse:
+      properties:
+        code:
+          description: Repeat of the HTTP status code.
+          type: integer
+        data:
+          items:
+            $ref: '#/components/schemas/Account'
+          type:
+          - array
+          - "null"
+      type: object
+    CreateExisting:
+      properties:
+        created_index:
+          description: Position of the already-existing record in this response's
+            "created" list.
+          type: integer
+        index:
+          description: Position of the item in the submitted request array, zero-based.
+          type: integer
+      type: object
+    CreateFailure:
+      properties:
+        index:
+          description: Position of the failed item in the submitted request array,
+            zero-based.
+          type: integer
+        key:
+          description: Machine-readable reason the ledger rejected the item, e.g.
+            "exists_with_different_flags".
+          examples:
+          - exists_with_different_flags
+          type: string
+        message:
+          description: Human-readable description of the failure.
+          type: string
+      type: object
+    ErrorBody:
+      properties:
+        key:
+          description: Machine-readable error key, e.g. "invalid_request", "validation_error",
+            "server_error" or "server_shut_down".
+          examples:
+          - validation_error
+          type: string
+        message:
+          description: Human-readable description of the error.
+          examples:
+          - failed to validate request
+          type: string
+        validation_errors:
+          description: One entry per field that failed validation. Null unless the
+            error is a validation failure.
+          items:
+            $ref: '#/components/schemas/ValidationError'
+          type:
+          - array
+          - "null"
+      type: object
+    HealthCheckResponse:
+      properties:
+        code:
+          description: Repeat of the HTTP status code.
+          type: integer
+        data:
+          $ref: '#/components/schemas/HealthResponse'
+      type: object
+    HealthResponse:
+      properties:
+        status:
+          description: '"serving" while the server accepts requests, "not_serving"
+            while it drains. A draining server answers 503 with "not_serving" so a
+            load balancer takes it out of rotation while in-flight requests finish.'
+          enum:
+          - serving
+          - not_serving
+          examples:
+          - serving
+          type: string
+      type: object
+    Transfer:
+      properties:
+        amount:
+          description: Amount moved, a 128-bit unsigned integer as a decimal string.
+          examples:
+          - "1000"
+          type: string
+        code:
+          description: Caller-defined transfer type.
+          examples:
+          - 100
+          minimum: 0
+          type: integer
+        credit_account_id:
+          description: ID of the account credited, as a decimal string.
+          examples:
+          - "2"
+          type: string
+        debit_account_id:
+          description: ID of the account debited, as a decimal string.
+          examples:
+          - "1"
+          type: string
+        flags:
+          $ref: '#/components/schemas/TransferFlags'
+        id:
+          description: Transfer ID, a 128-bit unsigned integer as a decimal string.
+          examples:
+          - "1"
+          type: string
+        ledger:
+          description: Ledger the transfer moved value on. Both accounts must be on
+            it.
+          examples:
+          - 1
+          minimum: 0
+          type: integer
+        pending_id:
+          description: ID of the pending transfer this one posts or voids, as a decimal
+            string. Zero unless flags.post_pending_transfer or flags.void_pending_transfer
+            is set.
+          examples:
+          - "0"
+          type: string
+        timeout:
+          description: Seconds a pending transfer stays pending before the ledger
+            voids it automatically. Zero unless flags.pending is set.
+          examples:
+          - 0
+          minimum: 0
+          type: integer
+        timestamp:
+          description: Commit time assigned by the cluster, in nanoseconds since the
+            Unix epoch, as a decimal string.
+          examples:
+          - "1700000000000000000"
+          type: string
+        user_data_32:
+          description: Caller-defined 32-bit value. Zero when unset.
+          examples:
+          - 0
+          minimum: 0
+          type: integer
+        user_data_64:
+          description: Caller-defined 64-bit value. Zero when unset.
+          examples:
+          - 0
+          minimum: 0
+          type: integer
+        user_data_128:
+          description: Caller-defined 128-bit value, as a decimal string. Zero when
+            unset.
+          examples:
+          - "0"
+          type: string
+      type: object
+    TransferCreateRequest:
+      properties:
+        amount:
+          description: Amount to move, a 128-bit unsigned integer as a decimal string.
+          examples:
+          - "1000"
+          type:
+          - "null"
+          - string
+        code:
+          description: Caller-defined transfer type. Must be non-zero.
+          examples:
+          - 100
+          minimum: 0
+          type:
+          - "null"
+          - integer
+        credit_account_id:
+          description: ID of the account to credit, as a decimal string. Required
+            except when posting or voiding a pending transfer.
+          examples:
+          - "2"
+          type:
+          - "null"
+          - string
+        debit_account_id:
+          description: ID of the account to debit, as a decimal string. Required except
+            when posting or voiding a pending transfer.
+          examples:
+          - "1"
+          type:
+          - "null"
+          - string
+        flags:
+          $ref: '#/components/schemas/TransferFlags'
+        id:
+          description: 'Idempotency key: a 128-bit unsigned integer as a decimal string.
+            Supplying one is what makes a retry safe - resubmitting an identical request
+            is recognised by its ID and reported under "existing" rather than moving
+            the money a second time. Omit it and the server generates one, which is
+            convenient for a caller that does not need retry-safety but leaves it
+            no way to retry, since each attempt mints a fresh ID. Generate IDs using
+            TigerBeetle''s time-based scheme (48-bit millisecond timestamp, 80 random
+            bits) rather than a random ID such as a UUIDv4: transfers are stored in
+            an LSM tree and random IDs measurably cost throughput.'
+          examples:
+          - "1"
+          type:
+          - "null"
+          - string
+        ledger:
+          description: Ledger to move value on. Both accounts must be on it. Must
+            be non-zero.
+          examples:
+          - 1
+          minimum: 0
+          type:
+          - "null"
+          - integer
+        pending_id:
+          description: ID of the pending transfer to post or void, as a decimal string.
+            Required with flags.post_pending_transfer or flags.void_pending_transfer,
+            rejected otherwise.
+          type:
+          - "null"
+          - string
+        timeout:
+          description: Seconds a pending transfer stays pending before the ledger
+            voids it automatically. Only valid with flags.pending, and never with
+            flags.imported.
+          minimum: 0
+          type:
+          - "null"
+          - integer
+        timestamp:
+          description: 'The transfer''s own commit time, in nanoseconds since the
+            Unix epoch, as a decimal string. Belongs exclusively to the imported flag:
+            required when flags.imported is set, rejected when it is not. The ledger
+            enforces that the timestamp is in the past, strictly greater than that
+            of the last transfer it committed, and at or after that of both accounts
+            the transfer touches - so accounts have to be imported (or already exist)
+            before the transfers referencing them, and transfers have to be submitted
+            in ascending timestamp order.'
+          examples:
+          - "1700000000000000000"
+          type:
+          - "null"
+          - string
+        user_data_32:
+          description: Caller-defined 32-bit value. Defaults to zero.
+          examples:
+          - 0
+          minimum: 0
+          type:
+          - "null"
+          - integer
+        user_data_64:
+          description: Caller-defined 64-bit value. Defaults to zero.
+          examples:
+          - 0
+          minimum: 0
+          type:
+          - "null"
+          - integer
+        user_data_128:
+          description: Caller-defined 128-bit value, as a decimal string. Defaults
+            to zero.
+          examples:
+          - "0"
+          type:
+          - "null"
+          - string
+      type: object
+    TransferCreateResponse:
+      properties:
+        code:
+          description: Repeat of the HTTP status code.
+          type: integer
+        data:
+          $ref: '#/components/schemas/TransferCreateResult'
+      type: object
+    TransferCreateResult:
+      properties:
+        created:
+          description: The transfers that were created, plus those that already existed
+            with exactly the fields submitted. Existing names the latter.
+          items:
+            $ref: '#/components/schemas/Transfer'
+          type:
+          - array
+          - "null"
+        existing:
+          description: The request items the ledger reported as already existing -
+            a recognised retry rather than a failure.
+          items:
+            $ref: '#/components/schemas/CreateExisting'
+          type:
+          - array
+          - "null"
+        failed:
+          description: The request items the ledger rejected, each naming why.
+          items:
+            $ref: '#/components/schemas/CreateFailure'
+          type:
+          - array
+          - "null"
+      type: object
+    TransferFlags:
+      properties:
+        balancing_credit:
+          description: Transfer at most amount, reduced to whatever the credit account's
+            balance allows.
+          type: boolean
+        balancing_debit:
+          description: Transfer at most amount, reduced to whatever the debit account's
+            balance allows.
+          type: boolean
+        closing_credit:
+          description: Close the credit account once this transfer commits. Requires
+            flags.pending.
+          type: boolean
+        closing_debit:
+          description: Close the debit account once this transfer commits. Requires
+            flags.pending.
+          type: boolean
+        imported:
+          description: Import the transfer with a caller-supplied timestamp instead
+            of the cluster clock. Requires the timestamp field on create; rejected
+            without it, and cannot be combined with a timeout.
+          type: boolean
+        linked:
+          description: 'Chain this transfer to the next one in the request: either
+            both succeed or both fail. Set it on every transfer of a chain but the
+            last.'
+          type: boolean
+        pending:
+          description: Reserve the amount instead of moving it. A pending transfer
+            is later posted or voided, or expires once its timeout elapses.
+          type: boolean
+        post_pending_transfer:
+          description: Post the pending transfer named by pending_id, moving the reserved
+            amount for real.
+          type: boolean
+        void_pending_transfer:
+          description: Void the pending transfer named by pending_id, releasing the
+            reserved amount.
+          type: boolean
+      type: object
+    TransferListResponse:
+      properties:
+        code:
+          description: Repeat of the HTTP status code.
+          type: integer
+        data:
+          items:
+            $ref: '#/components/schemas/Transfer'
+          type:
+          - array
+          - "null"
+      type: object
+    ValidationError:
+      properties:
+        field:
+          description: Human-readable name of the field that failed validation.
+          examples:
+          - Account ID
+          type: string
+        index:
+          description: Position of the offending item in the submitted request array,
+            zero-based. Zero for a request that is not an array, such as a filter
+            endpoint.
+          type: integer
+        key:
+          description: Machine-readable name of the field that failed validation,
+            matching its JSON or query-parameter name.
+          examples:
+          - id
+          type: string
+        message:
+          description: Human-readable description of what is wrong with the field.
+          examples:
+          - is not an integer
+          type: string
+      type: object
+tags:
+- description: Creating, looking up and querying accounts, and reading their balance
+    history.
+  name: Account
+- description: Creating, looking up and querying transfers, including the transfers
+    touching one account.
+  name: Transfer
+- description: Liveness and drain status, for load balancers and orchestrators.
+  name: Health

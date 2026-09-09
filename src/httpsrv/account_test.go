@@ -35,7 +35,7 @@ func TestAccountHandler_Create(t *testing.T) {
 		expectedCode     int
 		expectedKey      string
 		expectedValidErr *expectedValidationErr
-		expectedRes      *CreateAccountResponse
+		expectedRes      *AccountCreateResult
 	}{
 		{
 			name: "successfully creates accounts",
@@ -50,7 +50,7 @@ func TestAccountHandler_Create(t *testing.T) {
 				accounts[2].Ledger = 3
 				accounts[2].Code = 30
 
-				jb, _ := json.Marshal([]CreateAccountReq{
+				jb, _ := json.Marshal([]AccountCreateRequest{
 					{
 						UserData128: &ud128,
 						UserData64:  &ud64,
@@ -91,7 +91,7 @@ func TestAccountHandler_Create(t *testing.T) {
 				}, nil
 			},
 			expectedCode: http.StatusCreated,
-			expectedRes: &CreateAccountResponse{
+			expectedRes: &AccountCreateResult{
 				Created: []Account{
 					newAccountFromService(accounts[0]),
 					newAccountFromService(accounts[1]),
@@ -119,7 +119,7 @@ func TestAccountHandler_Create(t *testing.T) {
 			name: "handles a UserData128 conversion error",
 			body: func() io.Reader {
 				ud128 := "abc"
-				jb, _ := json.Marshal([]CreateAccountReq{
+				jb, _ := json.Marshal([]AccountCreateRequest{
 					{UserData128: &ud128, Ledger: 1, Code: 10},
 				})
 				return bytes.NewBuffer(jb)
@@ -134,7 +134,7 @@ func TestAccountHandler_Create(t *testing.T) {
 			name: "a validation error in a later batch item reports its original index",
 			body: func() io.Reader {
 				badUD128 := "not-a-number"
-				jb, _ := json.Marshal([]CreateAccountReq{
+				jb, _ := json.Marshal([]AccountCreateRequest{
 					{Ledger: 1, Code: 10},
 					{Ledger: 1, Code: 10},
 					{UserData128: &badUD128, Ledger: 1, Code: 10},
@@ -150,7 +150,7 @@ func TestAccountHandler_Create(t *testing.T) {
 		{
 			name: "handles a service error",
 			body: func() io.Reader {
-				jb, _ := json.Marshal([]CreateAccountReq{
+				jb, _ := json.Marshal([]AccountCreateRequest{
 					{
 						Ledger: 1,
 						Code:   10,
@@ -219,8 +219,8 @@ func TestAccountHandler_Create(t *testing.T) {
 	}
 }
 
-func TestCreateAccountReq_Parse(t *testing.T) {
-	req := CreateAccountReq{
+func TestAccountCreateRequest_Parse(t *testing.T) {
+	req := AccountCreateRequest{
 		Ledger: 7,
 		Code:   3,
 		Flags:  AccountFlags{DebitsMustNotExceedCredits: true, History: true},
@@ -243,10 +243,10 @@ func TestCreateAccountReq_Parse(t *testing.T) {
 	}
 }
 
-func TestCreateAccountReq_Parse_id(t *testing.T) {
+func TestAccountCreateRequest_Parse_id(t *testing.T) {
 	t.Run("a supplied id is parsed", func(t *testing.T) {
 		id := "340282366920938463463374607431768211454"
-		req := CreateAccountReq{ID: &id, Ledger: 1, Code: 1}
+		req := AccountCreateRequest{ID: &id, Ledger: 1, Code: 1}
 
 		got, vErrs := req.parse()
 		if vErrs != nil {
@@ -261,7 +261,7 @@ func TestCreateAccountReq_Parse_id(t *testing.T) {
 	})
 
 	t.Run("an omitted id parses to nil", func(t *testing.T) {
-		req := CreateAccountReq{Ledger: 1, Code: 1}
+		req := AccountCreateRequest{Ledger: 1, Code: 1}
 
 		got, vErrs := req.parse()
 		if vErrs != nil {
@@ -283,7 +283,7 @@ func TestCreateAccountReq_Parse_id(t *testing.T) {
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
-				req := CreateAccountReq{ID: &tt.id, Ledger: 1, Code: 1}
+				req := AccountCreateRequest{ID: &tt.id, Ledger: 1, Code: 1}
 
 				_, vErrs := req.parse()
 				if len(vErrs) != 1 {
@@ -302,7 +302,7 @@ func TestCreateAccountReq_Parse_id(t *testing.T) {
 	t.Run("an out-of-range id parses, for the service to refuse", func(t *testing.T) {
 		for _, id := range []string{"-1", new(big.Int).Lsh(big.NewInt(1), 128).String()} {
 			t.Run(id, func(t *testing.T) {
-				got, vErrs := CreateAccountReq{ID: &id, Ledger: 1, Code: 1}.parse()
+				got, vErrs := AccountCreateRequest{ID: &id, Ledger: 1, Code: 1}.parse()
 
 				if vErrs != nil {
 					t.Fatalf("got validation errors %+v, want none", vErrs)
@@ -316,7 +316,7 @@ func TestCreateAccountReq_Parse_id(t *testing.T) {
 
 	t.Run("a zero id is left to the ledger", func(t *testing.T) {
 		id := "0"
-		req := CreateAccountReq{ID: &id, Ledger: 1, Code: 1}
+		req := AccountCreateRequest{ID: &id, Ledger: 1, Code: 1}
 
 		got, vErrs := req.parse()
 		if vErrs != nil {
@@ -329,7 +329,7 @@ func TestCreateAccountReq_Parse_id(t *testing.T) {
 
 	t.Run("a mixed batch keeps each item's own id", func(t *testing.T) {
 		id := "7"
-		reqs := []CreateAccountReq{
+		reqs := []AccountCreateRequest{
 			{ID: &id, Ledger: 1, Code: 1},
 			{Ledger: 1, Code: 1},
 		}
@@ -351,12 +351,12 @@ func TestCreateAccountReq_Parse_id(t *testing.T) {
 	})
 }
 
-func TestCreateAccountReq_Parse_timestamp(t *testing.T) {
+func TestAccountCreateRequest_Parse_timestamp(t *testing.T) {
 	const historical = "1700000000000000000"
 
 	t.Run("an imported account carries its timestamp and flag through", func(t *testing.T) {
 		ts := historical
-		req := CreateAccountReq{
+		req := AccountCreateRequest{
 			Ledger:    1,
 			Code:      1,
 			Flags:     AccountFlags{Imported: true},
@@ -376,7 +376,7 @@ func TestCreateAccountReq_Parse_timestamp(t *testing.T) {
 	})
 
 	t.Run("a non-imported account parses to a zero timestamp", func(t *testing.T) {
-		req := CreateAccountReq{Ledger: 1, Code: 1}
+		req := AccountCreateRequest{Ledger: 1, Code: 1}
 
 		got, vErrs := req.parse()
 		if vErrs != nil {
@@ -389,7 +389,7 @@ func TestCreateAccountReq_Parse_timestamp(t *testing.T) {
 
 	t.Run("a timestamp without the imported flag parses and is passed down", func(t *testing.T) {
 		ts := historical
-		req := CreateAccountReq{Ledger: 1, Code: 1, Timestamp: &ts}
+		req := AccountCreateRequest{Ledger: 1, Code: 1, Timestamp: &ts}
 
 		got, vErrs := req.parse()
 		if vErrs != nil {
@@ -401,7 +401,7 @@ func TestCreateAccountReq_Parse_timestamp(t *testing.T) {
 	})
 
 	t.Run("the imported flag without a timestamp parses and is passed down", func(t *testing.T) {
-		req := CreateAccountReq{Ledger: 1, Code: 1, Flags: AccountFlags{Imported: true}}
+		req := AccountCreateRequest{Ledger: 1, Code: 1, Flags: AccountFlags{Imported: true}}
 
 		got, vErrs := req.parse()
 		if vErrs != nil {
@@ -428,7 +428,7 @@ func TestCreateAccountReq_Parse_timestamp(t *testing.T) {
 		}
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
-				req := CreateAccountReq{
+				req := AccountCreateRequest{
 					Ledger:    1,
 					Code:      1,
 					Flags:     AccountFlags{Imported: true},
@@ -453,7 +453,7 @@ func TestCreateAccountReq_Parse_timestamp(t *testing.T) {
 func TestAccountHandler_Create_imported(t *testing.T) {
 	const historical = "1700000000000000000"
 
-	body := func(reqs ...CreateAccountReq) io.Reader {
+	body := func(reqs ...AccountCreateRequest) io.Reader {
 		jb, err := json.Marshal(reqs)
 		if err != nil {
 			t.Fatalf("error marshalling request: %v", err)
@@ -472,8 +472,8 @@ func TestAccountHandler_Create_imported(t *testing.T) {
 
 		first, second := historical, "1700000000000000001"
 		r := httptest.NewRequest(http.MethodPost, "/account", body(
-			CreateAccountReq{Ledger: 1, Code: 1, Flags: AccountFlags{Imported: true}, Timestamp: &first},
-			CreateAccountReq{Ledger: 1, Code: 1, Flags: AccountFlags{Imported: true}, Timestamp: &second},
+			AccountCreateRequest{Ledger: 1, Code: 1, Flags: AccountFlags{Imported: true}, Timestamp: &first},
+			AccountCreateRequest{Ledger: 1, Code: 1, Flags: AccountFlags{Imported: true}, Timestamp: &second},
 		))
 
 		if _, err := h.Create(r); err != nil {
@@ -510,8 +510,8 @@ func TestAccountHandler_Create_imported(t *testing.T) {
 		})
 
 		r := httptest.NewRequest(http.MethodPost, "/account", body(
-			CreateAccountReq{Ledger: 1, Code: 1, Flags: AccountFlags{Imported: true}},
-			CreateAccountReq{Ledger: 1, Code: 1},
+			AccountCreateRequest{Ledger: 1, Code: 1, Flags: AccountFlags{Imported: true}},
+			AccountCreateRequest{Ledger: 1, Code: 1},
 		))
 
 		_, err := h.Create(r)
@@ -542,7 +542,7 @@ func TestAccountHandler_Create_existing(t *testing.T) {
 	}})
 
 	id := "2"
-	jb, _ := json.Marshal([]CreateAccountReq{
+	jb, _ := json.Marshal([]AccountCreateRequest{
 		{Ledger: 1, Code: 10},
 		{ID: &id, Ledger: 1, Code: 10},
 	})
@@ -556,7 +556,7 @@ func TestAccountHandler_Create_existing(t *testing.T) {
 	if res.Code != http.StatusCreated {
 		t.Errorf("got code %d, want %d", res.Code, http.StatusCreated)
 	}
-	want := CreateAccountResponse{
+	want := AccountCreateResult{
 		Created: []Account{
 			newAccountFromService(accounts[0]),
 			newAccountFromService(accounts[1]),

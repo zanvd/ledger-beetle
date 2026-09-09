@@ -101,9 +101,9 @@ func (c *client) decode(ctx context.Context, t *testing.T, method, path string, 
 	}
 }
 
-func (c *client) createAccounts(ctx context.Context, t *testing.T, reqs []lbhttp.CreateAccountReq) lbhttp.CreateAccountResponse {
+func (c *client) createAccounts(ctx context.Context, t *testing.T, reqs []lbhttp.AccountCreateRequest) lbhttp.AccountCreateResult {
 	t.Helper()
-	var out lbhttp.CreateAccountResponse
+	var out lbhttp.AccountCreateResult
 	c.decode(ctx, t, http.MethodPost, "/account", reqs, &out)
 	return out
 }
@@ -126,9 +126,9 @@ func (c *client) getAccountBalances(ctx context.Context, t *testing.T, id string
 	return out
 }
 
-func (c *client) createTransfers(ctx context.Context, t *testing.T, reqs []lbhttp.CreateTransferRequest) lbhttp.CreateTransferResponse {
+func (c *client) createTransfers(ctx context.Context, t *testing.T, reqs []lbhttp.TransferCreateRequest) lbhttp.TransferCreateResult {
 	t.Helper()
-	var out lbhttp.CreateTransferResponse
+	var out lbhttp.TransferCreateResult
 	c.decode(ctx, t, http.MethodPost, "/transfer", reqs, &out)
 	return out
 }

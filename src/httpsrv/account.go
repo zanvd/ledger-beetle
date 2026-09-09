@@ -11,20 +11,24 @@ import (
 	"ledger-beetle/logging"
 )
 
+// Account is one account as the ledger holds it. Every 128-bit field, and the
+// timestamp, is carried as a decimal string rather than a JSON number: the
+// values run past the 2^53 a JSON number is safely representable in, so a
+// client parsing numbers as doubles would silently round them.
 type Account struct {
-	ID             string       `json:"id"`
-	DebitsPending  string       `json:"debits_pending"`
-	DebitsPosted   string       `json:"debits_posted"`
-	CreditsPending string       `json:"credits_pending"`
-	CreditsPosted  string       `json:"credits_posted"`
-	UserData128    string       `json:"user_data_128"`
-	UserData64     uint64       `json:"user_data_64"`
-	UserData32     uint32       `json:"user_data_32"`
-	Reserved       uint32       `json:"reserved"`
-	Ledger         uint32       `json:"ledger"`
-	Code           uint16       `json:"code"`
+	ID             string       `json:"id" description:"Account ID, a 128-bit unsigned integer as a decimal string." example:"1"`
+	DebitsPending  string       `json:"debits_pending" description:"Sum of the pending transfers debiting this account, as a decimal string." example:"0"`
+	DebitsPosted   string       `json:"debits_posted" description:"Sum of the posted transfers debiting this account, as a decimal string." example:"1000"`
+	CreditsPending string       `json:"credits_pending" description:"Sum of the pending transfers crediting this account, as a decimal string." example:"0"`
+	CreditsPosted  string       `json:"credits_posted" description:"Sum of the posted transfers crediting this account, as a decimal string." example:"1500"`
+	UserData128    string       `json:"user_data_128" description:"Caller-defined 128-bit value, as a decimal string. Zero when unset." example:"0"`
+	UserData64     uint64       `json:"user_data_64" description:"Caller-defined 64-bit value. Zero when unset." example:"0"`
+	UserData32     uint32       `json:"user_data_32" description:"Caller-defined 32-bit value. Zero when unset." example:"0"`
+	Reserved       uint32       `json:"reserved" description:"Reserved by TigerBeetle for future use. Always zero." example:"0"`
+	Ledger         uint32       `json:"ledger" description:"Ledger this account belongs to. Transfers may only move value between accounts on the same ledger." example:"1"`
+	Code           uint16       `json:"code" description:"Caller-defined account type." example:"100"`
 	Flags          AccountFlags `json:"flags"`
-	Timestamp      string       `json:"timestamp"`
+	Timestamp      string       `json:"timestamp" description:"Commit time assigned by the cluster, in nanoseconds since the Unix epoch, as a decimal string." example:"1700000000000000000"`
 }
 
 func newAccountFromService(a account.Account) Account {
@@ -48,12 +52,12 @@ func newAccountFromService(a account.Account) Account {
 // AccountFlags mirrors TigerBeetle's account flags bitmask
 // (see https://docs.tigerbeetle.com/reference/account/#flags).
 type AccountFlags struct {
-	Linked                     bool `json:"linked"`
-	DebitsMustNotExceedCredits bool `json:"debits_must_not_exceed_credits"`
-	CreditsMustNotExceedDebits bool `json:"credits_must_not_exceed_debits"`
-	History                    bool `json:"history"`
-	Imported                   bool `json:"imported"`
-	Closed                     bool `json:"closed"`
+	Linked                     bool `json:"linked" description:"Chain this account to the next one in the request: either both succeed or both fail. Set it on every account of a chain but the last."`
+	DebitsMustNotExceedCredits bool `json:"debits_must_not_exceed_credits" description:"Reject any transfer that would push this account's debits past its credits. Mutually exclusive with credits_must_not_exceed_debits."`
+	CreditsMustNotExceedDebits bool `json:"credits_must_not_exceed_debits" description:"Reject any transfer that would push this account's credits past its debits. Mutually exclusive with debits_must_not_exceed_credits."`
+	History                    bool `json:"history" description:"Retain a balance snapshot per transfer touching this account. Only accounts created with this flag have anything to return from GET /account/{id}/balance."`
+	Imported                   bool `json:"imported" description:"Import the account with a caller-supplied timestamp instead of the cluster clock. Requires the timestamp field on create; rejected without it."`
+	Closed                     bool `json:"closed" description:"The account is closed and rejects further transfers. Set by a closing transfer, not on create."`
 }
 
 // bits returns each flag paired with its TigerBeetle bit position, declared
@@ -90,7 +94,7 @@ func newAccountHandler(as accountService) *accountHandler {
 	}
 }
 
-type CreateAccountReq struct {
+type AccountCreateRequest struct {
 	// ID is the account's idempotency key. Supplying one is what makes a
 	// retry safe: if a create's response is lost, resubmitting the identical
 	// request is recognised by its ID and reported as existing rather than
@@ -105,14 +109,14 @@ type CreateAccountReq struct {
 	//
 	// A caller generating its own should follow TigerBeetle's time-based
 	// scheme (48-bit millisecond timestamp, 80 random bits) rather than a
-	// random ID such as a UUIDv4 — the ledger stores accounts in an LSM tree
+	// random ID such as a UUIDv4 - the ledger stores accounts in an LSM tree
 	// and random IDs measurably cost throughput.
-	ID          *string      `json:"id,omitempty"`
-	UserData128 *string      `json:"user_data_128,omitempty"`
-	UserData64  *uint64      `json:"user_data_64,omitempty"`
-	UserData32  *uint32      `json:"user_data_32,omitempty"`
-	Ledger      uint32       `json:"ledger"`
-	Code        uint16       `json:"code"`
+	ID          *string      `json:"id,omitempty" description:"Idempotency key: a 128-bit unsigned integer as a decimal string. Supplying one is what makes a retry safe - resubmitting an identical request is recognised by its ID and reported under \"existing\" rather than creating a second account. Omit it and the server generates one, which is convenient for a caller that does not need retry-safety but leaves it no way to retry, since each attempt mints a fresh ID. Generate IDs using TigerBeetle's time-based scheme (48-bit millisecond timestamp, 80 random bits) rather than a random ID such as a UUIDv4: accounts are stored in an LSM tree and random IDs measurably cost throughput." example:"1"`
+	UserData128 *string      `json:"user_data_128,omitempty" description:"Caller-defined 128-bit value, as a decimal string. Defaults to zero." example:"0"`
+	UserData64  *uint64      `json:"user_data_64,omitempty" description:"Caller-defined 64-bit value. Defaults to zero." example:"0"`
+	UserData32  *uint32      `json:"user_data_32,omitempty" description:"Caller-defined 32-bit value. Defaults to zero." example:"0"`
+	Ledger      uint32       `json:"ledger" description:"Ledger this account belongs to. Must be non-zero." example:"1"`
+	Code        uint16       `json:"code" description:"Caller-defined account type. Must be non-zero." example:"100"`
 	Flags       AccountFlags `json:"flags"`
 	// Timestamp is the account's own commit time, in nanoseconds since the
 	// Unix epoch as a decimal string. It belongs exclusively to the imported
@@ -136,10 +140,10 @@ type CreateAccountReq struct {
 	// on every account but the last buys that atomicity, at the cost of
 	// capping the request at one TigerBeetle batch, since a chain too long to
 	// be submitted in one is failed rather than split (see chunk.Plan).
-	Timestamp *string `json:"timestamp,omitempty"`
+	Timestamp *string `json:"timestamp,omitempty" description:"The account's own commit time, in nanoseconds since the Unix epoch, as a decimal string. Belongs exclusively to the imported flag: required when flags.imported is set, rejected when it is not. The ledger enforces that the timestamp is in the past and strictly greater than that of the last account it committed, so an import has to submit accounts in ascending timestamp order; an imported transfer's timestamp must in turn be at or after that of both accounts it touches, so accounts have to be imported before the transfers referencing them." example:"1700000000000000000"`
 }
 
-func (r CreateAccountReq) parse() (*account.Account, []validationErr) {
+func (r AccountCreateRequest) parse() (*account.Account, []validationErr) {
 	var vErr *validationErr
 	var vErrs []validationErr
 	// Only the format is checked here. An ID of zero or of the maximum
@@ -178,25 +182,25 @@ func (r CreateAccountReq) parse() (*account.Account, []validationErr) {
 	}, vErrs
 }
 
-// CreateAccountResponse reports the outcome of every account in the request.
+// AccountCreateResult reports the outcome of every account in the request.
 // Every request index appears in exactly one of Created or Failed.
 //
 // Created also holds the accounts that already existed with exactly the fields
 // submitted, which is how a recognised retry looks; Existing names those. See
 // CreateExisting.
-type CreateAccountResponse struct {
-	Created  []Account        `json:"created"`
-	Existing []CreateExisting `json:"existing"`
-	Failed   []CreateFailure  `json:"failed"`
+type AccountCreateResult struct {
+	Created  []Account        `json:"created" description:"The accounts that were created, plus those that already existed with exactly the fields submitted. Existing names the latter."`
+	Existing []CreateExisting `json:"existing" description:"The request items the ledger reported as already existing - a recognised retry rather than a failure."`
+	Failed   []CreateFailure  `json:"failed" description:"The request items the ledger rejected, each naming why."`
 }
 
-func (h *accountHandler) Create(r *http.Request) (*response[CreateAccountResponse], error) {
+func (h *accountHandler) Create(r *http.Request) (*response[AccountCreateResult], error) {
 	logger := logging.LoggerFromContext(r.Context())
 
 	dec := json.NewDecoder(r.Body)
 	dec.DisallowUnknownFields()
 
-	var req []CreateAccountReq
+	var req []AccountCreateRequest
 	if err := dec.Decode(&req); err != nil {
 		logger.WarnContext(r.Context(), "error decoding body", "error", err)
 		return nil, newHandlerError(http.StatusBadRequest, "invalid_request", "invalid request")
@@ -224,7 +228,7 @@ func (h *accountHandler) Create(r *http.Request) (*response[CreateAccountRespons
 		return nil, newServiceError(r.Context(), err, "error creating accounts")
 	}
 
-	resp := CreateAccountResponse{
+	resp := AccountCreateResult{
 		Created:  make([]Account, 0, len(res.Created)),
 		Existing: make([]CreateExisting, 0, len(res.Existing)),
 		Failed:   make([]CreateFailure, 0, len(res.Failed)),
@@ -246,7 +250,7 @@ func (h *accountHandler) Create(r *http.Request) (*response[CreateAccountRespons
 		})
 	}
 
-	return &response[CreateAccountResponse]{
+	return &response[AccountCreateResult]{
 		Code: http.StatusCreated,
 		Data: resp,
 	}, nil
@@ -286,11 +290,11 @@ func (h *accountHandler) List(r *http.Request) (*response[[]Account], error) {
 // retain these snapshots. An account created without it has none, and the
 // endpoint returns an empty list rather than an error.
 type AccountBalance struct {
-	DebitsPending  string `json:"debits_pending"`
-	DebitsPosted   string `json:"debits_posted"`
-	CreditsPending string `json:"credits_pending"`
-	CreditsPosted  string `json:"credits_posted"`
-	Timestamp      string `json:"timestamp"`
+	DebitsPending  string `json:"debits_pending" description:"The account's pending debits immediately after the transfer at this timestamp, as a decimal string." example:"0"`
+	DebitsPosted   string `json:"debits_posted" description:"The account's posted debits immediately after the transfer at this timestamp, as a decimal string." example:"1000"`
+	CreditsPending string `json:"credits_pending" description:"The account's pending credits immediately after the transfer at this timestamp, as a decimal string." example:"0"`
+	CreditsPosted  string `json:"credits_posted" description:"The account's posted credits immediately after the transfer at this timestamp, as a decimal string." example:"1500"`
+	Timestamp      string `json:"timestamp" description:"Commit time of the transfer that produced this snapshot, in nanoseconds since the Unix epoch, as a decimal string." example:"1700000000000000000"`
 }
 
 func newAccountBalanceFromService(b account.Balance) AccountBalance {

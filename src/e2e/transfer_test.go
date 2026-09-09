@@ -16,7 +16,7 @@ func TestTransferCreateAndList(t *testing.T) {
 	ctx := context.Background()
 	c := newClient(baseURL)
 
-	accRes := c.createAccounts(ctx, t, []lbhttp.CreateAccountReq{
+	accRes := c.createAccounts(ctx, t, []lbhttp.AccountCreateRequest{
 		{Ledger: testLedger, Code: 1},
 		{Ledger: testLedger, Code: 1},
 	})
@@ -27,7 +27,7 @@ func TestTransferCreateAndList(t *testing.T) {
 
 	t.Run("a transfer moves balance between two accounts and can be listed", func(t *testing.T) {
 		amount := "100"
-		txRes := c.createTransfers(ctx, t, []lbhttp.CreateTransferRequest{
+		txRes := c.createTransfers(ctx, t, []lbhttp.TransferCreateRequest{
 			{
 				DebitAccountID:  &debitID,
 				CreditAccountID: &creditID,
@@ -71,7 +71,7 @@ func TestTransferFailureCases(t *testing.T) {
 	c := newClient(baseURL)
 
 	t.Run("a transfer to a non-existent debit account fails", func(t *testing.T) {
-		accRes := c.createAccounts(ctx, t, []lbhttp.CreateAccountReq{{Ledger: testLedger, Code: 1}})
+		accRes := c.createAccounts(ctx, t, []lbhttp.AccountCreateRequest{{Ledger: testLedger, Code: 1}})
 		if len(accRes.Created) != 1 {
 			t.Fatalf("got %d created accounts, want 1 (failed: %+v)", len(accRes.Created), accRes.Failed)
 		}
@@ -79,7 +79,7 @@ func TestTransferFailureCases(t *testing.T) {
 		debitID := randomID()
 		amount := "10"
 
-		txRes := c.createTransfers(ctx, t, []lbhttp.CreateTransferRequest{
+		txRes := c.createTransfers(ctx, t, []lbhttp.TransferCreateRequest{
 			{
 				DebitAccountID:  &debitID,
 				CreditAccountID: &creditID,
@@ -100,7 +100,7 @@ func TestTransferFailureCases(t *testing.T) {
 	})
 
 	t.Run("a transfer between accounts on different ledgers fails", func(t *testing.T) {
-		accRes := c.createAccounts(ctx, t, []lbhttp.CreateAccountReq{
+		accRes := c.createAccounts(ctx, t, []lbhttp.AccountCreateRequest{
 			{Ledger: testLedger, Code: 1},
 			{Ledger: testLedger + 1, Code: 1},
 		})
@@ -110,7 +110,7 @@ func TestTransferFailureCases(t *testing.T) {
 		debitID, creditID := accRes.Created[0].ID, accRes.Created[1].ID
 		amount := "10"
 
-		txRes := c.createTransfers(ctx, t, []lbhttp.CreateTransferRequest{
+		txRes := c.createTransfers(ctx, t, []lbhttp.TransferCreateRequest{
 			{
 				DebitAccountID:  &debitID,
 				CreditAccountID: &creditID,
@@ -131,7 +131,7 @@ func TestTransferFailureCases(t *testing.T) {
 	})
 
 	t.Run("a transfer from a closed account fails", func(t *testing.T) {
-		accRes := c.createAccounts(ctx, t, []lbhttp.CreateAccountReq{
+		accRes := c.createAccounts(ctx, t, []lbhttp.AccountCreateRequest{
 			{Ledger: testLedger, Code: 1, Flags: lbhttp.AccountFlags{Closed: true}},
 			{Ledger: testLedger, Code: 1},
 		})
@@ -141,7 +141,7 @@ func TestTransferFailureCases(t *testing.T) {
 		debitID, creditID := accRes.Created[0].ID, accRes.Created[1].ID
 		amount := "10"
 
-		txRes := c.createTransfers(ctx, t, []lbhttp.CreateTransferRequest{
+		txRes := c.createTransfers(ctx, t, []lbhttp.TransferCreateRequest{
 			{
 				DebitAccountID:  &debitID,
 				CreditAccountID: &creditID,
@@ -162,7 +162,7 @@ func TestTransferFailureCases(t *testing.T) {
 	})
 
 	t.Run("mutually exclusive flags are rejected by TigerBeetle", func(t *testing.T) {
-		accRes := c.createAccounts(ctx, t, []lbhttp.CreateAccountReq{
+		accRes := c.createAccounts(ctx, t, []lbhttp.AccountCreateRequest{
 			{Ledger: testLedger, Code: 1},
 			{Ledger: testLedger, Code: 1},
 		})
@@ -172,7 +172,7 @@ func TestTransferFailureCases(t *testing.T) {
 		debitID, creditID := accRes.Created[0].ID, accRes.Created[1].ID
 		amount := "10"
 
-		txRes := c.createTransfers(ctx, t, []lbhttp.CreateTransferRequest{
+		txRes := c.createTransfers(ctx, t, []lbhttp.TransferCreateRequest{
 			{
 				DebitAccountID:  &debitID,
 				CreditAccountID: &creditID,
@@ -198,7 +198,7 @@ func TestTransferPendingLifecycle(t *testing.T) {
 	ctx := context.Background()
 	c := newClient(baseURL)
 
-	accRes := c.createAccounts(ctx, t, []lbhttp.CreateAccountReq{
+	accRes := c.createAccounts(ctx, t, []lbhttp.AccountCreateRequest{
 		{Ledger: testLedger, Code: 1},
 		{Ledger: testLedger, Code: 1},
 	})
@@ -209,7 +209,7 @@ func TestTransferPendingLifecycle(t *testing.T) {
 
 	t.Run("a pending transfer reserves funds until it is posted", func(t *testing.T) {
 		amount := "50"
-		pendingRes := c.createTransfers(ctx, t, []lbhttp.CreateTransferRequest{
+		pendingRes := c.createTransfers(ctx, t, []lbhttp.TransferCreateRequest{
 			{
 				DebitAccountID:  &debitID,
 				CreditAccountID: &creditID,
@@ -237,7 +237,7 @@ func TestTransferPendingLifecycle(t *testing.T) {
 			t.Errorf("got debit account debits_pending %q, want %q", got, amount)
 		}
 
-		postRes := c.createTransfers(ctx, t, []lbhttp.CreateTransferRequest{
+		postRes := c.createTransfers(ctx, t, []lbhttp.TransferCreateRequest{
 			{
 				DebitAccountID:  &debitID,
 				CreditAccountID: &creditID,
@@ -280,7 +280,7 @@ func TestTransferPendingLifecycle(t *testing.T) {
 		debitsPostedBefore := balancesBefore[debitID].DebitsPosted
 
 		amount := "30"
-		pendingRes := c.createTransfers(ctx, t, []lbhttp.CreateTransferRequest{
+		pendingRes := c.createTransfers(ctx, t, []lbhttp.TransferCreateRequest{
 			{
 				DebitAccountID:  &debitID,
 				CreditAccountID: &creditID,
@@ -298,7 +298,7 @@ func TestTransferPendingLifecycle(t *testing.T) {
 
 		// debit_account_id/credit_account_id are intentionally omitted:
 		// TigerBeetle inherits them from the referenced pending transfer.
-		voidRes := c.createTransfers(ctx, t, []lbhttp.CreateTransferRequest{
+		voidRes := c.createTransfers(ctx, t, []lbhttp.TransferCreateRequest{
 			{
 				PendingID: &pending.ID,
 				Ledger:    ptr(uint32(testLedger)),
@@ -344,7 +344,7 @@ func TestTransferListByAccount(t *testing.T) {
 	ctx := context.Background()
 	c := newClient(baseURL)
 
-	accRes := c.createAccounts(ctx, t, []lbhttp.CreateAccountReq{
+	accRes := c.createAccounts(ctx, t, []lbhttp.AccountCreateRequest{
 		{Ledger: testLedger, Code: 1},
 		{Ledger: testLedger, Code: 1},
 	})
@@ -354,7 +354,7 @@ func TestTransferListByAccount(t *testing.T) {
 	debitID, creditID := accRes.Created[0].ID, accRes.Created[1].ID
 
 	amount1, amount2 := "10", "20"
-	txRes := c.createTransfers(ctx, t, []lbhttp.CreateTransferRequest{
+	txRes := c.createTransfers(ctx, t, []lbhttp.TransferCreateRequest{
 		{DebitAccountID: &debitID, CreditAccountID: &creditID, Amount: &amount1, Ledger: ptr(uint32(testLedger)), Code: ptr(uint16(1))},
 		{DebitAccountID: &debitID, CreditAccountID: &creditID, Amount: &amount2, Ledger: ptr(uint32(testLedger)), Code: ptr(uint16(2))},
 	})
@@ -483,7 +483,7 @@ func TestTransferQuery(t *testing.T) {
 	ctx := context.Background()
 	c := newClient(baseURL)
 
-	accRes := c.createAccounts(ctx, t, []lbhttp.CreateAccountReq{
+	accRes := c.createAccounts(ctx, t, []lbhttp.AccountCreateRequest{
 		{Ledger: testLedger, Code: 1},
 		{Ledger: testLedger, Code: 1},
 	})
@@ -498,7 +498,7 @@ func TestTransferQuery(t *testing.T) {
 	// would count transfers left behind by earlier runs.
 	tag := randomID()
 	amount1, amount2 := "10", "20"
-	txRes := c.createTransfers(ctx, t, []lbhttp.CreateTransferRequest{
+	txRes := c.createTransfers(ctx, t, []lbhttp.TransferCreateRequest{
 		{
 			DebitAccountID: &debitID, CreditAccountID: &creditID, Amount: &amount1,
 			UserData128: &tag, Ledger: ptr(uint32(testLedger)), Code: ptr(uint16(1)),
@@ -624,7 +624,7 @@ func TestTransferBatchCreateAndList(t *testing.T) {
 	ctx := context.Background()
 	c := newClient(baseURL)
 
-	accRes := c.createAccounts(ctx, t, []lbhttp.CreateAccountReq{
+	accRes := c.createAccounts(ctx, t, []lbhttp.AccountCreateRequest{
 		{Ledger: testLedger, Code: 1},
 		{Ledger: testLedger, Code: 1},
 		{Ledger: testLedger, Code: 1},
@@ -637,7 +637,7 @@ func TestTransferBatchCreateAndList(t *testing.T) {
 	debit2, credit2 := accRes.Created[2].ID, accRes.Created[3].ID
 	amount1, amount2 := "10", "20"
 
-	txRes := c.createTransfers(ctx, t, []lbhttp.CreateTransferRequest{
+	txRes := c.createTransfers(ctx, t, []lbhttp.TransferCreateRequest{
 		{DebitAccountID: &debit1, CreditAccountID: &credit1, Amount: &amount1, Ledger: ptr(uint32(testLedger)), Code: ptr(uint16(1))},
 		{DebitAccountID: &debit2, CreditAccountID: &credit2, Amount: &amount2, Ledger: ptr(uint32(testLedger)), Code: ptr(uint16(1))},
 	})
@@ -655,7 +655,7 @@ func TestTransferChunkedCreate(t *testing.T) {
 	ctx := context.Background()
 	c := newClient(baseURL)
 
-	accRes := c.createAccounts(ctx, t, []lbhttp.CreateAccountReq{
+	accRes := c.createAccounts(ctx, t, []lbhttp.AccountCreateRequest{
 		{Ledger: testLedger, Code: 1},
 		{Ledger: testLedger, Code: 1},
 	})
@@ -673,9 +673,9 @@ func TestTransferChunkedCreate(t *testing.T) {
 	const chainStart, chainEnd = maxBatchSize - 4, maxBatchSize + 1
 
 	amount := "1"
-	reqs := make([]lbhttp.CreateTransferRequest, n)
+	reqs := make([]lbhttp.TransferCreateRequest, n)
 	for i := range reqs {
-		reqs[i] = lbhttp.CreateTransferRequest{
+		reqs[i] = lbhttp.TransferCreateRequest{
 			DebitAccountID:  &debitID,
 			CreditAccountID: &creditID,
 			Amount:          &amount,
@@ -780,7 +780,7 @@ func TestTransferCallerSuppliedID(t *testing.T) {
 	ctx := context.Background()
 	c := newClient(baseURL)
 
-	accRes := c.createAccounts(ctx, t, []lbhttp.CreateAccountReq{
+	accRes := c.createAccounts(ctx, t, []lbhttp.AccountCreateRequest{
 		{Ledger: testLedger, Code: 1},
 		{Ledger: testLedger, Code: 1},
 	})
@@ -789,8 +789,8 @@ func TestTransferCallerSuppliedID(t *testing.T) {
 	}
 	debitID, creditID := accRes.Created[0].ID, accRes.Created[1].ID
 
-	newTransfer := func(id *string, amount string) lbhttp.CreateTransferRequest {
-		return lbhttp.CreateTransferRequest{
+	newTransfer := func(id *string, amount string) lbhttp.TransferCreateRequest {
+		return lbhttp.TransferCreateRequest{
 			ID:              id,
 			DebitAccountID:  &debitID,
 			CreditAccountID: &creditID,
@@ -802,7 +802,7 @@ func TestTransferCallerSuppliedID(t *testing.T) {
 
 	t.Run("resubmitting the identical request moves the money only once", func(t *testing.T) {
 		id := randomID()
-		req := []lbhttp.CreateTransferRequest{newTransfer(&id, "100")}
+		req := []lbhttp.TransferCreateRequest{newTransfer(&id, "100")}
 
 		first := c.createTransfers(ctx, t, req)
 		if len(first.Created) != 1 {
@@ -858,13 +858,13 @@ func TestTransferCallerSuppliedID(t *testing.T) {
 
 	t.Run("reusing an id with a different amount is a failure, not a retry", func(t *testing.T) {
 		id := randomID()
-		if res := c.createTransfers(ctx, t, []lbhttp.CreateTransferRequest{
+		if res := c.createTransfers(ctx, t, []lbhttp.TransferCreateRequest{
 			newTransfer(&id, "10"),
 		}); len(res.Created) != 1 {
 			t.Fatalf("got %d created transfers, want 1 (failed: %+v)", len(res.Created), res.Failed)
 		}
 
-		res := c.createTransfers(ctx, t, []lbhttp.CreateTransferRequest{
+		res := c.createTransfers(ctx, t, []lbhttp.TransferCreateRequest{
 			newTransfer(&id, "11"),
 		})
 		if len(res.Created) != 0 {
@@ -883,14 +883,14 @@ func TestTransferCallerSuppliedID(t *testing.T) {
 
 	t.Run("a batch mixes caller-supplied, omitted and already-existing ids", func(t *testing.T) {
 		retried := randomID()
-		if res := c.createTransfers(ctx, t, []lbhttp.CreateTransferRequest{
+		if res := c.createTransfers(ctx, t, []lbhttp.TransferCreateRequest{
 			newTransfer(&retried, "5"),
 		}); len(res.Created) != 1 {
 			t.Fatalf("got %d created transfers, want 1 (failed: %+v)", len(res.Created), res.Failed)
 		}
 
 		fresh := randomID()
-		res := c.createTransfers(ctx, t, []lbhttp.CreateTransferRequest{
+		res := c.createTransfers(ctx, t, []lbhttp.TransferCreateRequest{
 			newTransfer(&fresh, "5"),   // index 0: new, caller's id
 			newTransfer(nil, "5"),      // index 1: new, server's id
 			newTransfer(&retried, "5"), // index 2: already there
@@ -920,7 +920,7 @@ func TestTransferCallerSuppliedID(t *testing.T) {
 
 	t.Run("a zero id is rejected by the ledger, per item", func(t *testing.T) {
 		zero := "0"
-		res := c.createTransfers(ctx, t, []lbhttp.CreateTransferRequest{
+		res := c.createTransfers(ctx, t, []lbhttp.TransferCreateRequest{
 			newTransfer(&zero, "1"),
 			newTransfer(nil, "1"),
 		})

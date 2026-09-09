@@ -48,8 +48,12 @@ func NewServer(l *slog.Logger, as accountService, ts transferService, address st
 		timeouts: timeouts,
 	}
 
-	// No shutdownGuard here — see Server.health.
 	mux.HandleFunc("GET /health", reqLogger(s.logger, jsonMiddleware(s.health)))
+
+	// OpenAPI docs.
+	mux.HandleFunc("GET "+openapiPath, reqLogger(s.logger, openapiHandler()))
+	mux.HandleFunc("GET "+docsPath, reqLogger(s.logger, docsHandler().ServeHTTP))
+	mux.HandleFunc("GET /docs", reqLogger(s.logger, docsRedirectHandler()))
 
 	ah := newAccountHandler(as)
 	mux.HandleFunc("POST /account", reqLogger(s.logger, jsonMiddleware(shutdownGuard(s, ah.Create))))
@@ -215,18 +219,18 @@ func jsonMiddleware[T any](next jsonHandlerFunc[T]) http.HandlerFunc {
 }
 
 type CreateFailure struct {
-	Index   int    `json:"index"`
-	Key     string `json:"key"`
-	Message string `json:"message"`
+	Index   int    `json:"index" description:"Position of the failed item in the submitted request array, zero-based."`
+	Key     string `json:"key" description:"Machine-readable reason the ledger rejected the item, e.g. \"exists_with_different_flags\"." example:"exists_with_different_flags"`
+	Message string `json:"message" description:"Human-readable description of the failure."`
 }
 
 // CreateExisting marks one item of a create request that the ledger reported
-// as already existing with exactly the fields submitted — a retry of a create
+// as already existing with exactly the fields submitted - a retry of a create
 // whose response was lost, rather than a failure. Index is the item's position
 // in the request; CreatedIndex is its position in the response's "created" list.
 type CreateExisting struct {
-	Index        int `json:"index"`
-	CreatedIndex int `json:"created_index"`
+	Index        int `json:"index" description:"Position of the item in the submitted request array, zero-based."`
+	CreatedIndex int `json:"created_index" description:"Position of the already-existing record in this response's \"created\" list."`
 }
 
 type response[T any] struct {
@@ -295,9 +299,9 @@ func newListIDsError(ctx context.Context, err error, msg string) *handlerError {
 }
 
 type errorBody struct {
-	Key              string            `json:"key"`
-	Msg              string            `json:"message"`
-	ValidationErrors []validationError `json:"validation_errors"`
+	Key              string            `json:"key" description:"Machine-readable error key, e.g. \"invalid_request\", \"validation_error\", \"server_error\" or \"server_shut_down\"." example:"validation_error"`
+	Msg              string            `json:"message" description:"Human-readable description of the error." example:"failed to validate request"`
+	ValidationErrors []validationError `json:"validation_errors" description:"One entry per field that failed validation. Null unless the error is a validation failure."`
 }
 
 func newErrorBody(e *handlerError) errorBody {
@@ -320,8 +324,8 @@ func newErrorBody(e *handlerError) errorBody {
 }
 
 type validationError struct {
-	Index int    `json:"index"`
-	Field string `json:"field"`
-	Key   string `json:"key"`
-	Msg   string `json:"message"`
+	Index int    `json:"index" description:"Position of the offending item in the submitted request array, zero-based. Zero for a request that is not an array, such as a filter endpoint."`
+	Field string `json:"field" description:"Human-readable name of the field that failed validation." example:"Account ID"`
+	Key   string `json:"key" description:"Machine-readable name of the field that failed validation, matching its JSON or query-parameter name." example:"id"`
+	Msg   string `json:"message" description:"Human-readable description of what is wrong with the field." example:"is not an integer"`
 }

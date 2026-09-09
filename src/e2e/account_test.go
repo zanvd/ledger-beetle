@@ -24,7 +24,7 @@ func TestAccountCreateAndList(t *testing.T) {
 	c := newClient(baseURL)
 
 	t.Run("accounts are created and can be listed by id", func(t *testing.T) {
-		res := c.createAccounts(ctx, t, []lbhttp.CreateAccountReq{
+		res := c.createAccounts(ctx, t, []lbhttp.AccountCreateRequest{
 			{Ledger: testLedger, Code: 1},
 			{Ledger: testLedger, Code: 2},
 		})
@@ -63,7 +63,7 @@ func TestAccountCreateAndList(t *testing.T) {
 	})
 
 	t.Run("an account with a zero ledger is rejected by TigerBeetle", func(t *testing.T) {
-		res := c.createAccounts(ctx, t, []lbhttp.CreateAccountReq{
+		res := c.createAccounts(ctx, t, []lbhttp.AccountCreateRequest{
 			{Ledger: 0, Code: 1},
 		})
 		if len(res.Created) != 0 {
@@ -78,7 +78,7 @@ func TestAccountCreateAndList(t *testing.T) {
 	})
 
 	t.Run("listing tolerates ids that don't exist", func(t *testing.T) {
-		res := c.createAccounts(ctx, t, []lbhttp.CreateAccountReq{{Ledger: testLedger, Code: 1}})
+		res := c.createAccounts(ctx, t, []lbhttp.AccountCreateRequest{{Ledger: testLedger, Code: 1}})
 		if len(res.Created) != 1 {
 			t.Fatalf("got %d created accounts, want 1 (failed: %+v)", len(res.Created), res.Failed)
 		}
@@ -93,7 +93,7 @@ func TestAccountCreateAndList(t *testing.T) {
 	})
 
 	t.Run("account flags round-trip through create and list", func(t *testing.T) {
-		res := c.createAccounts(ctx, t, []lbhttp.CreateAccountReq{
+		res := c.createAccounts(ctx, t, []lbhttp.AccountCreateRequest{
 			{
 				Ledger: testLedger,
 				Code:   1,
@@ -118,7 +118,7 @@ func TestAccountCreateAndList(t *testing.T) {
 	})
 
 	t.Run("a history account's balances reflect each transfer", func(t *testing.T) {
-		res := c.createAccounts(ctx, t, []lbhttp.CreateAccountReq{
+		res := c.createAccounts(ctx, t, []lbhttp.AccountCreateRequest{
 			{Ledger: testLedger, Code: 1, Flags: lbhttp.AccountFlags{History: true}},
 			{Ledger: testLedger, Code: 1},
 		})
@@ -128,7 +128,7 @@ func TestAccountCreateAndList(t *testing.T) {
 		historyID, otherID := res.Created[0].ID, res.Created[1].ID
 
 		amount := "100"
-		txRes := c.createTransfers(ctx, t, []lbhttp.CreateTransferRequest{
+		txRes := c.createTransfers(ctx, t, []lbhttp.TransferCreateRequest{
 			{
 				DebitAccountID:  &historyID,
 				CreditAccountID: &otherID,
@@ -207,7 +207,7 @@ func TestAccountCreateAndList(t *testing.T) {
 	})
 
 	t.Run("mutually exclusive flags are rejected by TigerBeetle", func(t *testing.T) {
-		res := c.createAccounts(ctx, t, []lbhttp.CreateAccountReq{
+		res := c.createAccounts(ctx, t, []lbhttp.AccountCreateRequest{
 			{
 				Ledger: testLedger,
 				Code:   1,
@@ -241,9 +241,9 @@ func TestAccountChunkedCreate(t *testing.T) {
 	// The e2e data directory survives between runs, so a per-run tag keeps
 	// these accounts apart from the ones earlier runs left behind.
 	tag := randomID()
-	reqs := make([]lbhttp.CreateAccountReq, n)
+	reqs := make([]lbhttp.AccountCreateRequest, n)
 	for i := range reqs {
-		reqs[i] = lbhttp.CreateAccountReq{
+		reqs[i] = lbhttp.AccountCreateRequest{
 			Ledger:      testLedger,
 			Code:        1,
 			UserData128: &tag,
@@ -333,7 +333,7 @@ func TestAccountQuery(t *testing.T) {
 	const queryCode = 77
 	tag := randomID()
 
-	res := c.createAccounts(ctx, t, []lbhttp.CreateAccountReq{
+	res := c.createAccounts(ctx, t, []lbhttp.AccountCreateRequest{
 		{Ledger: queryLedger, Code: queryCode, UserData64: ptr(uint64(11)), UserData128: &tag},
 		{Ledger: queryLedger, Code: queryCode, UserData64: ptr(uint64(22)), UserData128: &tag},
 	})
@@ -458,7 +458,7 @@ func TestAccountCallerSuppliedID(t *testing.T) {
 
 	t.Run("an account is created with the id the caller chose", func(t *testing.T) {
 		id := randomID()
-		res := c.createAccounts(ctx, t, []lbhttp.CreateAccountReq{
+		res := c.createAccounts(ctx, t, []lbhttp.AccountCreateRequest{
 			{ID: &id, Ledger: testLedger, Code: 1},
 		})
 		if len(res.Created) != 1 {
@@ -474,7 +474,7 @@ func TestAccountCallerSuppliedID(t *testing.T) {
 
 	t.Run("resubmitting the identical request is recognised, not duplicated", func(t *testing.T) {
 		id := randomID()
-		req := []lbhttp.CreateAccountReq{{ID: &id, Ledger: testLedger, Code: 1}}
+		req := []lbhttp.AccountCreateRequest{{ID: &id, Ledger: testLedger, Code: 1}}
 
 		first := c.createAccounts(ctx, t, req)
 		if len(first.Created) != 1 {
@@ -513,13 +513,13 @@ func TestAccountCallerSuppliedID(t *testing.T) {
 
 	t.Run("reusing an id with different fields is a failure, not a retry", func(t *testing.T) {
 		id := randomID()
-		if res := c.createAccounts(ctx, t, []lbhttp.CreateAccountReq{
+		if res := c.createAccounts(ctx, t, []lbhttp.AccountCreateRequest{
 			{ID: &id, Ledger: testLedger, Code: 1},
 		}); len(res.Created) != 1 {
 			t.Fatalf("got %d created accounts, want 1 (failed: %+v)", len(res.Created), res.Failed)
 		}
 
-		res := c.createAccounts(ctx, t, []lbhttp.CreateAccountReq{
+		res := c.createAccounts(ctx, t, []lbhttp.AccountCreateRequest{
 			{ID: &id, Ledger: testLedger, Code: 2},
 		})
 		if len(res.Created) != 0 {
@@ -538,14 +538,14 @@ func TestAccountCallerSuppliedID(t *testing.T) {
 
 	t.Run("a batch mixes caller-supplied, omitted and already-existing ids", func(t *testing.T) {
 		retried := randomID()
-		if res := c.createAccounts(ctx, t, []lbhttp.CreateAccountReq{
+		if res := c.createAccounts(ctx, t, []lbhttp.AccountCreateRequest{
 			{ID: &retried, Ledger: testLedger, Code: 1},
 		}); len(res.Created) != 1 {
 			t.Fatalf("got %d created accounts, want 1 (failed: %+v)", len(res.Created), res.Failed)
 		}
 
 		fresh := randomID()
-		res := c.createAccounts(ctx, t, []lbhttp.CreateAccountReq{
+		res := c.createAccounts(ctx, t, []lbhttp.AccountCreateRequest{
 			{ID: &fresh, Ledger: testLedger, Code: 1},   // index 0: new, caller's id
 			{Ledger: testLedger, Code: 1},               // index 1: new, server's id
 			{ID: &retried, Ledger: testLedger, Code: 1}, // index 2: already there
@@ -575,7 +575,7 @@ func TestAccountCallerSuppliedID(t *testing.T) {
 
 	t.Run("a zero id is rejected by the ledger, per item", func(t *testing.T) {
 		zero := "0"
-		res := c.createAccounts(ctx, t, []lbhttp.CreateAccountReq{
+		res := c.createAccounts(ctx, t, []lbhttp.AccountCreateRequest{
 			{ID: &zero, Ledger: testLedger, Code: 1},
 			{Ledger: testLedger, Code: 1},
 		})
