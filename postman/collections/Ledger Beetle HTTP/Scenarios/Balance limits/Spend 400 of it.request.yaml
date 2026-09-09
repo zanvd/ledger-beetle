@@ -1,0 +1,32 @@
+$kind: http-request
+description: |-
+  Within the balance, so it commits.
+
+  Raise this to 1400 to watch the ledger refuse it with `exceeds_credits`,  
+  reported per item in `data.failed` - the request itself still answers 201.
+url: "{{baseUrl}}/transfer"
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    [
+      {
+        "id": "{{id1}}",
+        "debit_account_id": "{{limitUser}}",
+        "credit_account_id": "{{limitOperator}}",
+        "amount": "400",
+        "ledger": {{ledger}},
+        "code": 100
+      }
+    ]
+scripts:
+  - type: afterResponse
+    code: |
+      pm.test("201 Created", () => pm.response.to.have.status(201));
+      pm.test("the spend was allowed", () => {
+          pm.expect(pm.response.json().data.failed).to.have.lengthOf(0);
+      });
+    language: text/javascript
+order: 3

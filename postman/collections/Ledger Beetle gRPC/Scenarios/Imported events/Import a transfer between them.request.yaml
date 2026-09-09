@@ -1,0 +1,65 @@
+$kind: grpc-request
+description: |-
+  The transfer's timestamp clears both the newest committed transfer and the two  
+  accounts it touches, which is why the accounts had to go in first.
+
+  An imported transfer may not carry a `timeout`, so a two-phase transfer cannot  
+  be imported with one - `transfer_imported_event_timeout_must_be_zero`.
+url: "{{grpcUrl}}"
+methodPath: ledger.v1.TransferService.CreateTransfers
+methodDescriptor: CrcMCg9sZWRnZXJfdjEucHJvdG8SCWxlZGdlci52MSJICg1DcmVhdGVGYWlsdXJlEhEKBWluZGV4GAEgASgFQgIQARIPCgNrZXkYAiABKAlCAhABEhMKB21lc3NhZ2UYAyABKAlCAhABIj4KDkNyZWF0ZUV4aXN0aW5nEhEKBWluZGV4GAEgASgFQgIQARIZCg1jcmVhdGVkX2luZGV4GAIgASgFQgIQASKGAgoNVHJhbnNmZXJGbGFncxISCgZsaW5rZWQYASABKAhCAhABEhMKB3BlbmRpbmcYAiABKAhCAhABEiEKFXBvc3RfcGVuZGluZ190cmFuc2ZlchgDIAEoCEICEAESIQoVdm9pZF9wZW5kaW5nX3RyYW5zZmVyGAQgASgIQgIQARIbCg9iYWxhbmNpbmdfZGViaXQYBSABKAhCAhABEhwKEGJhbGFuY2luZ19jcmVkaXQYBiABKAhCAhABEhkKDWNsb3NpbmdfZGViaXQYByABKAhCAhABEhoKDmNsb3NpbmdfY3JlZGl0GAggASgIQgIQARIUCghpbXBvcnRlZBgJIAEoCEICEAEixgIKCFRyYW5zZmVyEg4KAmlkGAEgASgJQgIQARIcChBkZWJpdF9hY2NvdW50X2lkGAIgASgJQgIQARIdChFjcmVkaXRfYWNjb3VudF9pZBgDIAEoCUICEAESEgoGYW1vdW50GAQgASgJQgIQARIWCgpwZW5kaW5nX2lkGAUgASgJQgIQARIZCg11c2VyX2RhdGFfMTI4GAYgASgJQgIQARIYCgx1c2VyX2RhdGFfNjQYByABKARCAhABEhgKDHVzZXJfZGF0YV8zMhgIIAEoDUICEAESEwoHdGltZW91dBgJIAEoDUICEAESEgoGbGVkZ2VyGAogASgNQgIQARIQCgRjb2RlGAsgASgNQgIQARIgCgVmbGFncxgMIAEoCzINVHJhbnNmZXJGbGFnc0ICEAESFQoJdGltZXN0YW1wGA0gASgEQgIQASLGAwoOQ3JlYXRlVHJhbnNmZXISEAoCaWQYASABKAlCAhABSAASHgoQZGViaXRfYWNjb3VudF9pZBgCIAEoCUICEAFIARIfChFjcmVkaXRfYWNjb3VudF9pZBgDIAEoCUICEAFIAhIUCgZhbW91bnQYBCABKAlCAhABSAMSGAoKcGVuZGluZ19pZBgFIAEoCUICEAFIBBIbCg11c2VyX2RhdGFfMTI4GAYgASgJQgIQAUgFEhgKDHVzZXJfZGF0YV82NBgHIAEoBEICEAESGAoMdXNlcl9kYXRhXzMyGAggASgNQgIQARITCgd0aW1lb3V0GAkgASgNQgIQARISCgZsZWRnZXIYCiABKA1CAhABEhAKBGNvZGUYCyABKA1CAhABEiAKBWZsYWdzGAwgASgLMg1UcmFuc2ZlckZsYWdzQgIQARIXCgl0aW1lc3RhbXAYDSABKARCAhABSAZCBQoDX2lkQhMKEV9kZWJpdF9hY2NvdW50X2lkQhQKEl9jcmVkaXRfYWNjb3VudF9pZEIJCgdfYW1vdW50Qg0KC19wZW5kaW5nX2lkQhAKDl91c2VyX2RhdGFfMTI4QgwKCl90aW1lc3RhbXAiSQoWQ3JlYXRlVHJhbnNmZXJzUmVxdWVzdBIvCgl0cmFuc2ZlcnMYASADKAsyGGxlZGdlci52MS5DcmVhdGVUcmFuc2ZlckICEAEiiwEKF0NyZWF0ZVRyYW5zZmVyc1Jlc3BvbnNlEicKB2NyZWF0ZWQYASADKAsyEmxlZGdlci52MS5UcmFuc2ZlckICEAESJAoIZXhpc3RpbmcYAiADKAsyDkNyZWF0ZUV4aXN0aW5nQgIQARIhCgZmYWlsZWQYAyADKAsyDUNyZWF0ZUZhaWx1cmVCAhABMmsKD1RyYW5zZmVyU2VydmljZRJYCg9DcmVhdGVUcmFuc2ZlcnMSIS5sZWRnZXIudjEuQ3JlYXRlVHJhbnNmZXJzUmVxdWVzdBoiLmxlZGdlci52MS5DcmVhdGVUcmFuc2ZlcnNSZXNwb25zZUIuWixsZWRnZXItYmVldGxlL2dycGNzcnYvZ2VuL2xlZGdlci92MTtsZWRnZXJ2MQ==
+message:
+  content: |-
+    {
+      "transfers": [
+        {
+          "id": "{{id1}}",
+          "debit_account_id": "{{importAccountA}}",
+          "credit_account_id": "{{importAccountB}}",
+          "amount": "2500",
+          "timestamp": "{{importTransferTs}}",
+          "ledger": {{ledger}},
+          "code": 400,
+          "flags": {
+            "imported": true
+          }
+        }
+      ]
+    }
+settings:
+  includeDefaultFields: true
+schema:
+  source: auto
+scripts:
+  - type: beforeInvoke
+    code: |
+      // Past the newest committed transfer and past both accounts, whichever is
+      // later - an imported transfer may not predate the accounts it touches.
+      const fallback = (BigInt(Date.now()) - 1000n) * 1000000n;
+      const asBigInt = (key) => {
+          const stored = pm.collectionVariables.get(key);
+          return stored ? BigInt(stored) : fallback;
+      };
+
+      const newestTransfer = asBigInt("importNewestTransfer");
+      const newestAccount = asBigInt("importAccountTs2");
+      const floor = newestTransfer > newestAccount ? newestTransfer : newestAccount;
+
+      pm.collectionVariables.set("importTransferTs", (floor + 1n).toString());
+    language: text/javascript
+  - type: afterResponse
+    code: |
+      const res = pm.response.messages.idx(0).data;
+
+      pm.test("OK", () => pm.response.to.have.status(0));
+      pm.test("the transfer was imported", () => {
+          pm.expect(res.failed).to.have.lengthOf(0);
+          pm.expect(res.created).to.have.lengthOf(1);
+      });
+      pm.test("it kept the timestamp we sent", () => {
+          pm.expect(res.created[0].timestamp).to.eql(pm.collectionVariables.get("importTransferTs"));
+      });
+
+      pm.collectionVariables.set("importTransfer", res.created[0].id);
+    language: text/javascript
+order: 4

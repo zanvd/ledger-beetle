@@ -1,0 +1,33 @@
+$kind: http-request
+description: Posts 600 and releases the remaining 400 - no second transfer is needed to give it back.
+url: "{{baseUrl}}/transfer"
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    [
+      {
+        "id": "{{id1}}",
+        "amount": "600",
+        "pending_id": "{{partialPending}}",
+        "ledger": {{ledger}},
+        "code": 100,
+        "flags": {
+          "post_pending_transfer": true
+        }
+      }
+    ]
+scripts:
+  - type: afterResponse
+    code: |
+      const res = pm.response.json();
+
+      pm.test("201 Created", () => pm.response.to.have.status(201));
+      pm.test("600 was posted", () => {
+          pm.expect(res.data.failed).to.have.lengthOf(0);
+          pm.expect(res.data.created[0].amount).to.eql("600");
+      });
+    language: text/javascript
+order: 3

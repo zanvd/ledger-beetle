@@ -1,0 +1,26 @@
+$kind: http-request
+description: |-
+  `reversed=true` with `limit=1` is the whole query: the most recently committed  
+  account on the cluster. Its timestamp is the floor an imported account has to  
+  clear.
+
+  On an empty ledger nothing comes back, and the script falls back to a second ago.
+url: "{{baseUrl}}/account/query?limit=1&reversed=true"
+method: GET
+queryParams:
+  limit: "1"
+  reversed: "true"
+scripts:
+  - type: afterResponse
+    code: |
+      const accounts = pm.response.json().data;
+
+      pm.test("200 OK", () => pm.response.to.have.status(200));
+
+      // A second ago, in nanoseconds, if the ledger holds no accounts at all.
+      const fallback = (BigInt(Date.now()) - 1000n) * 1000000n;
+      const newest = accounts.length > 0 ? BigInt(accounts[0].timestamp) : fallback;
+
+      pm.collectionVariables.set("importNewestAccount", newest.toString());
+    language: text/javascript
+order: 1

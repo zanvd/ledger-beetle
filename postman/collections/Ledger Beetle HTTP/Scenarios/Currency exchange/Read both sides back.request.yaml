@@ -1,0 +1,26 @@
+$kind: http-request
+name: Read both sides back
+description: The customer is out 10100 USD and up 8500 EUR. Each ledger balances on its own.
+url: '{{baseUrl}}/account?id={{fxCustomerUsd}},{{fxLiquidityUsd}},{{fxCustomerEur}},{{fxLiquidityEur}}'
+method: GET
+queryParams:
+  - key: id
+    value: '{{fxCustomerUsd}},{{fxLiquidityUsd}},{{fxCustomerEur}},{{fxLiquidityEur}}'
+scripts:
+  - type: afterResponse
+    code: |
+      const byId = (accounts) => Object.fromEntries(accounts.map((a) => [a.id, a]));
+      const accounts = byId(pm.response.json().data);
+      const usd = accounts[pm.collectionVariables.get("fxCustomerUsd")];
+      const eur = accounts[pm.collectionVariables.get("fxCustomerEur")];
+
+      pm.test("200 OK", () => pm.response.to.have.status(200));
+      pm.test("the USD side is spent down to zero", () => {
+          pm.expect(usd.credits_posted).to.eql("10100");
+          pm.expect(usd.debits_posted).to.eql("10100");
+      });
+      pm.test("the EUR side holds 8500", () => {
+          pm.expect(eur.credits_posted).to.eql("8500");
+      });
+    language: text/javascript
+order: 4

@@ -1,0 +1,60 @@
+$kind: http-request
+description: |-
+  Creates one or more accounts. The body is always an array, even for one account.
+
+  A 201 means the request reached the ledger, not that every account was created:  
+  each request index comes back in exactly one of `created` or `failed`, and  
+  `existing` names the ones that already existed with exactly the fields  
+  submitted - what a recognised retry looks like.
+
+  `id` is the idempotency key and is optional; omit it and the server generates  
+  one, at the cost of leaving the caller no way to retry. Both accounts here are  
+  created with `flags.history`, which is what makes  
+  **List historical balances** return anything.
+url: "{{baseUrl}}/account"
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    [
+      {
+        "id": "{{id1}}",
+        "user_data_128": "0",
+        "user_data_64": 0,
+        "user_data_32": 0,
+        "ledger": {{ledger}},
+        "code": 100,
+        "flags": {
+          "history": true
+        }
+      },
+      {
+        "id": "{{id2}}",
+        "user_data_128": "0",
+        "user_data_64": 0,
+        "user_data_32": 0,
+        "ledger": {{ledger}},
+        "code": 100,
+        "flags": {
+          "history": true
+        }
+      }
+    ]
+scripts:
+  - type: afterResponse
+    code: |
+      const res = pm.response.json();
+
+      pm.test("201 Created", () => pm.response.to.have.status(201));
+      pm.test("both accounts created", () => {
+          pm.expect(res.data.failed).to.have.lengthOf(0);
+          pm.expect(res.data.created).to.have.lengthOf(2);
+      });
+
+      // The rest of the folder reads these back.
+      pm.collectionVariables.set("accountId1", res.data.created[0].id);
+      pm.collectionVariables.set("accountId2", res.data.created[1].id);
+    language: text/javascript
+order: 1210

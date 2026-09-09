@@ -1,0 +1,6 @@
+name: Dev
+values:
+  - key: baseUrl
+    value: 'http://localhost:8080'
+  - key: grpcUrl
+    value: 'localhost:9090'

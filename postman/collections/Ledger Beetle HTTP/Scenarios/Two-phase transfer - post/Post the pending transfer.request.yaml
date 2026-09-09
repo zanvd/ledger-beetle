@@ -1,0 +1,42 @@
+$kind: http-request
+description: |-
+  A second transfer with `flags.post_pending_transfer` and the `pending_id` of the  
+  first one settles the reservation.
+
+  The accounts are left out: for a post they are inherited from the pending  
+  transfer. `amount` is `AMOUNT_MAX`, which is what asks for the whole reserved  
+  amount - a post is free to settle for less, and 0 really does mean zero, which  
+  posts nothing and releases the whole reservation. See the sibling folder for  
+  settling part of it. `ledger` and `code` must either be zero or match the  
+  pending transfer, and are repeated here to say which reservation this belongs to.
+url: "{{baseUrl}}/transfer"
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    [
+      {
+        "id": "{{id1}}",
+        "amount": "{{amountMax}}",
+        "pending_id": "{{postPending}}",
+        "ledger": {{ledger}},
+        "code": 100,
+        "flags": {
+          "post_pending_transfer": true
+        }
+      }
+    ]
+scripts:
+  - type: afterResponse
+    code: |
+      const res = pm.response.json();
+
+      pm.test("201 Created", () => pm.response.to.have.status(201));
+      pm.test("the post was accepted", () => {
+          pm.expect(res.data.failed).to.have.lengthOf(0);
+          pm.expect(res.data.created).to.have.lengthOf(1);
+      });
+    language: text/javascript
+order: 4

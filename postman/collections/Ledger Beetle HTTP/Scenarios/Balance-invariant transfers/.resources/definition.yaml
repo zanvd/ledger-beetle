@@ -1,0 +1,19 @@
+$kind: collection
+description: |-
+  An account flag enforces its invariant on _every_ transfer, forever. Sometimes  
+  the invariant should only hold for some transfers - and this is how to check one  
+  at a point in time instead.
+
+  The control account carries the invariant being tested  
+  (`credits_must_not_exceed_debits` here) and stays at a zero balance. After the  
+  transfer we care about, a linked pending `balancing_debit` moves 1 unit from the  
+  destination to the control account. A balancing transfer moves at most what the  
+  debit side's balance allows, so if the destination still satisfies the  
+  invariant, the amount is reduced to 0 and the control account's own invariant is  
+  untouched. If it does not, the transfer carries a real amount, breaks the control  
+  account's invariant with `exceeds_debits`, and fails the chain.
+
+  The third transfer voids the pending one, so the probe leaves nothing behind.
+
+  [https://docs.tigerbeetle.com/coding/recipes/balance-invariant-transfers/](https://docs.tigerbeetle.com/coding/recipes/balance-invariant-transfers/)
+order: 2130

@@ -1,0 +1,33 @@
+$kind: grpc-request
+description: |-
+  The transfers behind those snapshots. This one needs no flag - any account can  
+  be asked what touched it.
+
+  `debits` and `credits` select a side; naming neither, as here, asks for both.
+url: "{{grpcUrl}}"
+methodPath: ledger.v1.TransferService.ListAccountTransfers
+methodDescriptor: CtUJCg9sZWRnZXJfdjEucHJvdG8SCWxlZGdlci52MSKrAgoNQWNjb3VudEZpbHRlchIWCgphY2NvdW50X2lkGAEgASgJQgIQARIZCg11c2VyX2RhdGFfMTI4GAIgASgJQgIQARIYCgx1c2VyX2RhdGFfNjQYAyABKARCAhABEhgKDHVzZXJfZGF0YV8zMhgEIAEoDUICEAESEAoEY29kZRgFIAEoDUICEAESGQoNdGltZXN0YW1wX21pbhgGIAEoBEICEAESGQoNdGltZXN0YW1wX21heBgHIAEoBEICEAESEQoFbGltaXQYCCABKA1CAhABEhQKBmRlYml0cxgJIAEoCEICEAFIABIVCgdjcmVkaXRzGAogASgIQgIQAUgBEhQKCHJldmVyc2VkGAsgASgIQgIQAUIJCgdfZGViaXRzQgoKCF9jcmVkaXRzIoYCCg1UcmFuc2ZlckZsYWdzEhIKBmxpbmtlZBgBIAEoCEICEAESEwoHcGVuZGluZxgCIAEoCEICEAESIQoVcG9zdF9wZW5kaW5nX3RyYW5zZmVyGAMgASgIQgIQARIhChV2b2lkX3BlbmRpbmdfdHJhbnNmZXIYBCABKAhCAhABEhsKD2JhbGFuY2luZ19kZWJpdBgFIAEoCEICEAESHAoQYmFsYW5jaW5nX2NyZWRpdBgGIAEoCEICEAESGQoNY2xvc2luZ19kZWJpdBgHIAEoCEICEAESGgoOY2xvc2luZ19jcmVkaXQYCCABKAhCAhABEhQKCGltcG9ydGVkGAkgASgIQgIQASLGAgoIVHJhbnNmZXISDgoCaWQYASABKAlCAhABEhwKEGRlYml0X2FjY291bnRfaWQYAiABKAlCAhABEh0KEWNyZWRpdF9hY2NvdW50X2lkGAMgASgJQgIQARISCgZhbW91bnQYBCABKAlCAhABEhYKCnBlbmRpbmdfaWQYBSABKAlCAhABEhkKDXVzZXJfZGF0YV8xMjgYBiABKAlCAhABEhgKDHVzZXJfZGF0YV82NBgHIAEoBEICEAESGAoMdXNlcl9kYXRhXzMyGAggASgNQgIQARITCgd0aW1lb3V0GAkgASgNQgIQARISCgZsZWRnZXIYCiABKA1CAhABEhAKBGNvZGUYCyABKA1CAhABEiAKBWZsYWdzGAwgASgLMg1UcmFuc2ZlckZsYWdzQgIQARIVCgl0aW1lc3RhbXAYDSABKARCAhABIkAKG0xpc3RBY2NvdW50VHJhbnNmZXJzUmVxdWVzdBIhCgZmaWx0ZXIYASABKAsyDUFjY291bnRGaWx0ZXJCAhABIkkKHExpc3RBY2NvdW50VHJhbnNmZXJzUmVzcG9uc2USKQoJdHJhbnNmZXJzGAEgAygLMhJsZWRnZXIudjEuVHJhbnNmZXJCAhABMnoKD1RyYW5zZmVyU2VydmljZRJnChRMaXN0QWNjb3VudFRyYW5zZmVycxImLmxlZGdlci52MS5MaXN0QWNjb3VudFRyYW5zZmVyc1JlcXVlc3QaJy5sZWRnZXIudjEuTGlzdEFjY291bnRUcmFuc2ZlcnNSZXNwb25zZUIuWixsZWRnZXItYmVldGxlL2dycGNzcnYvZ2VuL2xlZGdlci92MTtsZWRnZXJ2MQ==
+message:
+  content: |-
+    {
+      "filter": {
+        "account_id": "{{historyAccount}}",
+        "limit": 10
+      }
+    }
+settings:
+  includeDefaultFields: true
+schema:
+  source: auto
+scripts:
+  - type: afterResponse
+    code: |
+      const transfers = pm.response.messages.idx(0).data.transfers;
+
+      pm.test("OK", () => pm.response.to.have.status(0));
+      pm.test("all three transfers are listed", () => {
+          pm.expect(transfers).to.have.lengthOf(3);
+          pm.expect(transfers.map((t) => t.amount)).to.eql(["100", "200", "300"]);
+      });
+    language: text/javascript
+order: 4

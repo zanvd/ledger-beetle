@@ -1,0 +1,61 @@
+$kind: http-request
+description: |-
+  The transfer's timestamp clears both the newest committed transfer and the two  
+  accounts it touches, which is why the accounts had to go in first.
+
+  An imported transfer may not carry a `timeout`, so a two-phase transfer cannot  
+  be imported with one - `transfer_imported_event_timeout_must_be_zero`.
+url: "{{baseUrl}}/transfer"
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    [
+      {
+        "id": "{{id1}}",
+        "debit_account_id": "{{importAccountA}}",
+        "credit_account_id": "{{importAccountB}}",
+        "amount": "2500",
+        "timestamp": "{{importTransferTs}}",
+        "ledger": {{ledger}},
+        "code": 400,
+        "flags": {
+          "imported": true
+        }
+      }
+    ]
+scripts:
+  - type: beforeRequest
+    code: |
+      // Past the newest committed transfer and past both accounts, whichever is
+      // later - an imported transfer may not predate the accounts it touches.
+      const fallback = (BigInt(Date.now()) - 1000n) * 1000000n;
+      const asBigInt = (key) => {
+          const stored = pm.collectionVariables.get(key);
+          return stored ? BigInt(stored) : fallback;
+      };
+
+      const newestTransfer = asBigInt("importNewestTransfer");
+      const newestAccount = asBigInt("importAccountTs2");
+      const floor = newestTransfer > newestAccount ? newestTransfer : newestAccount;
+
+      pm.collectionVariables.set("importTransferTs", (floor + 1n).toString());
+    language: text/javascript
+  - type: afterResponse
+    code: |
+      const res = pm.response.json();
+
+      pm.test("201 Created", () => pm.response.to.have.status(201));
+      pm.test("the transfer was imported", () => {
+          pm.expect(res.data.failed).to.have.lengthOf(0);
+          pm.expect(res.data.created).to.have.lengthOf(1);
+      });
+      pm.test("it kept the timestamp we sent", () => {
+          pm.expect(res.data.created[0].timestamp).to.eql(pm.collectionVariables.get("importTransferTs"));
+      });
+
+      pm.collectionVariables.set("importTransfer", res.data.created[0].id);
+    language: text/javascript
+order: 4

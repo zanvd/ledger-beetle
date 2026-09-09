@@ -1,0 +1,25 @@
+$kind: http-request
+name: Inspect the reservation
+description: 'The amount sits in the pending columns. Posted balances have not moved, and the payee cannot spend it yet.'
+url: '{{baseUrl}}/account?id={{postPayer}},{{postPayee}}'
+method: GET
+queryParams:
+  - key: id
+    value: '{{postPayer}},{{postPayee}}'
+scripts:
+  - type: afterResponse
+    code: |
+      const byId = (accounts) => Object.fromEntries(accounts.map((a) => [a.id, a]));
+      const accounts = byId(pm.response.json().data);
+      const payer = accounts[pm.collectionVariables.get("postPayer")];
+      const payee = accounts[pm.collectionVariables.get("postPayee")];
+
+      pm.test("200 OK", () => pm.response.to.have.status(200));
+      pm.test("1000 is reserved, nothing is posted", () => {
+          pm.expect(payer.debits_pending).to.eql("1000");
+          pm.expect(payer.debits_posted).to.eql("0");
+          pm.expect(payee.credits_pending).to.eql("1000");
+          pm.expect(payee.credits_posted).to.eql("0");
+      });
+    language: text/javascript
+order: 3

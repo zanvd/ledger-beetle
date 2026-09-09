@@ -1,0 +1,30 @@
+$kind: http-request
+name: Confirm the settlement
+description: |-
+  The reservation is gone and the amount is posted on both sides.
+
+  This is where you see what was posted, not in the create's response: the ledger
+  answers a create with a status per item and nothing else, so the response body
+  is the request read back.
+url: '{{baseUrl}}/account?id={{postPayer}},{{postPayee}}'
+method: GET
+queryParams:
+  - key: id
+    value: '{{postPayer}},{{postPayee}}'
+scripts:
+  - type: afterResponse
+    code: |
+      const byId = (accounts) => Object.fromEntries(accounts.map((a) => [a.id, a]));
+      const accounts = byId(pm.response.json().data);
+      const payer = accounts[pm.collectionVariables.get("postPayer")];
+      const payee = accounts[pm.collectionVariables.get("postPayee")];
+
+      pm.test("200 OK", () => pm.response.to.have.status(200));
+      pm.test("nothing pending, 1000 posted", () => {
+          pm.expect(payer.debits_pending).to.eql("0");
+          pm.expect(payer.debits_posted).to.eql("1000");
+          pm.expect(payee.credits_pending).to.eql("0");
+          pm.expect(payee.credits_posted).to.eql("1000");
+      });
+    language: text/javascript
+order: 5

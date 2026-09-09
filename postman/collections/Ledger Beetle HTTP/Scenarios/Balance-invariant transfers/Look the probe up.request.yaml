@@ -1,0 +1,21 @@
+$kind: http-request
+description: |-
+  The probe was submitted as 1 and the ledger stored it as 0: the destination's  
+  credits (123) are still under its debits (1000), so the balancing transfer had  
+  nothing left to move. That zero is the invariant holding - a non-zero amount  
+  here is exactly what would have broken the control account and failed the chain.
+url: "{{baseUrl}}/transfer?id={{invProbe}}"
+method: GET
+queryParams:
+  id: "{{invProbe}}"
+scripts:
+  - type: afterResponse
+    code: |
+      const probe = pm.response.json().data[0];
+
+      pm.test("200 OK", () => pm.response.to.have.status(200));
+      pm.test("the probe was balanced down to nothing", () => {
+          pm.expect(probe.amount).to.eql("0");
+      });
+    language: text/javascript
+order: 4

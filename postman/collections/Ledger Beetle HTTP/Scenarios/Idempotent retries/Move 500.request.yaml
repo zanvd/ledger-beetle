@@ -1,0 +1,35 @@
+$kind: http-request
+name: Move 500
+description: The transfer whose response we are about to pretend was lost.
+url: '{{baseUrl}}/transfer'
+method: POST
+headers:
+  - key: Content-Type
+    value: application/json
+body:
+  type: json
+  content: |-
+    [
+      {
+        "id": "{{id1}}",
+        "debit_account_id": "{{retryAccountA}}",
+        "credit_account_id": "{{retryAccountB}}",
+        "amount": "500",
+        "ledger": {{ledger}},
+        "code": 100
+      }
+    ]
+scripts:
+  - type: afterResponse
+    code: |
+      const res = pm.response.json();
+
+      pm.test("201 Created", () => pm.response.to.have.status(201));
+      pm.test("the transfer was created", () => {
+          pm.expect(res.data.existing).to.have.lengthOf(0);
+          pm.expect(res.data.created).to.have.lengthOf(1);
+      });
+
+      pm.collectionVariables.set("retryTransfer", res.data.created[0].id);
+    language: text/javascript
+order: 3

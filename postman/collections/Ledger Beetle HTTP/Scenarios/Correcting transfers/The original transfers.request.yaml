@@ -1,0 +1,52 @@
+$kind: http-request
+description: |-
+  Two transfers, 10000 and 50, both tagged with the same `user_data_128` - the ID  
+  of the business event they belong to, which may well be a row in another  
+  database.
+
+  They are also 10% too large, which nobody has noticed yet.
+url: "{{baseUrl}}/transfer"
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    [
+      {
+        "id": "{{id1}}",
+        "debit_account_id": "{{corrPayer}}",
+        "credit_account_id": "{{corrPayeeX}}",
+        "amount": "10000",
+        "user_data_128": "{{id8}}",
+        "ledger": {{ledger}},
+        "code": 600,
+        "flags": {
+          "linked": true
+        }
+      },
+      {
+        "id": "{{id2}}",
+        "debit_account_id": "{{corrPayer}}",
+        "credit_account_id": "{{corrPayeeY}}",
+        "amount": "50",
+        "user_data_128": "{{id8}}",
+        "ledger": {{ledger}},
+        "code": 601
+      }
+    ]
+scripts:
+  - type: afterResponse
+    code: |
+      const res = pm.response.json();
+
+      pm.test("201 Created", () => pm.response.to.have.status(201));
+      pm.test("both transfers committed", () => {
+          pm.expect(res.data.failed).to.have.lengthOf(0);
+          pm.expect(res.data.created).to.have.lengthOf(2);
+      });
+
+      // The tag the corrections will carry too, and the query at the end looks up.
+      pm.collectionVariables.set("corrUserData", res.data.created[0].user_data_128);
+    language: text/javascript
+order: 2

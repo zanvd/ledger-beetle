@@ -1,0 +1,59 @@
+$kind: http-request
+name: Create the four accounts
+description: |-
+  The destination carries a credit balance and its limit flag; the control account
+  carries the opposite one, which is what turns the probe into a ceiling check.
+  The operator funds the control account inside the chain.
+url: '{{baseUrl}}/account'
+method: POST
+headers:
+  - key: Content-Type
+    value: application/json
+body:
+  type: json
+  content: |-
+    [
+      {
+        "id": "{{id1}}",
+        "ledger": {{ledger}},
+        "code": 100
+      },
+      {
+        "id": "{{id2}}",
+        "ledger": {{ledger}},
+        "code": 100,
+        "flags": {
+          "debits_must_not_exceed_credits": true
+        }
+      },
+      {
+        "id": "{{id3}}",
+        "ledger": {{ledger}},
+        "code": 300,
+        "flags": {
+          "credits_must_not_exceed_debits": true
+        }
+      },
+      {
+        "id": "{{id4}}",
+        "ledger": {{ledger}},
+        "code": 301
+      }
+    ]
+scripts:
+  - type: afterResponse
+    code: |
+      const res = pm.response.json();
+
+      pm.test("201 Created", () => pm.response.to.have.status(201));
+      pm.test("all four accounts created", () => {
+          pm.expect(res.data.failed).to.have.lengthOf(0);
+          pm.expect(res.data.created).to.have.lengthOf(4);
+      });
+
+      pm.collectionVariables.set("boundsSource", res.data.created[0].id);
+      pm.collectionVariables.set("boundsDestination", res.data.created[1].id);
+      pm.collectionVariables.set("boundsControl", res.data.created[2].id);
+      pm.collectionVariables.set("boundsOperator", res.data.created[3].id);
+    language: text/javascript
+order: 1

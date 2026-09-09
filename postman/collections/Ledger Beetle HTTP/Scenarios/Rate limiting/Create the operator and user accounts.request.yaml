@@ -1,0 +1,41 @@
+$kind: http-request
+name: Create the operator and user accounts
+description: 'On their own ledger, since the unit here is "requests" rather than a currency. The user carries the balance limit that does the rate limiting.'
+url: '{{baseUrl}}/account'
+method: POST
+headers:
+  - key: Content-Type
+    value: application/json
+body:
+  type: json
+  content: |-
+    [
+      {
+        "id": "{{id1}}",
+        "ledger": {{ledgerRateLimit}},
+        "code": 301
+      },
+      {
+        "id": "{{id2}}",
+        "ledger": {{ledgerRateLimit}},
+        "code": 302,
+        "flags": {
+          "debits_must_not_exceed_credits": true
+        }
+      }
+    ]
+scripts:
+  - type: afterResponse
+    code: |
+      const res = pm.response.json();
+
+      pm.test("201 Created", () => pm.response.to.have.status(201));
+      pm.test("both accounts created", () => {
+          pm.expect(res.data.failed).to.have.lengthOf(0);
+          pm.expect(res.data.created).to.have.lengthOf(2);
+      });
+
+      pm.collectionVariables.set("rateOperator", res.data.created[0].id);
+      pm.collectionVariables.set("rateUser", res.data.created[1].id);
+    language: text/javascript
+order: 1

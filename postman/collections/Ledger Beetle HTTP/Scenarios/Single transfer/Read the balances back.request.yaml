@@ -1,0 +1,31 @@
+$kind: http-request
+name: Read the balances back
+description: |-
+  The payer is 1000 down, the payee 1000 up, and the two move together.
+
+  Nothing is pending here: `debits_pending` and `credits_pending` only fill up
+  while a two-phase transfer is reserved but not yet resolved.
+url: '{{baseUrl}}/account?id={{singlePayer}},{{singlePayee}}'
+method: GET
+queryParams:
+  - key: id
+    value: '{{singlePayer}},{{singlePayee}}'
+scripts:
+  - type: afterResponse
+    code: |
+      const byId = (accounts) => Object.fromEntries(accounts.map((a) => [a.id, a]));
+      const accounts = byId(pm.response.json().data);
+      const payer = accounts[pm.collectionVariables.get("singlePayer")];
+      const payee = accounts[pm.collectionVariables.get("singlePayee")];
+
+      pm.test("200 OK", () => pm.response.to.have.status(200));
+      pm.test("the payer was debited 1000", () => {
+          pm.expect(payer.debits_posted).to.eql("1000");
+          pm.expect(payer.debits_pending).to.eql("0");
+      });
+      pm.test("the payee was credited 1000", () => {
+          pm.expect(payee.credits_posted).to.eql("1000");
+          pm.expect(payee.credits_pending).to.eql("0");
+      });
+    language: text/javascript
+order: 3

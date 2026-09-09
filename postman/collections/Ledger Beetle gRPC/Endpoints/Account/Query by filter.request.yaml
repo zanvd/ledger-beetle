@@ -1,0 +1,57 @@
+$kind: grpc-request
+description: |-
+  `QueryAccounts` queries accounts by filter rather than by ID. Every filter field
+  is optional and a zero value disables it, so a request with only `limit` set
+  walks the whole ledger newest-first.
+
+  The whole filter is spelled out below, with the fields this request does not
+  filter on left at the value that disables them. Field by field:
+
+  - `user_data_128` - match this caller-defined 128-bit value, as a decimal
+      string. An empty string disables the filter, since 0 is itself a value the
+      ledger can hold.
+  - `user_data_64` - match this caller-defined 64-bit value, as a string. Omit or
+      0 to disable.
+  - `user_data_32` - match this caller-defined 32-bit value. Omit or 0 to disable.
+  - `ledger` - match this ledger. Omit or 0 to disable.
+  - `code` - match this caller-defined type code. Omit or 0 to disable.
+  - `timestamp_min` - inclusive lower bound on the commit timestamp, in
+      nanoseconds since the Unix epoch, as a string. Omit or 0 to disable.
+  - `timestamp_max` - inclusive upper bound on the commit timestamp, same
+      encoding as `timestamp_min`.
+  - `limit` - maximum number of results. Bounded by the ledger's own cap; omitted
+      or 0 falls back to the service default.
+  - `reversed` - return results newest-first instead of the chronological default.
+url: "{{grpcUrl}}"
+methodPath: ledger.v1.AccountService.QueryAccounts
+methodDescriptor: CqYICg9sZWRnZXJfdjEucHJvdG8SCWxlZGdlci52MSK5AQoMQWNjb3VudEZsYWdzEhIKBmxpbmtlZBgBIAEoCEICEAESKgoeZGViaXRzX211c3Rfbm90X2V4Y2VlZF9jcmVkaXRzGAIgASgIQgIQARIqCh5jcmVkaXRzX211c3Rfbm90X2V4Y2VlZF9kZWJpdHMYAyABKAhCAhABEhMKB2hpc3RvcnkYBCABKAhCAhABEhQKCGltcG9ydGVkGAUgASgIQgIQARISCgZjbG9zZWQYBiABKAhCAhABIswCCgdBY2NvdW50Eg4KAmlkGAEgASgJQgIQARIaCg5kZWJpdHNfcGVuZGluZxgCIAEoCUICEAESGQoNZGViaXRzX3Bvc3RlZBgDIAEoCUICEAESGwoPY3JlZGl0c19wZW5kaW5nGAQgASgJQgIQARIaCg5jcmVkaXRzX3Bvc3RlZBgFIAEoCUICEAESGQoNdXNlcl9kYXRhXzEyOBgGIAEoCUICEAESGAoMdXNlcl9kYXRhXzY0GAcgASgEQgIQARIYCgx1c2VyX2RhdGFfMzIYCCABKA1CAhABEhQKCHJlc2VydmVkGAkgASgNQgIQARISCgZsZWRnZXIYCiABKA1CAhABEhAKBGNvZGUYCyABKA1CAhABEh8KBWZsYWdzGAwgASgLMgxBY2NvdW50RmxhZ3NCAhABEhUKCXRpbWVzdGFtcBgNIAEoBEICEAEiQQoUUXVlcnlBY2NvdW50c1JlcXVlc3QSKQoGZmlsdGVyGAEgASgLMhVsZWRnZXIudjEuUXVlcnlGaWx0ZXJCAhABIkAKFVF1ZXJ5QWNjb3VudHNSZXNwb25zZRInCghhY2NvdW50cxgBIAMoCzIRbGVkZ2VyLnYxLkFjY291bnRCAhABIuEBCgtRdWVyeUZpbHRlchIZCg11c2VyX2RhdGFfMTI4GAEgASgJQgIQARIYCgx1c2VyX2RhdGFfNjQYAiABKARCAhABEhgKDHVzZXJfZGF0YV8zMhgDIAEoDUICEAESEgoGbGVkZ2VyGAQgASgNQgIQARIQCgRjb2RlGAUgASgNQgIQARIZCg10aW1lc3RhbXBfbWluGAYgASgEQgIQARIZCg10aW1lc3RhbXBfbWF4GAcgASgEQgIQARIRCgVsaW1pdBgIIAEoDUICEAESFAoIcmV2ZXJzZWQYCSABKAhCAhABMmQKDkFjY291bnRTZXJ2aWNlElIKDVF1ZXJ5QWNjb3VudHMSHy5sZWRnZXIudjEuUXVlcnlBY2NvdW50c1JlcXVlc3QaIC5sZWRnZXIudjEuUXVlcnlBY2NvdW50c1Jlc3BvbnNlQi5aLGxlZGdlci1iZWV0bGUvZ3JwY3Nydi9nZW4vbGVkZ2VyL3YxO2xlZGdlcnYx
+message:
+  content: |-
+    {
+      "filter": {
+        "user_data_128": "",
+        "user_data_64": "0",
+        "user_data_32": 0,
+        "ledger": {{ledger}},
+        "code": 0,
+        "timestamp_min": "0",
+        "timestamp_max": "0",
+        "limit": 10,
+        "reversed": true
+      }
+    }
+settings:
+  includeDefaultFields: true
+schema:
+  source: auto
+scripts:
+  - type: afterResponse
+    code: |
+      const res = pm.response.messages.idx(0).data;
+
+      pm.test("OK", () => pm.response.to.have.status(0));
+      pm.test("at most the requested limit", () => {
+          pm.expect(res.accounts.length).to.be.at.most(10);
+      });
+    language: text/javascript
+order: 1230

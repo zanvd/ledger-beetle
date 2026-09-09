@@ -1,0 +1,12 @@
+$kind: collection
+name: Endpoints
+description: |-
+  One request per RPC that touches the ledger, with every documented field  
+  present. A filter field left at its zero value is a filter that is off, so a  
+  request shows the whole filter without narrowing what it asks for.
+
+  Run the folder top to bottom: **Account > Create** saves the two account IDs the  
+  rest of the folder reads back, and **Transfer > Create** saves the transfer ID.  
+  Sending a request on its own works too, once a create has run at least once -  
+  the IDs live in collection variables and outlast the run.
+order: 1000

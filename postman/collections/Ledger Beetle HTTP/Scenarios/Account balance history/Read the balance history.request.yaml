@@ -1,0 +1,30 @@
+$kind: http-request
+description: |-
+  One snapshot per transfer, oldest first, each holding the balance immediately  
+  after that transfer: 100, then 300, then 600.
+
+  Every snapshot carries the commit timestamp of the transfer that produced it, so  
+  `timestamp_min` and `timestamp_max` give you the balance as of a point in time -  
+  which is how you answer "what did this account hold last Tuesday" without  
+  replaying the whole history yourself.
+url: "{{baseUrl}}/account/{{historyAccount}}/balance?limit=10"
+method: GET
+queryParams:
+  - key: limit
+    value: "10"
+  - key: reversed
+    value: "true"
+    disabled: true
+    description: Return results newest-first instead of the chronological default.
+scripts:
+  - type: afterResponse
+    code: |
+      const balances = pm.response.json().data;
+
+      pm.test("200 OK", () => pm.response.to.have.status(200));
+      pm.test("one snapshot per transfer, running up to 600", () => {
+          pm.expect(balances).to.have.lengthOf(3);
+          pm.expect(balances.map((b) => b.credits_posted)).to.eql(["100", "300", "600"]);
+      });
+    language: text/javascript
+order: 3

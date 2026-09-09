@@ -1,0 +1,27 @@
+$kind: http-request
+description: |-
+  Querying by `user_data_128` returns all four transfers (the two originals and  
+  the two corrections) which is the audit trail the immutability buys you.
+
+  The net effect on the payer is 10050 out and 1005 back: 9045, the amount that  
+  should have been sent in the first place.
+url: "{{baseUrl}}/transfer/query?user_data_128={{corrUserData}}&limit=10"
+method: GET
+queryParams:
+  - key: user_data_128
+    value: "{{corrUserData}}"
+    description: The business event every one of these transfers belongs to.
+  - key: limit
+    value: "10"
+scripts:
+  - type: afterResponse
+    code: |
+      const transfers = pm.response.json().data;
+
+      pm.test("200 OK", () => pm.response.to.have.status(200));
+      pm.test("originals and corrections both come back", () => {
+          pm.expect(transfers).to.have.lengthOf(4);
+          pm.expect(transfers.filter((t) => t.code === 10000)).to.have.lengthOf(2);
+      });
+    language: text/javascript
+order: 4

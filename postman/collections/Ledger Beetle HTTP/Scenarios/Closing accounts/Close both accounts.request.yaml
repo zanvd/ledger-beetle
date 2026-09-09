@@ -1,0 +1,96 @@
+$kind: http-request
+description: |-
+  Two chains in one request - one per account, each a balancing transfer linked to  
+  a pending closing transfer. The balancing transfers name `AMOUNT_MAX` and the  
+  ledger reduces each to that account's actual net balance, so the caller never  
+  has to query a balance first. The closing transfers move nothing; their job is  
+  the flag.
+
+  The mirror flags do the mirror work: `balancing_debit` and `closing_debit` zero  
+  the account holding a credit balance, `balancing_credit` and `closing_credit`  
+  the one holding a debit balance.
+
+  Note what comes back: `amount` is still `AMOUNT_MAX` on both balancing  
+  transfers. The ledger's create only answers with a per-item status, never with  
+  the objects it wrote, so this response is the request read back - the amounts  
+  that actually moved are one lookup away, which is the next request.
+
+  Both pending closing transfer IDs are saved, because reopening an account means  
+  voiding exactly its own closing transfer.
+url: "{{baseUrl}}/transfer"
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    [
+      {
+        "id": "{{id1}}",
+        "debit_account_id": "{{closeCreditTarget}}",
+        "credit_account_id": "{{closeControl}}",
+        "amount": "{{amountMax}}",
+        "ledger": {{ledger}},
+        "code": 900,
+        "flags": {
+          "linked": true,
+          "balancing_debit": true
+        }
+      },
+      {
+        "id": "{{id2}}",
+        "debit_account_id": "{{closeCreditTarget}}",
+        "credit_account_id": "{{closeControl}}",
+        "amount": "0",
+        "ledger": {{ledger}},
+        "code": 901,
+        "flags": {
+          "pending": true,
+          "closing_debit": true
+        }
+      },
+      {
+        "id": "{{id3}}",
+        "debit_account_id": "{{closeControl}}",
+        "credit_account_id": "{{closeDebitTarget}}",
+        "amount": "{{amountMax}}",
+        "ledger": {{ledger}},
+        "code": 900,
+        "flags": {
+          "linked": true,
+          "balancing_credit": true
+        }
+      },
+      {
+        "id": "{{id4}}",
+        "debit_account_id": "{{closeControl}}",
+        "credit_account_id": "{{closeDebitTarget}}",
+        "amount": "0",
+        "ledger": {{ledger}},
+        "code": 901,
+        "flags": {
+          "pending": true,
+          "closing_credit": true
+        }
+      }
+    ]
+scripts:
+  - type: afterResponse
+    code: |
+      const res = pm.response.json();
+
+      pm.test("201 Created", () => pm.response.to.have.status(201));
+      pm.test("both closing entries committed", () => {
+          pm.expect(res.data.failed).to.have.lengthOf(0);
+          pm.expect(res.data.created).to.have.lengthOf(4);
+      });
+      pm.test("the response echoes the submitted amount", () => {
+          pm.expect(res.data.created[0].amount).to.eql(pm.collectionVariables.get("amountMax"));
+      });
+
+      pm.collectionVariables.set("closeCreditBalancing", res.data.created[0].id);
+      pm.collectionVariables.set("closeCreditPending", res.data.created[1].id);
+      pm.collectionVariables.set("closeDebitBalancing", res.data.created[2].id);
+      pm.collectionVariables.set("closeDebitPending", res.data.created[3].id);
+    language: text/javascript
+order: 3

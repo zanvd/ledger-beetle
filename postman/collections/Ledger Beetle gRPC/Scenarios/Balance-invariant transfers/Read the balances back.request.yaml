@@ -1,0 +1,36 @@
+$kind: grpc-request
+description: The destination holds 1000 debited against 123 credited, and the control account is still flat.
+url: "{{grpcUrl}}"
+methodPath: ledger.v1.AccountService.ListAccounts
+methodDescriptor: CqMGCg9sZWRnZXJfdjEucHJvdG8SCWxlZGdlci52MSK5AQoMQWNjb3VudEZsYWdzEhIKBmxpbmtlZBgBIAEoCEICEAESKgoeZGViaXRzX211c3Rfbm90X2V4Y2VlZF9jcmVkaXRzGAIgASgIQgIQARIqCh5jcmVkaXRzX211c3Rfbm90X2V4Y2VlZF9kZWJpdHMYAyABKAhCAhABEhMKB2hpc3RvcnkYBCABKAhCAhABEhQKCGltcG9ydGVkGAUgASgIQgIQARISCgZjbG9zZWQYBiABKAhCAhABIswCCgdBY2NvdW50Eg4KAmlkGAEgASgJQgIQARIaCg5kZWJpdHNfcGVuZGluZxgCIAEoCUICEAESGQoNZGViaXRzX3Bvc3RlZBgDIAEoCUICEAESGwoPY3JlZGl0c19wZW5kaW5nGAQgASgJQgIQARIaCg5jcmVkaXRzX3Bvc3RlZBgFIAEoCUICEAESGQoNdXNlcl9kYXRhXzEyOBgGIAEoCUICEAESGAoMdXNlcl9kYXRhXzY0GAcgASgEQgIQARIYCgx1c2VyX2RhdGFfMzIYCCABKA1CAhABEhQKCHJlc2VydmVkGAkgASgNQgIQARISCgZsZWRnZXIYCiABKA1CAhABEhAKBGNvZGUYCyABKA1CAhABEh8KBWZsYWdzGAwgASgLMgxBY2NvdW50RmxhZ3NCAhABEhUKCXRpbWVzdGFtcBgNIAEoBEICEAEiJgoTTGlzdEFjY291bnRzUmVxdWVzdBIPCgNpZHMYASADKAlCAhABIj8KFExpc3RBY2NvdW50c1Jlc3BvbnNlEicKCGFjY291bnRzGAEgAygLMhFsZWRnZXIudjEuQWNjb3VudEICEAEyYQoOQWNjb3VudFNlcnZpY2USTwoMTGlzdEFjY291bnRzEh4ubGVkZ2VyLnYxLkxpc3RBY2NvdW50c1JlcXVlc3QaHy5sZWRnZXIudjEuTGlzdEFjY291bnRzUmVzcG9uc2VCLlosbGVkZ2VyLWJlZXRsZS9ncnBjc3J2L2dlbi9sZWRnZXIvdjE7bGVkZ2VydjE=
+message:
+  content: |-
+    {
+      "ids": [
+        "{{invDestination}}",
+        "{{invControl}}"
+      ]
+    }
+settings:
+  includeDefaultFields: true
+schema:
+  source: auto
+scripts:
+  - type: afterResponse
+    code: |
+      const byId = (accounts) => Object.fromEntries(accounts.map((a) => [a.id, a]));
+      const accounts = byId(pm.response.messages.idx(0).data.accounts);
+      const destination = accounts[pm.collectionVariables.get("invDestination")];
+      const control = accounts[pm.collectionVariables.get("invControl")];
+
+      pm.test("OK", () => pm.response.to.have.status(0));
+      pm.test("credits do not exceed debits", () => {
+          pm.expect(destination.debits_posted).to.eql("1000");
+          pm.expect(destination.credits_posted).to.eql("123");
+      });
+      pm.test("the control account is untouched", () => {
+          pm.expect(control.credits_posted).to.eql("0");
+          pm.expect(control.debits_posted).to.eql("0");
+      });
+    language: text/javascript
+order: 5

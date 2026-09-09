@@ -1,0 +1,64 @@
+$kind: http-request
+description: |-
+  The chain, in order: reserve the 500 threshold against the control account, void  
+  that reservation, pay the 300.
+
+  The second transfer names the first one's ID as its `pending_id` - both are  
+  `{{id1}}` and `{{id2}}`, generated fresh for this request, so the body can point  
+  at an ID before the ledger has ever seen it.
+
+  Nothing ever reaches the control account: the reservation is voided in the same  
+  chain that made it. Fund the source with 400 instead of 1000 and the whole chain  
+  fails with `exceeds_credits` on the first transfer, payment included.
+url: "{{baseUrl}}/transfer"
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    [
+      {
+        "id": "{{id1}}",
+        "debit_account_id": "{{condSource}}",
+        "credit_account_id": "{{condControl}}",
+        "amount": "500",
+        "ledger": {{ledger}},
+        "code": 700,
+        "flags": {
+          "linked": true,
+          "pending": true
+        }
+      },
+      {
+        "id": "{{id2}}",
+        "amount": "0",
+        "pending_id": "{{id1}}",
+        "ledger": {{ledger}},
+        "code": 700,
+        "flags": {
+          "linked": true,
+          "void_pending_transfer": true
+        }
+      },
+      {
+        "id": "{{id3}}",
+        "debit_account_id": "{{condSource}}",
+        "credit_account_id": "{{condDestination}}",
+        "amount": "300",
+        "ledger": {{ledger}},
+        "code": 700
+      }
+    ]
+scripts:
+  - type: afterResponse
+    code: |
+      const res = pm.response.json();
+
+      pm.test("201 Created", () => pm.response.to.have.status(201));
+      pm.test("the condition held and the payment went through", () => {
+          pm.expect(res.data.failed).to.have.lengthOf(0);
+          pm.expect(res.data.created).to.have.lengthOf(3);
+      });
+    language: text/javascript
+order: 3

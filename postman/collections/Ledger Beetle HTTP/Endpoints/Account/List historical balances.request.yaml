@@ -1,0 +1,60 @@
+$kind: http-request
+description: |-
+  The account's balance after each transfer that touched it, newest-last.
+
+  Only accounts created with `flags.history` retain these. An account created  
+  without it has none, and the list comes back empty rather than as an error - so  
+  an empty result here means either no transfers yet or no history flag.
+
+  Run **Transfer > Create** first to see a snapshot appear.
+url: "{{baseUrl}}/account/{{accountId1}}/balance?limit=10"
+method: GET
+queryParams:
+  - key: limit
+    value: "10"
+    description: Maximum number of results. Bounded by the ledger's own cap.
+  - key: reversed
+    value: "false"
+    disabled: true
+    description: Return results newest-first instead of the chronological default.
+  - key: user_data_128
+    value: "0"
+    disabled: true
+    description: Match this caller-defined 128-bit value, as a decimal string. Omit or 0 to disable.
+  - key: user_data_64
+    value: "0"
+    disabled: true
+    description: Match this caller-defined 64-bit value. Omit or 0 to disable.
+  - key: user_data_32
+    value: "0"
+    disabled: true
+    description: Match this caller-defined 32-bit value. Omit or 0 to disable.
+  - key: code
+    value: "100"
+    disabled: true
+    description: Match this caller-defined type code. Omit or 0 to disable.
+  - key: timestamp_min
+    value: "0"
+    disabled: true
+    description: Inclusive lower bound on the commit timestamp, in nanoseconds since the Unix epoch, as a decimal string.
+  - key: timestamp_max
+    value: "0"
+    disabled: true
+    description: Inclusive upper bound on the commit timestamp, same encoding as timestamp_min.
+  - key: debits
+    value: "true"
+    disabled: true
+    description: "Select the account's debit side. Tri-state: naming neither debits nor credits asks for both, which is not the same as naming both as false."
+  - key: credits
+    value: "true"
+    disabled: true
+    description: "Select the account's credit side. Tri-state: naming neither debits nor credits asks for both, which is not the same as naming both as false."
+scripts:
+  - type: afterResponse
+    code: |
+      pm.test("200 OK", () => pm.response.to.have.status(200));
+      pm.test("answers with a list", () => {
+          pm.expect(pm.response.json().data).to.be.an("array");
+      });
+    language: text/javascript
+order: 1240

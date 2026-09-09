@@ -1,0 +1,30 @@
+$kind: http-request
+name: Grant a quota of 10
+description: 'Ten requests per minute, as ten units credited to the user.'
+url: '{{baseUrl}}/transfer'
+method: POST
+headers:
+  - key: Content-Type
+    value: application/json
+body:
+  type: json
+  content: |-
+    [
+      {
+        "id": "{{id1}}",
+        "debit_account_id": "{{rateOperator}}",
+        "credit_account_id": "{{rateUser}}",
+        "amount": "10",
+        "ledger": {{ledgerRateLimit}},
+        "code": 301
+      }
+    ]
+scripts:
+  - type: afterResponse
+    code: |
+      pm.test("201 Created", () => pm.response.to.have.status(201));
+      pm.test("the quota was granted", () => {
+          pm.expect(pm.response.json().data.failed).to.have.lengthOf(0);
+      });
+    language: text/javascript
+order: 2

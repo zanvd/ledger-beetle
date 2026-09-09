@@ -1,0 +1,27 @@
+$kind: http-request
+description: |-
+  The transfers behind those snapshots. This one needs no flag - any account can  
+  be asked what touched it.
+
+  `debits` and `credits` select a side; naming neither, as here, asks for both.
+url: "{{baseUrl}}/account/{{historyAccount}}/transfer?limit=10"
+method: GET
+queryParams:
+  - key: limit
+    value: "10"
+  - key: credits
+    value: "true"
+    disabled: true
+    description: Select the account's credit side. Naming neither debits nor credits asks for both.
+scripts:
+  - type: afterResponse
+    code: |
+      const transfers = pm.response.json().data;
+
+      pm.test("200 OK", () => pm.response.to.have.status(200));
+      pm.test("all three transfers are listed", () => {
+          pm.expect(transfers).to.have.lengthOf(3);
+          pm.expect(transfers.map((t) => t.amount)).to.eql(["100", "200", "300"]);
+      });
+    language: text/javascript
+order: 4

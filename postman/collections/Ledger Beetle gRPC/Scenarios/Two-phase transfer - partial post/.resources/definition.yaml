@@ -1,0 +1,10 @@
+$kind: collection
+name: Two-phase transfer - partial post
+description: |-
+  Posting less than was reserved. The posted amount is what the second transfer
+  names; the rest of the reservation is released back to the accounts.
+
+  Useful whenever the final amount is only known at settlement: reserve the
+  ceiling, post the actual. Naming more than was reserved is rejected with
+  `pending_transfer_has_different_amount`.
+order: 2050

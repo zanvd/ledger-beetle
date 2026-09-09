@@ -1,0 +1,41 @@
+$kind: grpc-request
+description: |-
+  `QueryTransfers` queries transfers by filter rather than by ID. Same shape as
+  the account filter, plus nothing: a transfer has no side to select, so there is
+  no `debits` or `credits` here.
+
+  Every field is optional and a zero value disables it; see **Account > Query by
+  filter** for what each one matches.
+url: "{{grpcUrl}}"
+methodPath: ledger.v1.TransferService.QueryTransfers
+methodDescriptor: CvUICg9sZWRnZXJfdjEucHJvdG8SCWxlZGdlci52MSLhAQoLUXVlcnlGaWx0ZXISGQoNdXNlcl9kYXRhXzEyOBgBIAEoCUICEAESGAoMdXNlcl9kYXRhXzY0GAIgASgEQgIQARIYCgx1c2VyX2RhdGFfMzIYAyABKA1CAhABEhIKBmxlZGdlchgEIAEoDUICEAESEAoEY29kZRgFIAEoDUICEAESGQoNdGltZXN0YW1wX21pbhgGIAEoBEICEAESGQoNdGltZXN0YW1wX21heBgHIAEoBEICEAESEQoFbGltaXQYCCABKA1CAhABEhQKCHJldmVyc2VkGAkgASgIQgIQASKGAgoNVHJhbnNmZXJGbGFncxISCgZsaW5rZWQYASABKAhCAhABEhMKB3BlbmRpbmcYAiABKAhCAhABEiEKFXBvc3RfcGVuZGluZ190cmFuc2ZlchgDIAEoCEICEAESIQoVdm9pZF9wZW5kaW5nX3RyYW5zZmVyGAQgASgIQgIQARIbCg9iYWxhbmNpbmdfZGViaXQYBSABKAhCAhABEhwKEGJhbGFuY2luZ19jcmVkaXQYBiABKAhCAhABEhkKDWNsb3NpbmdfZGViaXQYByABKAhCAhABEhoKDmNsb3NpbmdfY3JlZGl0GAggASgIQgIQARIUCghpbXBvcnRlZBgJIAEoCEICEAEixgIKCFRyYW5zZmVyEg4KAmlkGAEgASgJQgIQARIcChBkZWJpdF9hY2NvdW50X2lkGAIgASgJQgIQARIdChFjcmVkaXRfYWNjb3VudF9pZBgDIAEoCUICEAESEgoGYW1vdW50GAQgASgJQgIQARIWCgpwZW5kaW5nX2lkGAUgASgJQgIQARIZCg11c2VyX2RhdGFfMTI4GAYgASgJQgIQARIYCgx1c2VyX2RhdGFfNjQYByABKARCAhABEhgKDHVzZXJfZGF0YV8zMhgIIAEoDUICEAESEwoHdGltZW91dBgJIAEoDUICEAESEgoGbGVkZ2VyGAogASgNQgIQARIQCgRjb2RlGAsgASgNQgIQARIgCgVmbGFncxgMIAEoCzINVHJhbnNmZXJGbGFnc0ICEAESFQoJdGltZXN0YW1wGA0gASgEQgIQASJCChVRdWVyeVRyYW5zZmVyc1JlcXVlc3QSKQoGZmlsdGVyGAEgASgLMhVsZWRnZXIudjEuUXVlcnlGaWx0ZXJCAhABIkMKFlF1ZXJ5VHJhbnNmZXJzUmVzcG9uc2USKQoJdHJhbnNmZXJzGAEgAygLMhJsZWRnZXIudjEuVHJhbnNmZXJCAhABMmgKD1RyYW5zZmVyU2VydmljZRJVCg5RdWVyeVRyYW5zZmVycxIgLmxlZGdlci52MS5RdWVyeVRyYW5zZmVyc1JlcXVlc3QaIS5sZWRnZXIudjEuUXVlcnlUcmFuc2ZlcnNSZXNwb25zZUIuWixsZWRnZXItYmVldGxlL2dycGNzcnYvZ2VuL2xlZGdlci92MTtsZWRnZXJ2MQ==
+message:
+  content: |-
+    {
+      "filter": {
+        "user_data_128": "",
+        "user_data_64": "0",
+        "user_data_32": 0,
+        "ledger": {{ledger}},
+        "code": 0,
+        "timestamp_min": "0",
+        "timestamp_max": "0",
+        "limit": 10,
+        "reversed": true
+      }
+    }
+settings:
+  includeDefaultFields: true
+schema:
+  source: auto
+scripts:
+  - type: afterResponse
+    code: |
+      const res = pm.response.messages.idx(0).data;
+
+      pm.test("OK", () => pm.response.to.have.status(0));
+      pm.test("at most the requested limit", () => {
+          pm.expect(res.transfers.length).to.be.at.most(10);
+      });
+    language: text/javascript
+order: 1330

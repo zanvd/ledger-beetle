@@ -1,0 +1,17 @@
+$kind: collection
+description: |-
+  Backfilling history from another system, with the timestamps it already has  
+  rather than the ones the cluster's clock would assign.
+
+  `flags.imported` swaps the cluster clock for a caller-supplied `timestamp`, and  
+  the ledger holds the import to three rules: the timestamp must be in the past,  
+  strictly after the last object of its kind the cluster committed, and (for a  
+  transfer) at or after both accounts it touches. So an import goes in ascending  
+  timestamp order, accounts before the transfers that reference them.
+
+  That "after the last committed" rule is why this folder starts by asking the  
+  ledger what it committed most recently, instead of picking a timestamp and  
+  hoping. TigerBeetle also suggests importing a batch as one linked chain, so a  
+  partial failure cannot leave half the history committed under timestamps that  
+  can never be reused.
+order: 2170

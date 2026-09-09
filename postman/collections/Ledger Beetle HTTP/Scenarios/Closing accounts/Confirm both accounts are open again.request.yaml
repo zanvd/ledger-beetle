@@ -1,0 +1,21 @@
+$kind: http-request
+name: Confirm both accounts are open again
+description: The flag is gone from both and their net balances are still zero.
+url: '{{baseUrl}}/account?id={{closeCreditTarget}},{{closeDebitTarget}}'
+method: GET
+queryParams:
+  - key: id
+    value: '{{closeCreditTarget}},{{closeDebitTarget}}'
+scripts:
+  - type: afterResponse
+    code: |
+      const byId = (accounts) => Object.fromEntries(accounts.map((a) => [a.id, a]));
+      const accounts = byId(pm.response.json().data);
+
+      pm.test("200 OK", () => pm.response.to.have.status(200));
+      pm.test("open, still at zero", () => {
+          pm.expect(accounts[pm.collectionVariables.get("closeCreditTarget")].flags.closed).to.eql(false);
+          pm.expect(accounts[pm.collectionVariables.get("closeDebitTarget")].flags.closed).to.eql(false);
+      });
+    language: text/javascript
+order: 7

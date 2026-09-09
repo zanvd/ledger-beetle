@@ -1,0 +1,23 @@
+$kind: http-request
+name: List by ID
+description: |-
+  Looks transfers up by ID, the same comma-separated `id` parameter accounts use.
+  IDs that match nothing are omitted rather than reported.
+url: '{{baseUrl}}/transfer?id={{transferId1}}'
+method: GET
+queryParams:
+  - key: id
+    value: '{{transferId1}}'
+    description: 'Comma-separated list of IDs, each a 128-bit unsigned integer as a decimal string.'
+scripts:
+  - type: afterResponse
+    code: |
+      const res = pm.response.json();
+
+      pm.test("200 OK", () => pm.response.to.have.status(200));
+      pm.test("the transfer is found", () => {
+          pm.expect(res.data).to.have.lengthOf(1);
+          pm.expect(res.data[0].id).to.eql(pm.collectionVariables.get("transferId1"));
+      });
+    language: text/javascript
+order: 1320

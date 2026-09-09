@@ -1,0 +1,53 @@
+$kind: http-request
+name: Query by filter
+description: |-
+  Queries transfers by filter rather than by ID. Same shape as the account filter,
+  plus nothing: a transfer has no side to select, so there is no `debits` or
+  `credits` here.
+url: '{{baseUrl}}/transfer/query?ledger={{ledger}}&limit=10&reversed=true'
+method: GET
+queryParams:
+  - key: ledger
+    value: '{{ledger}}'
+    description: Match this ledger. Omit or 0 to disable.
+  - key: limit
+    value: '10'
+    description: Maximum number of results. Bounded by the ledger's own cap.
+  - key: reversed
+    value: 'true'
+    description: Return results newest-first instead of the chronological default.
+  - key: user_data_128
+    value: '0'
+    disabled: true
+    description: 'Match this caller-defined 128-bit value, as a decimal string. Omit or 0 to disable.'
+  - key: user_data_64
+    value: '0'
+    disabled: true
+    description: Match this caller-defined 64-bit value. Omit or 0 to disable.
+  - key: user_data_32
+    value: '0'
+    disabled: true
+    description: Match this caller-defined 32-bit value. Omit or 0 to disable.
+  - key: code
+    value: '100'
+    disabled: true
+    description: Match this caller-defined type code. Omit or 0 to disable.
+  - key: timestamp_min
+    value: '0'
+    disabled: true
+    description: 'Inclusive lower bound on the commit timestamp, in nanoseconds since the Unix epoch, as a decimal string.'
+  - key: timestamp_max
+    value: '0'
+    disabled: true
+    description: 'Inclusive upper bound on the commit timestamp, same encoding as timestamp_min.'
+scripts:
+  - type: afterResponse
+    code: |
+      const res = pm.response.json();
+
+      pm.test("200 OK", () => pm.response.to.have.status(200));
+      pm.test("at most the requested limit", () => {
+          pm.expect(res.data.length).to.be.at.most(10);
+      });
+    language: text/javascript
+order: 1330

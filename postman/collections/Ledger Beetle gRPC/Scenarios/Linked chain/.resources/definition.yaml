@@ -1,0 +1,12 @@
+$kind: collection
+description: |-
+  `flags.linked` chains a transfer to the next one in the request: they either all  
+  commit or none of them do.
+
+  Set it on every transfer of the chain but the last - the last one is what closes  
+  the chain. Leaving it set on the final item is an error  
+  (`linked_event_chain_open`), and a chain has to fit in one ledger batch, since  
+  a chain too long to be submitted in one is failed rather than split.
+
+  Linking is what makes every multi-leg recipe further down this folder work.
+order: 2030

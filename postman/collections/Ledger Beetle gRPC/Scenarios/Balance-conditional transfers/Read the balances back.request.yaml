@@ -1,0 +1,38 @@
+$kind: grpc-request
+description: Only the 300 moved. The source has nothing pending and the control account is untouched.
+url: "{{grpcUrl}}"
+methodPath: ledger.v1.AccountService.ListAccounts
+methodDescriptor: CqMGCg9sZWRnZXJfdjEucHJvdG8SCWxlZGdlci52MSK5AQoMQWNjb3VudEZsYWdzEhIKBmxpbmtlZBgBIAEoCEICEAESKgoeZGViaXRzX211c3Rfbm90X2V4Y2VlZF9jcmVkaXRzGAIgASgIQgIQARIqCh5jcmVkaXRzX211c3Rfbm90X2V4Y2VlZF9kZWJpdHMYAyABKAhCAhABEhMKB2hpc3RvcnkYBCABKAhCAhABEhQKCGltcG9ydGVkGAUgASgIQgIQARISCgZjbG9zZWQYBiABKAhCAhABIswCCgdBY2NvdW50Eg4KAmlkGAEgASgJQgIQARIaCg5kZWJpdHNfcGVuZGluZxgCIAEoCUICEAESGQoNZGViaXRzX3Bvc3RlZBgDIAEoCUICEAESGwoPY3JlZGl0c19wZW5kaW5nGAQgASgJQgIQARIaCg5jcmVkaXRzX3Bvc3RlZBgFIAEoCUICEAESGQoNdXNlcl9kYXRhXzEyOBgGIAEoCUICEAESGAoMdXNlcl9kYXRhXzY0GAcgASgEQgIQARIYCgx1c2VyX2RhdGFfMzIYCCABKA1CAhABEhQKCHJlc2VydmVkGAkgASgNQgIQARISCgZsZWRnZXIYCiABKA1CAhABEhAKBGNvZGUYCyABKA1CAhABEh8KBWZsYWdzGAwgASgLMgxBY2NvdW50RmxhZ3NCAhABEhUKCXRpbWVzdGFtcBgNIAEoBEICEAEiJgoTTGlzdEFjY291bnRzUmVxdWVzdBIPCgNpZHMYASADKAlCAhABIj8KFExpc3RBY2NvdW50c1Jlc3BvbnNlEicKCGFjY291bnRzGAEgAygLMhFsZWRnZXIudjEuQWNjb3VudEICEAEyYQoOQWNjb3VudFNlcnZpY2USTwoMTGlzdEFjY291bnRzEh4ubGVkZ2VyLnYxLkxpc3RBY2NvdW50c1JlcXVlc3QaHy5sZWRnZXIudjEuTGlzdEFjY291bnRzUmVzcG9uc2VCLlosbGVkZ2VyLWJlZXRsZS9ncnBjc3J2L2dlbi9sZWRnZXIvdjE7bGVkZ2VydjE=
+message:
+  content: |-
+    {
+      "ids": [
+        "{{condSource}}",
+        "{{condControl}}",
+        "{{condDestination}}"
+      ]
+    }
+settings:
+  includeDefaultFields: true
+schema:
+  source: auto
+scripts:
+  - type: afterResponse
+    code: |
+      const byId = (accounts) => Object.fromEntries(accounts.map((a) => [a.id, a]));
+      const accounts = byId(pm.response.messages.idx(0).data.accounts);
+      const source = accounts[pm.collectionVariables.get("condSource")];
+      const control = accounts[pm.collectionVariables.get("condControl")];
+
+      pm.test("OK", () => pm.response.to.have.status(0));
+      pm.test("only the payment moved", () => {
+          pm.expect(source.debits_posted).to.eql("300");
+          pm.expect(source.debits_pending).to.eql("0");
+          pm.expect(accounts[pm.collectionVariables.get("condDestination")].credits_posted).to.eql("300");
+      });
+      pm.test("the control account kept nothing", () => {
+          pm.expect(control.credits_posted).to.eql("0");
+          pm.expect(control.credits_pending).to.eql("0");
+      });
+    language: text/javascript
+order: 4

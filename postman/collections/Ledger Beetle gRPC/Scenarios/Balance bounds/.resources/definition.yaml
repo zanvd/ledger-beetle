@@ -1,0 +1,18 @@
+$kind: collection
+description: |-
+  A balance limit flag gives an account a floor. This gives it a ceiling too, for  
+  one transfer at a time.
+
+  Five linked transfers: make the payment, set the control account's balance to  
+  the limit, then use a pending `balancing_debit` from the destination to the  
+  control account to ask whether the destination's balance still fits under it.  
+  The control account carries the opposite limit flag, so a destination balance  
+  over the ceiling makes that probe overflow it and fails the chain. The last two  
+  transfers undo the probe and reset the control account.
+
+  Unlike a `must_not_exceed` flag, a ceiling enforced this way holds only for the  
+  transfers that check it - leave the check off one transfer and the bound can be  
+  crossed.
+
+  [https://docs.tigerbeetle.com/coding/recipes/balance-bounds/](https://docs.tigerbeetle.com/coding/recipes/balance-bounds/)
+order: 2140

@@ -1,0 +1,89 @@
+$kind: http-request
+description: |-
+  The five-transfer chain. The third one names `AMOUNT_MAX`, and the ledger  
+  reduces it to the destination's whole balance after the payment (1000) which  
+  is what gets tested against the 5000 the control account was loaded with.
+
+  Raise the payment over 5000 (or lower the limit under it) and that probe  
+  credits the control account past its own debits, `exceeds_debits` fails it, and  
+  the payment never happens.
+
+  As everywhere a balancing transfer is involved, the response echoes the  
+  submitted `AMOUNT_MAX`; the amount the ledger settled on is one lookup away.
+url: "{{baseUrl}}/transfer"
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    [
+      {
+        "id": "{{id1}}",
+        "debit_account_id": "{{boundsSource}}",
+        "credit_account_id": "{{boundsDestination}}",
+        "amount": "1000",
+        "ledger": {{ledger}},
+        "code": 750,
+        "flags": {
+          "linked": true
+        }
+      },
+      {
+        "id": "{{id2}}",
+        "debit_account_id": "{{boundsControl}}",
+        "credit_account_id": "{{boundsOperator}}",
+        "amount": "5000",
+        "ledger": {{ledger}},
+        "code": 750,
+        "flags": {
+          "linked": true
+        }
+      },
+      {
+        "id": "{{id3}}",
+        "debit_account_id": "{{boundsDestination}}",
+        "credit_account_id": "{{boundsControl}}",
+        "amount": "{{amountMax}}",
+        "ledger": {{ledger}},
+        "code": 750,
+        "flags": {
+          "linked": true,
+          "pending": true,
+          "balancing_debit": true
+        }
+      },
+      {
+        "id": "{{id4}}",
+        "amount": "0",
+        "pending_id": "{{id3}}",
+        "ledger": {{ledger}},
+        "code": 750,
+        "flags": {
+          "linked": true,
+          "void_pending_transfer": true
+        }
+      },
+      {
+        "id": "{{id5}}",
+        "debit_account_id": "{{boundsOperator}}",
+        "credit_account_id": "{{boundsControl}}",
+        "amount": "5000",
+        "ledger": {{ledger}},
+        "code": 750
+      }
+    ]
+scripts:
+  - type: afterResponse
+    code: |
+      const res = pm.response.json();
+
+      pm.test("201 Created", () => pm.response.to.have.status(201));
+      pm.test("the whole chain committed", () => {
+          pm.expect(res.data.failed).to.have.lengthOf(0);
+          pm.expect(res.data.created).to.have.lengthOf(5);
+      });
+
+      pm.collectionVariables.set("boundsProbe", res.data.created[2].id);
+    language: text/javascript
+order: 2

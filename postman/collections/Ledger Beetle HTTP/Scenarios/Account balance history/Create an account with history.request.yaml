@@ -1,0 +1,41 @@
+$kind: http-request
+name: Create an account with history
+description: Only the first account carries `flags.history`. The counterparty is an ordinary account.
+url: '{{baseUrl}}/account'
+method: POST
+headers:
+  - key: Content-Type
+    value: application/json
+body:
+  type: json
+  content: |-
+    [
+      {
+        "id": "{{id1}}",
+        "ledger": {{ledger}},
+        "code": 100,
+        "flags": {
+          "history": true
+        }
+      },
+      {
+        "id": "{{id2}}",
+        "ledger": {{ledger}},
+        "code": 100
+      }
+    ]
+scripts:
+  - type: afterResponse
+    code: |
+      const res = pm.response.json();
+
+      pm.test("201 Created", () => pm.response.to.have.status(201));
+      pm.test("history is on", () => {
+          pm.expect(res.data.failed).to.have.lengthOf(0);
+          pm.expect(res.data.created[0].flags.history).to.eql(true);
+      });
+
+      pm.collectionVariables.set("historyAccount", res.data.created[0].id);
+      pm.collectionVariables.set("historyCounterparty", res.data.created[1].id);
+    language: text/javascript
+order: 1

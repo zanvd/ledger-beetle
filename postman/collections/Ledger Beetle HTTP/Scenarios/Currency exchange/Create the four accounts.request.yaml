@@ -1,0 +1,50 @@
+$kind: http-request
+name: Create the four accounts
+description: 'A customer and a liquidity account per currency: two on the USD ledger, two on the EUR ledger.'
+url: '{{baseUrl}}/account'
+method: POST
+headers:
+  - key: Content-Type
+    value: application/json
+body:
+  type: json
+  content: |-
+    [
+      {
+        "id": "{{id1}}",
+        "ledger": {{ledger}},
+        "code": 200
+      },
+      {
+        "id": "{{id2}}",
+        "ledger": {{ledger}},
+        "code": 201
+      },
+      {
+        "id": "{{id3}}",
+        "ledger": {{ledgerEur}},
+        "code": 200
+      },
+      {
+        "id": "{{id4}}",
+        "ledger": {{ledgerEur}},
+        "code": 201
+      }
+    ]
+scripts:
+  - type: afterResponse
+    code: |
+      const res = pm.response.json();
+
+      pm.test("201 Created", () => pm.response.to.have.status(201));
+      pm.test("all four accounts created", () => {
+          pm.expect(res.data.failed).to.have.lengthOf(0);
+          pm.expect(res.data.created).to.have.lengthOf(4);
+      });
+
+      pm.collectionVariables.set("fxCustomerUsd", res.data.created[0].id);
+      pm.collectionVariables.set("fxLiquidityUsd", res.data.created[1].id);
+      pm.collectionVariables.set("fxCustomerEur", res.data.created[2].id);
+      pm.collectionVariables.set("fxLiquidityEur", res.data.created[3].id);
+    language: text/javascript
+order: 1

@@ -1,0 +1,44 @@
+$kind: http-request
+name: Create three accounts
+description: 'A payer and two payees, so the chain below has two legs.'
+url: '{{baseUrl}}/account'
+method: POST
+headers:
+  - key: Content-Type
+    value: application/json
+body:
+  type: json
+  content: |-
+    [
+      {
+        "id": "{{id1}}",
+        "ledger": {{ledger}},
+        "code": 100
+      },
+      {
+        "id": "{{id2}}",
+        "ledger": {{ledger}},
+        "code": 100
+      },
+      {
+        "id": "{{id3}}",
+        "ledger": {{ledger}},
+        "code": 100
+      }
+    ]
+scripts:
+  - type: afterResponse
+    code: |
+      const res = pm.response.json();
+
+      pm.test("201 Created", () => pm.response.to.have.status(201));
+      pm.test("all three accounts created", () => {
+          pm.expect(res.data.failed).to.have.lengthOf(0);
+          pm.expect(res.data.created).to.have.lengthOf(3);
+      });
+
+      pm.collectionVariables.set("chainPayer", res.data.created[0].id);
+      pm.collectionVariables.set("chainPayeeA", res.data.created[1].id);
+      pm.collectionVariables.set("chainPayeeB", res.data.created[2].id);
+    language: text/javascript
+order: 1

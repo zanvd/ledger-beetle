@@ -1,0 +1,9 @@
+$kind: collection
+name: Single transfer
+description: |-
+  Double-entry accounting in three requests: two accounts, one transfer, and the
+  balances read back.
+
+  Money is never created or destroyed, only moved: the same amount is debited from
+  one account and credited to the other, in one atomic ledger event.
+order: 2010

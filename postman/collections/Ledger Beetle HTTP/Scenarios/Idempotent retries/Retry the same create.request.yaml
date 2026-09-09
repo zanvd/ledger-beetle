@@ -1,0 +1,43 @@
+$kind: http-request
+description: |-
+  Byte for byte the same accounts. They still come back under `created` (a caller  
+  that only cares that the accounts exist can ignore the difference) and  
+  `existing` names them, so a caller that has to tell a fresh create from a  
+  recognised retry still can.
+
+  Change any field but the ID and the ledger rejects the item instead, with  
+  `exists_with_different_flags` or a sibling of it.
+url: "{{baseUrl}}/account"
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    [
+      {
+        "id": "{{retryAccountA}}",
+        "ledger": {{ledger}},
+        "code": 100
+      },
+      {
+        "id": "{{retryAccountB}}",
+        "ledger": {{ledger}},
+        "code": 100
+      }
+    ]
+scripts:
+  - type: afterResponse
+    code: |
+      const res = pm.response.json();
+
+      pm.test("201 Created", () => pm.response.to.have.status(201));
+      pm.test("both accounts already existed", () => {
+          pm.expect(res.data.failed).to.have.lengthOf(0);
+          pm.expect(res.data.created).to.have.lengthOf(2);
+          pm.expect(res.data.existing).to.have.lengthOf(2);
+          pm.expect(res.data.existing[0].index).to.eql(0);
+          pm.expect(res.data.existing[1].index).to.eql(1);
+      });
+    language: text/javascript
+order: 2

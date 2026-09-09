@@ -1,0 +1,28 @@
+$kind: http-request
+name: Read the balances back
+description: Only the 300 moved. The source has nothing pending and the control account is untouched.
+url: '{{baseUrl}}/account?id={{condSource}},{{condControl}},{{condDestination}}'
+method: GET
+queryParams:
+  - key: id
+    value: '{{condSource}},{{condControl}},{{condDestination}}'
+scripts:
+  - type: afterResponse
+    code: |
+      const byId = (accounts) => Object.fromEntries(accounts.map((a) => [a.id, a]));
+      const accounts = byId(pm.response.json().data);
+      const source = accounts[pm.collectionVariables.get("condSource")];
+      const control = accounts[pm.collectionVariables.get("condControl")];
+
+      pm.test("200 OK", () => pm.response.to.have.status(200));
+      pm.test("only the payment moved", () => {
+          pm.expect(source.debits_posted).to.eql("300");
+          pm.expect(source.debits_pending).to.eql("0");
+          pm.expect(accounts[pm.collectionVariables.get("condDestination")].credits_posted).to.eql("300");
+      });
+      pm.test("the control account kept nothing", () => {
+          pm.expect(control.credits_posted).to.eql("0");
+          pm.expect(control.credits_pending).to.eql("0");
+      });
+    language: text/javascript
+order: 4

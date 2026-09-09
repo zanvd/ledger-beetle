@@ -1,0 +1,62 @@
+$kind: http-request
+name: Create the six accounts
+description: 'Two sources, three destinations and the control account that joins them.'
+url: '{{baseUrl}}/account'
+method: POST
+headers:
+  - key: Content-Type
+    value: application/json
+body:
+  type: json
+  content: |-
+    [
+      {
+        "id": "{{id1}}",
+        "ledger": {{ledger}},
+        "code": 100
+      },
+      {
+        "id": "{{id2}}",
+        "ledger": {{ledger}},
+        "code": 100
+      },
+      {
+        "id": "{{id3}}",
+        "ledger": {{ledger}},
+        "code": 300
+      },
+      {
+        "id": "{{id4}}",
+        "ledger": {{ledger}},
+        "code": 100
+      },
+      {
+        "id": "{{id5}}",
+        "ledger": {{ledger}},
+        "code": 100
+      },
+      {
+        "id": "{{id6}}",
+        "ledger": {{ledger}},
+        "code": 100
+      }
+    ]
+scripts:
+  - type: afterResponse
+    code: |
+      const res = pm.response.json();
+
+      pm.test("201 Created", () => pm.response.to.have.status(201));
+      pm.test("all six accounts created", () => {
+          pm.expect(res.data.failed).to.have.lengthOf(0);
+          pm.expect(res.data.created).to.have.lengthOf(6);
+      });
+
+      pm.collectionVariables.set("mdcSourceA", res.data.created[0].id);
+      pm.collectionVariables.set("mdcSourceB", res.data.created[1].id);
+      pm.collectionVariables.set("mdcControl", res.data.created[2].id);
+      pm.collectionVariables.set("mdcDestX", res.data.created[3].id);
+      pm.collectionVariables.set("mdcDestY", res.data.created[4].id);
+      pm.collectionVariables.set("mdcDestZ", res.data.created[5].id);
+    language: text/javascript
+order: 1

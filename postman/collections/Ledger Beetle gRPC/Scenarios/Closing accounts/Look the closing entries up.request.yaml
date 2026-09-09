@@ -1,0 +1,42 @@
+$kind: grpc-request
+description: |-
+  The stored transfers, as opposed to the ones that were submitted: `AMOUNT_MAX`  
+  went in, 1000 and 600 came to rest - the balances the two accounts actually  
+  held.
+
+  Any time a balancing or closing transfer is involved, this lookup is how you  
+  find out what moved.
+url: "{{grpcUrl}}"
+methodPath: ledger.v1.TransferService.ListTransfers
+methodDescriptor: CvIGCg9sZWRnZXJfdjEucHJvdG8SCWxlZGdlci52MSKGAgoNVHJhbnNmZXJGbGFncxISCgZsaW5rZWQYASABKAhCAhABEhMKB3BlbmRpbmcYAiABKAhCAhABEiEKFXBvc3RfcGVuZGluZ190cmFuc2ZlchgDIAEoCEICEAESIQoVdm9pZF9wZW5kaW5nX3RyYW5zZmVyGAQgASgIQgIQARIbCg9iYWxhbmNpbmdfZGViaXQYBSABKAhCAhABEhwKEGJhbGFuY2luZ19jcmVkaXQYBiABKAhCAhABEhkKDWNsb3NpbmdfZGViaXQYByABKAhCAhABEhoKDmNsb3NpbmdfY3JlZGl0GAggASgIQgIQARIUCghpbXBvcnRlZBgJIAEoCEICEAEixgIKCFRyYW5zZmVyEg4KAmlkGAEgASgJQgIQARIcChBkZWJpdF9hY2NvdW50X2lkGAIgASgJQgIQARIdChFjcmVkaXRfYWNjb3VudF9pZBgDIAEoCUICEAESEgoGYW1vdW50GAQgASgJQgIQARIWCgpwZW5kaW5nX2lkGAUgASgJQgIQARIZCg11c2VyX2RhdGFfMTI4GAYgASgJQgIQARIYCgx1c2VyX2RhdGFfNjQYByABKARCAhABEhgKDHVzZXJfZGF0YV8zMhgIIAEoDUICEAESEwoHdGltZW91dBgJIAEoDUICEAESEgoGbGVkZ2VyGAogASgNQgIQARIQCgRjb2RlGAsgASgNQgIQARIgCgVmbGFncxgMIAEoCzINVHJhbnNmZXJGbGFnc0ICEAESFQoJdGltZXN0YW1wGA0gASgEQgIQASInChRMaXN0VHJhbnNmZXJzUmVxdWVzdBIPCgNpZHMYASADKAlCAhABIkIKFUxpc3RUcmFuc2ZlcnNSZXNwb25zZRIpCgl0cmFuc2ZlcnMYASADKAsyEmxlZGdlci52MS5UcmFuc2ZlckICEAEyZQoPVHJhbnNmZXJTZXJ2aWNlElIKDUxpc3RUcmFuc2ZlcnMSHy5sZWRnZXIudjEuTGlzdFRyYW5zZmVyc1JlcXVlc3QaIC5sZWRnZXIudjEuTGlzdFRyYW5zZmVyc1Jlc3BvbnNlQi5aLGxlZGdlci1iZWV0bGUvZ3JwY3Nydi9nZW4vbGVkZ2VyL3YxO2xlZGdlcnYx
+message:
+  content: |-
+    {
+      "ids": [
+        "{{closeCreditBalancing}}",
+        "{{closeDebitBalancing}}"
+      ]
+    }
+settings:
+  includeDefaultFields: true
+schema:
+  source: auto
+scripts:
+  - type: afterResponse
+    code: |
+      const byId = (accounts) => Object.fromEntries(accounts.map((a) => [a.id, a]));
+      const transfers = byId(pm.response.messages.idx(0).data.transfers);
+      const onCredit = transfers[pm.collectionVariables.get("closeCreditBalancing")];
+      const onDebit = transfers[pm.collectionVariables.get("closeDebitBalancing")];
+
+      pm.test("OK", () => pm.response.to.have.status(0));
+      pm.test("the ledger recorded the real balances", () => {
+          pm.expect(onCredit.amount).to.eql("1000");
+          pm.expect(onDebit.amount).to.eql("600");
+      });
+      pm.test("each used the balancing flag for its side", () => {
+          pm.expect(onCredit.flags.balancing_debit).to.eql(true);
+          pm.expect(onDebit.flags.balancing_credit).to.eql(true);
+      });
+    language: text/javascript
+order: 4

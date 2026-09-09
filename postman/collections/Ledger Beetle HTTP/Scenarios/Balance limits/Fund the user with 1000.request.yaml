@@ -1,0 +1,30 @@
+$kind: http-request
+name: Fund the user with 1000
+description: 'Credits the user, which is what raises their spendable balance to 1000.'
+url: '{{baseUrl}}/transfer'
+method: POST
+headers:
+  - key: Content-Type
+    value: application/json
+body:
+  type: json
+  content: |-
+    [
+      {
+        "id": "{{id1}}",
+        "debit_account_id": "{{limitOperator}}",
+        "credit_account_id": "{{limitUser}}",
+        "amount": "1000",
+        "ledger": {{ledger}},
+        "code": 100
+      }
+    ]
+scripts:
+  - type: afterResponse
+    code: |
+      pm.test("201 Created", () => pm.response.to.have.status(201));
+      pm.test("the user was funded", () => {
+          pm.expect(pm.response.json().data.failed).to.have.lengthOf(0);
+      });
+    language: text/javascript
+order: 2

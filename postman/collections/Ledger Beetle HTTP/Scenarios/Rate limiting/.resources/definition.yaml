@@ -1,0 +1,13 @@
+$kind: collection
+description: |-
+  The ledger counts things that are not money just as well. This is a leaky bucket  
+  built out of pending transfers: ten requests per minute per user.
+
+  The user account gets a balance limit and is credited with its quota. Each  
+  request reserves one unit back to the operator with a 60 second `timeout`, and  
+  that reservation is never posted or voided - it is left to expire, which returns  
+  the unit to the available balance a minute later. An eleventh request inside the  
+  same minute finds no balance left and is refused by the database.
+
+  [https://docs.tigerbeetle.com/coding/recipes/rate-limiting/](https://docs.tigerbeetle.com/coding/recipes/rate-limiting/)
+order: 2160

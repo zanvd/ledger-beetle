@@ -1,0 +1,48 @@
+$kind: http-request
+description: |-
+  Voiding a pending closing transfer lifts the flag. It does not undo the closing  
+  entry (the balances stay at zero, which is the point of having zeroed them) it  
+  only lets the accounts accept transfers again.
+
+  `code` matches the closing transfers', as a post or void requires.
+url: "{{baseUrl}}/transfer"
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    [
+      {
+        "id": "{{id1}}",
+        "amount": "0",
+        "pending_id": "{{closeCreditPending}}",
+        "ledger": {{ledger}},
+        "code": 901,
+        "flags": {
+          "void_pending_transfer": true
+        }
+      },
+      {
+        "id": "{{id2}}",
+        "amount": "0",
+        "pending_id": "{{closeDebitPending}}",
+        "ledger": {{ledger}},
+        "code": 901,
+        "flags": {
+          "void_pending_transfer": true
+        }
+      }
+    ]
+scripts:
+  - type: afterResponse
+    code: |
+      const res = pm.response.json();
+
+      pm.test("201 Created", () => pm.response.to.have.status(201));
+      pm.test("both closing transfers were voided", () => {
+          pm.expect(res.data.failed).to.have.lengthOf(0);
+          pm.expect(res.data.created).to.have.lengthOf(2);
+      });
+    language: text/javascript
+order: 6

@@ -1,0 +1,20 @@
+$kind: http-request
+description: |-
+  1000, the destination's balance after the payment - measured by the ledger, under  
+  the 5000 ceiling, and never actually moved, because the probe was pending and  
+  the fourth transfer voided it.
+url: "{{baseUrl}}/transfer?id={{boundsProbe}}"
+method: GET
+queryParams:
+  id: "{{boundsProbe}}"
+scripts:
+  - type: afterResponse
+    code: |
+      const probe = pm.response.json().data[0];
+
+      pm.test("200 OK", () => pm.response.to.have.status(200));
+      pm.test("the probe measured the destination's balance", () => {
+          pm.expect(probe.amount).to.eql("1000");
+      });
+    language: text/javascript
+order: 3

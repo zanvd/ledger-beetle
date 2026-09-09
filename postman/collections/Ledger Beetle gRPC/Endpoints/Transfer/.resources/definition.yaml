@@ -1,0 +1,4 @@
+$kind: collection
+name: Transfer
+description: 'Creating, looking up and querying transfers, including the transfers touching one account. Every RPC here belongs to ledger.v1.TransferService.'
+order: 1300

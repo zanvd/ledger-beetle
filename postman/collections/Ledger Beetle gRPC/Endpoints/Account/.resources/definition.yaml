@@ -1,0 +1,4 @@
+$kind: collection
+name: Account
+description: 'Creating, looking up and querying accounts, and reading their balance history. Every RPC here belongs to ledger.v1.AccountService.'
+order: 1200

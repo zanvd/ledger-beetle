@@ -1,0 +1,20 @@
+$kind: http-request
+name: Read the balances back
+description: 'The user has 1000 credited and 400 debited: 600 left to spend.'
+url: '{{baseUrl}}/account?id={{limitUser}}'
+method: GET
+queryParams:
+  - key: id
+    value: '{{limitUser}}'
+scripts:
+  - type: afterResponse
+    code: |
+      const user = pm.response.json().data[0];
+
+      pm.test("200 OK", () => pm.response.to.have.status(200));
+      pm.test("600 is left", () => {
+          pm.expect(user.credits_posted).to.eql("1000");
+          pm.expect(user.debits_posted).to.eql("400");
+      });
+    language: text/javascript
+order: 4

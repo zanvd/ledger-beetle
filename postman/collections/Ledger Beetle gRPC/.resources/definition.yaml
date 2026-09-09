@@ -1,0 +1,132 @@
+$kind: collection
+description: |-
+  gRPC API for the Ledger Beetle accounting ledger over TigerBeetle. It is the  
+  same ledger the HTTP collection talks to, over the same service layer, so the  
+  two collections cover the same eight operations request for request.
+
+  The collection comes in two parts:
+
+  - **Endpoints** - one request per RPC that touches the ledger, carrying every  
+      documented field. A filter field left at its zero value is a filter that is  
+      off, so a request can show the whole filter without narrowing what it asks  
+      for.
+      
+  - **Scenarios** - the flows the ledger is actually used through, from a single  
+      double-entry transfer to the recipes in the TigerBeetle docs  
+      ([https://docs.tigerbeetle.com/coding/recipes/](https://docs.tigerbeetle.com/coding/recipes/)).
+      
+
+  Every request reads its service definition from the server's reflection API, so  
+  there is no `.proto` file to import or keep in sync. Point `{{grpcUrl}}` at the  
+  server and the method lists fill themselves in.
+
+  Everything here is a request that is meant to succeed; failures are yours to  
+  provoke by editing a message. A status of OK is not the same as every item  
+  succeeding, so the tests check `failed` as well as the status.
+
+  Each folder is self-contained: it creates the accounts it needs and saves their  
+  IDs into collection variables, so folders can be run in any order, more than  
+  once, against a cluster that already holds data. Run a whole folder with the  
+  Runner, or fire requests one at a time from the top.
+variables:
+  ledger: "1"
+  ledgerEur: "2"
+  ledgerRateLimit: "3"
+  amountMax: "340282366920938463463374607431768211455"
+  accountId1: ""
+  accountId2: ""
+  transferId1: ""
+  singlePayer: ""
+  singlePayee: ""
+  singleTransfer: ""
+  retryAccountA: ""
+  retryAccountB: ""
+  retryTransfer: ""
+  chainPayer: ""
+  chainPayeeA: ""
+  chainPayeeB: ""
+  postPayer: ""
+  postPayee: ""
+  postPending: ""
+  partialPayer: ""
+  partialPayee: ""
+  partialPending: ""
+  voidPayer: ""
+  voidPayee: ""
+  voidPending: ""
+  limitOperator: ""
+  limitUser: ""
+  historyAccount: ""
+  historyCounterparty: ""
+  fxCustomerUsd: ""
+  fxLiquidityUsd: ""
+  fxCustomerEur: ""
+  fxLiquidityEur: ""
+  mdcSourceA: ""
+  mdcSourceB: ""
+  mdcControl: ""
+  mdcDestX: ""
+  mdcDestY: ""
+  mdcDestZ: ""
+  closeCreditTarget: ""
+  closeDebitTarget: ""
+  closeControl: ""
+  closeCreditBalancing: ""
+  closeCreditPending: ""
+  closeDebitBalancing: ""
+  closeDebitPending: ""
+  condSource: ""
+  condControl: ""
+  condDestination: ""
+  invSource: ""
+  invDestination: ""
+  invControl: ""
+  invProbe: ""
+  boundsSource: ""
+  boundsDestination: ""
+  boundsControl: ""
+  boundsOperator: ""
+  boundsProbe: ""
+  corrPayer: ""
+  corrPayeeX: ""
+  corrPayeeY: ""
+  corrUserData: ""
+  rateOperator: ""
+  rateUser: ""
+  importNewestAccount: ""
+  importNewestTransfer: ""
+  importAccountTs1: ""
+  importAccountTs2: ""
+  importAccountA: ""
+  importAccountB: ""
+  importTransferTs: ""
+  importTransfer: ""
+scripts:
+  - type: grpc:beforeInvoke
+    code: |
+      // Fresh IDs for every request, as {{id1}} through {{id8}}.
+      //
+      // TigerBeetle asks for IDs built from a 48-bit millisecond timestamp plus 80
+      // random bits rather than a random UUID: objects are stored in an LSM tree, so
+      // IDs that grow with time keep writes local and measurably faster.
+      //
+      // An ID is also the idempotency key of a create, which is why the bodies here
+      // name their own instead of letting the server generate one: a request whose
+      // response was lost can be sent again and comes back reported under
+      // "existing" rather than creating a second account or moving money twice.
+      //
+      // Every request gets its own set, so no request depends on IDs another one
+      // happened to leave behind. What later requests need is saved from the
+      // response into a collection variable instead.
+      function tigerBeetleId() {
+          let id = BigInt(Date.now()) << 80n;
+          for (let i = 0; i < 5; i++) {
+              id |= BigInt(Math.floor(Math.random() * 65536)) << BigInt(i * 16);
+          }
+          return id.toString();
+      }
+
+      for (let i = 1; i <= 8; i++) {
+          pm.variables.set("id" + i, tigerBeetleId());
+      }
+    language: text/javascript

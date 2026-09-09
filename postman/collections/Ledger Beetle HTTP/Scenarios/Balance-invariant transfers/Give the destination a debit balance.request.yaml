@@ -1,0 +1,33 @@
+$kind: http-request
+name: Give the destination a debit balance
+description: |-
+  The invariant under test is "credits must not exceed debits", so the destination
+  needs debits to have room for the credit that follows. 1000 out now leaves
+  plenty for the 123 coming back in.
+url: '{{baseUrl}}/transfer'
+method: POST
+headers:
+  - key: Content-Type
+    value: application/json
+body:
+  type: json
+  content: |-
+    [
+      {
+        "id": "{{id1}}",
+        "debit_account_id": "{{invDestination}}",
+        "credit_account_id": "{{invSource}}",
+        "amount": "1000",
+        "ledger": {{ledger}},
+        "code": 800
+      }
+    ]
+scripts:
+  - type: afterResponse
+    code: |
+      pm.test("201 Created", () => pm.response.to.have.status(201));
+      pm.test("the destination has a debit balance", () => {
+          pm.expect(pm.response.json().data.failed).to.have.lengthOf(0);
+      });
+    language: text/javascript
+order: 2

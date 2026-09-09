@@ -1,0 +1,10 @@
+$kind: collection
+name: Account balance history
+description: |-
+  `flags.history` on an account tells the ledger to keep a balance snapshot for
+  every transfer that touches it, readable from `GET /account/{id}/balance`.
+
+  The flag has to be set at creation: it cannot be added later, and an account
+  created without it answers with an empty list rather than an error, which is why
+  an empty history is not proof that nothing happened.
+order: 2080

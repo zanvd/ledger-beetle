@@ -1,0 +1,100 @@
+$kind: grpc-request
+description: |-
+  Two chains in one request - one per account, each a balancing transfer linked to  
+  a pending closing transfer. The balancing transfers name `AMOUNT_MAX` and the  
+  ledger reduces each to that account's actual net balance, so the caller never  
+  has to query a balance first. The closing transfers move nothing; their job is  
+  the flag.
+
+  The mirror flags do the mirror work: `balancing_debit` and `closing_debit` zero  
+  the account holding a credit balance, `balancing_credit` and `closing_credit`  
+  the one holding a debit balance.
+
+  Note what comes back: `amount` is still `AMOUNT_MAX` on both balancing  
+  transfers. The ledger's create only answers with a per-item status, never with  
+  the objects it wrote, so this response is the request read back - the amounts  
+  that actually moved are one lookup away, which is the next request.
+
+  Both pending closing transfer IDs are saved, because reopening an account means  
+  voiding exactly its own closing transfer.
+url: "{{grpcUrl}}"
+methodPath: ledger.v1.TransferService.CreateTransfers
+methodDescriptor: CrcMCg9sZWRnZXJfdjEucHJvdG8SCWxlZGdlci52MSJICg1DcmVhdGVGYWlsdXJlEhEKBWluZGV4GAEgASgFQgIQARIPCgNrZXkYAiABKAlCAhABEhMKB21lc3NhZ2UYAyABKAlCAhABIj4KDkNyZWF0ZUV4aXN0aW5nEhEKBWluZGV4GAEgASgFQgIQARIZCg1jcmVhdGVkX2luZGV4GAIgASgFQgIQASKGAgoNVHJhbnNmZXJGbGFncxISCgZsaW5rZWQYASABKAhCAhABEhMKB3BlbmRpbmcYAiABKAhCAhABEiEKFXBvc3RfcGVuZGluZ190cmFuc2ZlchgDIAEoCEICEAESIQoVdm9pZF9wZW5kaW5nX3RyYW5zZmVyGAQgASgIQgIQARIbCg9iYWxhbmNpbmdfZGViaXQYBSABKAhCAhABEhwKEGJhbGFuY2luZ19jcmVkaXQYBiABKAhCAhABEhkKDWNsb3NpbmdfZGViaXQYByABKAhCAhABEhoKDmNsb3NpbmdfY3JlZGl0GAggASgIQgIQARIUCghpbXBvcnRlZBgJIAEoCEICEAEixgIKCFRyYW5zZmVyEg4KAmlkGAEgASgJQgIQARIcChBkZWJpdF9hY2NvdW50X2lkGAIgASgJQgIQARIdChFjcmVkaXRfYWNjb3VudF9pZBgDIAEoCUICEAESEgoGYW1vdW50GAQgASgJQgIQARIWCgpwZW5kaW5nX2lkGAUgASgJQgIQARIZCg11c2VyX2RhdGFfMTI4GAYgASgJQgIQARIYCgx1c2VyX2RhdGFfNjQYByABKARCAhABEhgKDHVzZXJfZGF0YV8zMhgIIAEoDUICEAESEwoHdGltZW91dBgJIAEoDUICEAESEgoGbGVkZ2VyGAogASgNQgIQARIQCgRjb2RlGAsgASgNQgIQARIgCgVmbGFncxgMIAEoCzINVHJhbnNmZXJGbGFnc0ICEAESFQoJdGltZXN0YW1wGA0gASgEQgIQASLGAwoOQ3JlYXRlVHJhbnNmZXISEAoCaWQYASABKAlCAhABSAASHgoQZGViaXRfYWNjb3VudF9pZBgCIAEoCUICEAFIARIfChFjcmVkaXRfYWNjb3VudF9pZBgDIAEoCUICEAFIAhIUCgZhbW91bnQYBCABKAlCAhABSAMSGAoKcGVuZGluZ19pZBgFIAEoCUICEAFIBBIbCg11c2VyX2RhdGFfMTI4GAYgASgJQgIQAUgFEhgKDHVzZXJfZGF0YV82NBgHIAEoBEICEAESGAoMdXNlcl9kYXRhXzMyGAggASgNQgIQARITCgd0aW1lb3V0GAkgASgNQgIQARISCgZsZWRnZXIYCiABKA1CAhABEhAKBGNvZGUYCyABKA1CAhABEiAKBWZsYWdzGAwgASgLMg1UcmFuc2ZlckZsYWdzQgIQARIXCgl0aW1lc3RhbXAYDSABKARCAhABSAZCBQoDX2lkQhMKEV9kZWJpdF9hY2NvdW50X2lkQhQKEl9jcmVkaXRfYWNjb3VudF9pZEIJCgdfYW1vdW50Qg0KC19wZW5kaW5nX2lkQhAKDl91c2VyX2RhdGFfMTI4QgwKCl90aW1lc3RhbXAiSQoWQ3JlYXRlVHJhbnNmZXJzUmVxdWVzdBIvCgl0cmFuc2ZlcnMYASADKAsyGGxlZGdlci52MS5DcmVhdGVUcmFuc2ZlckICEAEiiwEKF0NyZWF0ZVRyYW5zZmVyc1Jlc3BvbnNlEicKB2NyZWF0ZWQYASADKAsyEmxlZGdlci52MS5UcmFuc2ZlckICEAESJAoIZXhpc3RpbmcYAiADKAsyDkNyZWF0ZUV4aXN0aW5nQgIQARIhCgZmYWlsZWQYAyADKAsyDUNyZWF0ZUZhaWx1cmVCAhABMmsKD1RyYW5zZmVyU2VydmljZRJYCg9DcmVhdGVUcmFuc2ZlcnMSIS5sZWRnZXIudjEuQ3JlYXRlVHJhbnNmZXJzUmVxdWVzdBoiLmxlZGdlci52MS5DcmVhdGVUcmFuc2ZlcnNSZXNwb25zZUIuWixsZWRnZXItYmVldGxlL2dycGNzcnYvZ2VuL2xlZGdlci92MTtsZWRnZXJ2MQ==
+message:
+  content: |-
+    {
+      "transfers": [
+        {
+          "id": "{{id1}}",
+          "debit_account_id": "{{closeCreditTarget}}",
+          "credit_account_id": "{{closeControl}}",
+          "amount": "{{amountMax}}",
+          "ledger": {{ledger}},
+          "code": 900,
+          "flags": {
+            "linked": true,
+            "balancing_debit": true
+          }
+        },
+        {
+          "id": "{{id2}}",
+          "debit_account_id": "{{closeCreditTarget}}",
+          "credit_account_id": "{{closeControl}}",
+          "amount": "0",
+          "ledger": {{ledger}},
+          "code": 901,
+          "flags": {
+            "pending": true,
+            "closing_debit": true
+          }
+        },
+        {
+          "id": "{{id3}}",
+          "debit_account_id": "{{closeControl}}",
+          "credit_account_id": "{{closeDebitTarget}}",
+          "amount": "{{amountMax}}",
+          "ledger": {{ledger}},
+          "code": 900,
+          "flags": {
+            "linked": true,
+            "balancing_credit": true
+          }
+        },
+        {
+          "id": "{{id4}}",
+          "debit_account_id": "{{closeControl}}",
+          "credit_account_id": "{{closeDebitTarget}}",
+          "amount": "0",
+          "ledger": {{ledger}},
+          "code": 901,
+          "flags": {
+            "pending": true,
+            "closing_credit": true
+          }
+        }
+      ]
+    }
+settings:
+  includeDefaultFields: true
+schema:
+  source: auto
+scripts:
+  - type: afterResponse
+    code: |
+      const res = pm.response.messages.idx(0).data;
+
+      pm.test("OK", () => pm.response.to.have.status(0));
+      pm.test("both closing entries committed", () => {
+          pm.expect(res.failed).to.have.lengthOf(0);
+          pm.expect(res.created).to.have.lengthOf(4);
+      });
+      pm.test("the response echoes the submitted amount", () => {
+          pm.expect(res.created[0].amount).to.eql(pm.collectionVariables.get("amountMax"));
+      });
+
+      pm.collectionVariables.set("closeCreditBalancing", res.created[0].id);
+      pm.collectionVariables.set("closeCreditPending", res.created[1].id);
+      pm.collectionVariables.set("closeDebitBalancing", res.created[2].id);
+      pm.collectionVariables.set("closeDebitPending", res.created[3].id);
+    language: text/javascript
+order: 3

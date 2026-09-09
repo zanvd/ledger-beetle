@@ -1,0 +1,14 @@
+$kind: collection
+description: |-
+  What a client does when a create's response never arrives: send exactly the  
+  same request again.
+
+  The ID is the idempotency key. Resubmitting an identical request is recognised  
+  by it and reported under `existing` - the account is not created twice, the  
+  money does not move twice. That only works if the caller generated the ID before  
+  the first attempt; omit it and the server mints a fresh one per attempt, which  
+  is a duplicate rather than a retry.
+
+  The retries below send the IDs the first request came back with, which is the  
+  same thing a client with a saved ID does.
+order: 2020

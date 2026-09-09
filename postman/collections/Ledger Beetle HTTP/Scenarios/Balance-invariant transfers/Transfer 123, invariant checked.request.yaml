@@ -1,0 +1,64 @@
+$kind: http-request
+description: |-
+  The payment, the probe, and the void of the probe.
+
+  The response echoes the amounts that were submitted (the ledger's create only  
+  answers with a status per item) so the probe still reads as 1 here. What it  
+  actually moved is the next request.
+url: "{{baseUrl}}/transfer"
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    [
+      {
+        "id": "{{id1}}",
+        "debit_account_id": "{{invSource}}",
+        "credit_account_id": "{{invDestination}}",
+        "amount": "123",
+        "ledger": {{ledger}},
+        "code": 800,
+        "flags": {
+          "linked": true
+        }
+      },
+      {
+        "id": "{{id2}}",
+        "debit_account_id": "{{invDestination}}",
+        "credit_account_id": "{{invControl}}",
+        "amount": "1",
+        "ledger": {{ledger}},
+        "code": 800,
+        "flags": {
+          "linked": true,
+          "pending": true,
+          "balancing_debit": true
+        }
+      },
+      {
+        "id": "{{id3}}",
+        "amount": "0",
+        "pending_id": "{{id2}}",
+        "ledger": {{ledger}},
+        "code": 800,
+        "flags": {
+          "void_pending_transfer": true
+        }
+      }
+    ]
+scripts:
+  - type: afterResponse
+    code: |
+      const res = pm.response.json();
+
+      pm.test("201 Created", () => pm.response.to.have.status(201));
+      pm.test("the chain committed", () => {
+          pm.expect(res.data.failed).to.have.lengthOf(0);
+          pm.expect(res.data.created).to.have.lengthOf(3);
+      });
+
+      pm.collectionVariables.set("invProbe", res.data.created[1].id);
+    language: text/javascript
+order: 3

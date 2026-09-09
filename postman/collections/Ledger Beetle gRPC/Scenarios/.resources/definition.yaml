@@ -1,0 +1,15 @@
+$kind: collection
+description: |-
+  The flows the ledger is used through, one folder each.
+
+  The first few are the basics (a double-entry transfer, a retry, a linked chain,  
+  the three ways a two-phase transfer ends). The rest follow the recipes in the  
+  TigerBeetle docs ([https://docs.tigerbeetle.com/coding/recipes/](https://docs.tigerbeetle.com/coding/recipes/)), which are the  
+  patterns that get you multi-leg transactions, balance bounds and account  
+  closing out of a database that only knows single-debit, single-credit transfers.
+
+  Every folder creates the accounts it needs first, so folders are independent:  
+  run one, run them all, run them again. They are meant to succeed end to end -  
+  the interesting failures are one edited amount away, and the ledger reports them  
+  per item in `failed` rather than by failing the RPC.
+order: 2000

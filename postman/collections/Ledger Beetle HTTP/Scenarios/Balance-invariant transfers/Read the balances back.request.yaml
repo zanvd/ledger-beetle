@@ -1,0 +1,27 @@
+$kind: http-request
+name: Read the balances back
+description: 'The destination holds 1000 debited against 123 credited, and the control account is still flat.'
+url: '{{baseUrl}}/account?id={{invDestination}},{{invControl}}'
+method: GET
+queryParams:
+  - key: id
+    value: '{{invDestination}},{{invControl}}'
+scripts:
+  - type: afterResponse
+    code: |
+      const byId = (accounts) => Object.fromEntries(accounts.map((a) => [a.id, a]));
+      const accounts = byId(pm.response.json().data);
+      const destination = accounts[pm.collectionVariables.get("invDestination")];
+      const control = accounts[pm.collectionVariables.get("invControl")];
+
+      pm.test("200 OK", () => pm.response.to.have.status(200));
+      pm.test("credits do not exceed debits", () => {
+          pm.expect(destination.debits_posted).to.eql("1000");
+          pm.expect(destination.credits_posted).to.eql("123");
+      });
+      pm.test("the control account is untouched", () => {
+          pm.expect(control.credits_posted).to.eql("0");
+          pm.expect(control.debits_posted).to.eql("0");
+      });
+    language: text/javascript
+order: 5

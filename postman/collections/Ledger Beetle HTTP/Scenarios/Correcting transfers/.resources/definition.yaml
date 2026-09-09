@@ -1,0 +1,17 @@
+$kind: collection
+description: |-
+  Transfers are immutable: there is no way to edit or delete one. A transfer made  
+  in error is corrected by adding more transfers that reverse the part that was  
+  wrong.
+
+  That is a feature, not a workaround. The original mistake, when it happened, and  
+  every attempt to fix it all stay on the record - and a correction that is itself  
+  wrong can be corrected in turn. A reporting layer above can show only the net  
+  result; it could never recover the history if the original had been overwritten.
+
+  Two conventions make corrections findable: a `code` that says "this is a  
+  correction", and the same `user_data_128` as the transfers being corrected, so  
+  the whole business event can be pulled back out with one query.
+
+  [https://docs.tigerbeetle.com/coding/recipes/correcting-transfers/](https://docs.tigerbeetle.com/coding/recipes/correcting-transfers/)
+order: 2150

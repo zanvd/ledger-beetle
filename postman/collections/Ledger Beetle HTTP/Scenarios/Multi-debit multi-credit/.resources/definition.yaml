@@ -1,0 +1,13 @@
+$kind: collection
+description: |-
+  TigerBeetle only knows transfers with one debit and one credit. A compound entry  
+  (two payers, three payees, one business event) is built out of those with a  
+  control account in the middle.
+
+  The sources pay into the control account, the control account pays out to the  
+  destinations, and the whole thing is one linked chain, so the control account is  
+  never left holding a balance. Nothing here needs to know the balances in  
+  advance; when it does, `balancing_debit` covers that case (see **Closing****accounts**).
+
+  [https://docs.tigerbeetle.com/coding/recipes/multi-debit-credit-transfers/](https://docs.tigerbeetle.com/coding/recipes/multi-debit-credit-transfers/)
+order: 2100

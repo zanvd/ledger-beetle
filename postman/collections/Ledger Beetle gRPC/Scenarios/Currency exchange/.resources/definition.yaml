@@ -1,0 +1,13 @@
+$kind: collection
+description: |-
+  Moving value between two currencies, which means between two ledgers - a  
+  transfer may only touch accounts on one ledger, so an exchange is two transfers  
+  on two ledgers, linked so they commit together.
+
+  Each currency has a liquidity account the customer trades against. The customer  
+  pays 10000 USD plus a 100 spread on ledger 1 and receives 8500 EUR on ledger 2;  
+  booking the spread as its own transfer records the rate and the margin as  
+  separate line items rather than burying them in one net amount.
+
+  [https://docs.tigerbeetle.com/coding/recipes/currency-exchange/](https://docs.tigerbeetle.com/coding/recipes/currency-exchange/)
+order: 2090

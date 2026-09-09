@@ -1,0 +1,59 @@
+$kind: http-request
+description: |-
+  Three transfers in one chain: the customer's USD to USD liquidity, the spread to  
+  the same place under its own code, and the EUR out of EUR liquidity to the  
+  customer.
+
+  The last transfer closes the chain, so all three commit or none do - there is no  
+  window in which the customer has paid USD and not yet received EUR.
+url: "{{baseUrl}}/transfer"
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    [
+      {
+        "id": "{{id1}}",
+        "debit_account_id": "{{fxCustomerUsd}}",
+        "credit_account_id": "{{fxLiquidityUsd}}",
+        "amount": "10000",
+        "ledger": {{ledger}},
+        "code": 600,
+        "flags": {
+          "linked": true
+        }
+      },
+      {
+        "id": "{{id2}}",
+        "debit_account_id": "{{fxCustomerUsd}}",
+        "credit_account_id": "{{fxLiquidityUsd}}",
+        "amount": "100",
+        "ledger": {{ledger}},
+        "code": 601,
+        "flags": {
+          "linked": true
+        }
+      },
+      {
+        "id": "{{id3}}",
+        "debit_account_id": "{{fxLiquidityEur}}",
+        "credit_account_id": "{{fxCustomerEur}}",
+        "amount": "8500",
+        "ledger": {{ledgerEur}},
+        "code": 600
+      }
+    ]
+scripts:
+  - type: afterResponse
+    code: |
+      const res = pm.response.json();
+
+      pm.test("201 Created", () => pm.response.to.have.status(201));
+      pm.test("the whole exchange committed", () => {
+          pm.expect(res.data.failed).to.have.lengthOf(0);
+          pm.expect(res.data.created).to.have.lengthOf(3);
+      });
+    language: text/javascript
+order: 3

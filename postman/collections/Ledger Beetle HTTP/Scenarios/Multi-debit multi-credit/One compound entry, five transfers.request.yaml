@@ -1,0 +1,82 @@
+$kind: http-request
+name: 'One compound entry, five transfers'
+description: |-
+  10000 from A and 50 from B go into the control account; 9000, 1000 and 50 come
+  back out to X, Y and Z. Every transfer but the last carries `flags.linked`.
+
+  The amounts in must equal the amounts out, which is what leaves the control
+  account flat at the end of the chain.
+url: '{{baseUrl}}/transfer'
+method: POST
+headers:
+  - key: Content-Type
+    value: application/json
+body:
+  type: json
+  content: |-
+    [
+      {
+        "id": "{{id1}}",
+        "debit_account_id": "{{mdcSourceA}}",
+        "credit_account_id": "{{mdcControl}}",
+        "amount": "10000",
+        "ledger": {{ledger}},
+        "code": 300,
+        "flags": {
+          "linked": true
+        }
+      },
+      {
+        "id": "{{id2}}",
+        "debit_account_id": "{{mdcSourceB}}",
+        "credit_account_id": "{{mdcControl}}",
+        "amount": "50",
+        "ledger": {{ledger}},
+        "code": 300,
+        "flags": {
+          "linked": true
+        }
+      },
+      {
+        "id": "{{id3}}",
+        "debit_account_id": "{{mdcControl}}",
+        "credit_account_id": "{{mdcDestX}}",
+        "amount": "9000",
+        "ledger": {{ledger}},
+        "code": 300,
+        "flags": {
+          "linked": true
+        }
+      },
+      {
+        "id": "{{id4}}",
+        "debit_account_id": "{{mdcControl}}",
+        "credit_account_id": "{{mdcDestY}}",
+        "amount": "1000",
+        "ledger": {{ledger}},
+        "code": 300,
+        "flags": {
+          "linked": true
+        }
+      },
+      {
+        "id": "{{id5}}",
+        "debit_account_id": "{{mdcControl}}",
+        "credit_account_id": "{{mdcDestZ}}",
+        "amount": "50",
+        "ledger": {{ledger}},
+        "code": 300
+      }
+    ]
+scripts:
+  - type: afterResponse
+    code: |
+      const res = pm.response.json();
+
+      pm.test("201 Created", () => pm.response.to.have.status(201));
+      pm.test("all five legs committed", () => {
+          pm.expect(res.data.failed).to.have.lengthOf(0);
+          pm.expect(res.data.created).to.have.lengthOf(5);
+      });
+    language: text/javascript
+order: 2

@@ -1,0 +1,69 @@
+$kind: grpc-request
+description: |-
+  `CreateAccounts` creates one or more accounts. `accounts` is a repeated field,  
+  so the request is always a list, even for one account.
+
+  A status of OK means the request reached the ledger, not that every account was  
+  created: each request index comes back in exactly one of `created` or `failed`,  
+  and `existing` names the ones that already existed with exactly the fields  
+  submitted - what a recognised retry looks like.
+
+  `id` is the idempotency key and is optional; omit it and the server generates  
+  one, at the cost of leaving the caller no way to retry. Both accounts here are  
+  created with `flags.history`, which is what makes  
+  **List historical balances** return anything.
+
+  `user_data_64` is a 64-bit field, so it travels as a string: that is what  
+  protobuf's JSON mapping asks for, since the value runs past the 2^53 a JSON  
+  number is safely representable in. The 32-bit fields stay numbers.
+url: "{{grpcUrl}}"
+methodPath: ledger.v1.AccountService.CreateAccounts
+methodDescriptor: CpoKCg9sZWRnZXJfdjEucHJvdG8SCWxlZGdlci52MSK5AQoMQWNjb3VudEZsYWdzEhIKBmxpbmtlZBgBIAEoCEICEAESKgoeZGViaXRzX211c3Rfbm90X2V4Y2VlZF9jcmVkaXRzGAIgASgIQgIQARIqCh5jcmVkaXRzX211c3Rfbm90X2V4Y2VlZF9kZWJpdHMYAyABKAhCAhABEhMKB2hpc3RvcnkYBCABKAhCAhABEhQKCGltcG9ydGVkGAUgASgIQgIQARISCgZjbG9zZWQYBiABKAhCAhABIswCCgdBY2NvdW50Eg4KAmlkGAEgASgJQgIQARIaCg5kZWJpdHNfcGVuZGluZxgCIAEoCUICEAESGQoNZGViaXRzX3Bvc3RlZBgDIAEoCUICEAESGwoPY3JlZGl0c19wZW5kaW5nGAQgASgJQgIQARIaCg5jcmVkaXRzX3Bvc3RlZBgFIAEoCUICEAESGQoNdXNlcl9kYXRhXzEyOBgGIAEoCUICEAESGAoMdXNlcl9kYXRhXzY0GAcgASgEQgIQARIYCgx1c2VyX2RhdGFfMzIYCCABKA1CAhABEhQKCHJlc2VydmVkGAkgASgNQgIQARISCgZsZWRnZXIYCiABKA1CAhABEhAKBGNvZGUYCyABKA1CAhABEh8KBWZsYWdzGAwgASgLMgxBY2NvdW50RmxhZ3NCAhABEhUKCXRpbWVzdGFtcBgNIAEoBEICEAEi+QEKDUNyZWF0ZUFjY291bnQSEAoCaWQYASABKAlCAhABSAASGwoNdXNlcl9kYXRhXzEyOBgCIAEoCUICEAFIARIYCgx1c2VyX2RhdGFfNjQYAyABKARCAhABEhgKDHVzZXJfZGF0YV8zMhgEIAEoDUICEAESEgoGbGVkZ2VyGAUgASgNQgIQARIQCgRjb2RlGAYgASgNQgIQARIfCgVmbGFncxgHIAEoCzIMQWNjb3VudEZsYWdzQgIQARIXCgl0aW1lc3RhbXAYCCABKARCAhABSAJCBQoDX2lkQhAKDl91c2VyX2RhdGFfMTI4QgwKCl90aW1lc3RhbXAiRgoVQ3JlYXRlQWNjb3VudHNSZXF1ZXN0Ei0KCGFjY291bnRzGAEgAygLMhdsZWRnZXIudjEuQ3JlYXRlQWNjb3VudEICEAEiiQEKFkNyZWF0ZUFjY291bnRzUmVzcG9uc2USJgoHY3JlYXRlZBgBIAMoCzIRbGVkZ2VyLnYxLkFjY291bnRCAhABEiQKCGV4aXN0aW5nGAIgAygLMg5DcmVhdGVFeGlzdGluZ0ICEAESIQoGZmFpbGVkGAMgAygLMg1DcmVhdGVGYWlsdXJlQgIQASJICg1DcmVhdGVGYWlsdXJlEhEKBWluZGV4GAEgASgFQgIQARIPCgNrZXkYAiABKAlCAhABEhMKB21lc3NhZ2UYAyABKAlCAhABIj4KDkNyZWF0ZUV4aXN0aW5nEhEKBWluZGV4GAEgASgFQgIQARIZCg1jcmVhdGVkX2luZGV4GAIgASgFQgIQATJnCg5BY2NvdW50U2VydmljZRJVCg5DcmVhdGVBY2NvdW50cxIgLmxlZGdlci52MS5DcmVhdGVBY2NvdW50c1JlcXVlc3QaIS5sZWRnZXIudjEuQ3JlYXRlQWNjb3VudHNSZXNwb25zZUIuWixsZWRnZXItYmVldGxlL2dycGNzcnYvZ2VuL2xlZGdlci92MTtsZWRnZXJ2MQ==
+message:
+  content: |-
+    {
+      "accounts": [
+        {
+          "id": "{{id1}}",
+          "user_data_128": "0",
+          "user_data_64": "0",
+          "user_data_32": 0,
+          "ledger": {{ledger}},
+          "code": 100,
+          "flags": {
+            "history": true
+          }
+        },
+        {
+          "id": "{{id2}}",
+          "user_data_128": "0",
+          "user_data_64": "0",
+          "user_data_32": 0,
+          "ledger": {{ledger}},
+          "code": 100,
+          "flags": {
+            "history": true
+          }
+        }
+      ]
+    }
+settings:
+  includeDefaultFields: true
+schema:
+  source: auto
+scripts:
+  - type: afterResponse
+    code: |
+      const res = pm.response.messages.idx(0).data;
+
+      pm.test("OK", () => pm.response.to.have.status(0));
+      pm.test("both accounts created", () => {
+          pm.expect(res.failed).to.have.lengthOf(0);
+          pm.expect(res.created).to.have.lengthOf(2);
+      });
+
+      // The rest of the folder reads these back.
+      pm.collectionVariables.set("accountId1", res.created[0].id);
+      pm.collectionVariables.set("accountId2", res.created[1].id);
+    language: text/javascript
+order: 1210

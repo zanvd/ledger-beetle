@@ -1,0 +1,40 @@
+$kind: http-request
+name: Give both targets a balance
+description: |-
+  Something for the closing entries to move: 1000 credited to the first target and
+  600 debited from the second, so each one leans the way its flag allows.
+url: '{{baseUrl}}/transfer'
+method: POST
+headers:
+  - key: Content-Type
+    value: application/json
+body:
+  type: json
+  content: |-
+    [
+      {
+        "id": "{{id1}}",
+        "debit_account_id": "{{closeControl}}",
+        "credit_account_id": "{{closeCreditTarget}}",
+        "amount": "1000",
+        "ledger": {{ledger}},
+        "code": 100
+      },
+      {
+        "id": "{{id2}}",
+        "debit_account_id": "{{closeDebitTarget}}",
+        "credit_account_id": "{{closeControl}}",
+        "amount": "600",
+        "ledger": {{ledger}},
+        "code": 100
+      }
+    ]
+scripts:
+  - type: afterResponse
+    code: |
+      pm.test("201 Created", () => pm.response.to.have.status(201));
+      pm.test("both targets were funded", () => {
+          pm.expect(pm.response.json().data.failed).to.have.lengthOf(0);
+      });
+    language: text/javascript
+order: 2

@@ -1,0 +1,51 @@
+$kind: http-request
+name: The corrections
+description: |-
+  10% of each amount, sent back the other way, under a code that means
+  "correction" and carrying the original `user_data_128`.
+
+  The original transfers stay exactly as they were. What changed is the net
+  position, which is now what it should have been.
+url: '{{baseUrl}}/transfer'
+method: POST
+headers:
+  - key: Content-Type
+    value: application/json
+body:
+  type: json
+  content: |-
+    [
+      {
+        "id": "{{id1}}",
+        "debit_account_id": "{{corrPayeeX}}",
+        "credit_account_id": "{{corrPayer}}",
+        "amount": "1000",
+        "user_data_128": "{{corrUserData}}",
+        "ledger": {{ledger}},
+        "code": 10000,
+        "flags": {
+          "linked": true
+        }
+      },
+      {
+        "id": "{{id2}}",
+        "debit_account_id": "{{corrPayeeY}}",
+        "credit_account_id": "{{corrPayer}}",
+        "amount": "5",
+        "user_data_128": "{{corrUserData}}",
+        "ledger": {{ledger}},
+        "code": 10000
+      }
+    ]
+scripts:
+  - type: afterResponse
+    code: |
+      const res = pm.response.json();
+
+      pm.test("201 Created", () => pm.response.to.have.status(201));
+      pm.test("both corrections committed", () => {
+          pm.expect(res.data.failed).to.have.lengthOf(0);
+          pm.expect(res.data.created).to.have.lengthOf(2);
+      });
+    language: text/javascript
+order: 3

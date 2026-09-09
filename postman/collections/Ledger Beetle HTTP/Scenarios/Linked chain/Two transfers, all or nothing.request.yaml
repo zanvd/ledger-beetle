@@ -1,0 +1,48 @@
+$kind: http-request
+description: |-
+  The first transfer carries `flags.linked`, the second does not - so the second  
+  one ends the chain, and both commit together.
+
+  Break the second transfer (point it at an account on another ledger, say) and  
+  the first one is rolled back with it: the whole chain fails, and every item  
+  reports why in `data.failed`.
+url: "{{baseUrl}}/transfer"
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    [
+      {
+        "id": "{{id1}}",
+        "debit_account_id": "{{chainPayer}}",
+        "credit_account_id": "{{chainPayeeA}}",
+        "amount": "700",
+        "ledger": {{ledger}},
+        "code": 100,
+        "flags": {
+          "linked": true
+        }
+      },
+      {
+        "id": "{{id2}}",
+        "debit_account_id": "{{chainPayer}}",
+        "credit_account_id": "{{chainPayeeB}}",
+        "amount": "300",
+        "ledger": {{ledger}},
+        "code": 100
+      }
+    ]
+scripts:
+  - type: afterResponse
+    code: |
+      const res = pm.response.json();
+
+      pm.test("201 Created", () => pm.response.to.have.status(201));
+      pm.test("the whole chain committed", () => {
+          pm.expect(res.data.failed).to.have.lengthOf(0);
+          pm.expect(res.data.created).to.have.lengthOf(2);
+      });
+    language: text/javascript
+order: 2

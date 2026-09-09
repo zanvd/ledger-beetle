@@ -1,0 +1,12 @@
+$kind: collection
+name: Two-phase transfer - post
+description: |-
+  Reserve now, settle later. A pending transfer moves the amount into
+  `debits_pending` and `credits_pending` instead of the posted balances, and a
+  second transfer later posts it, voids it, or lets it expire.
+
+  This folder posts it. A pending transfer resolves exactly once: posting an
+  already-posted one is `pending_transfer_already_posted`.
+
+  https://docs.tigerbeetle.com/coding/two-phase-transfers/
+order: 2040

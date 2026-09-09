@@ -1,0 +1,36 @@
+$kind: grpc-request
+description: |-
+  `reversed` set and `limit` at 1 is the whole query: the most recently committed  
+  account on the cluster. Its timestamp is the floor an imported account has to  
+  clear.
+
+  On an empty ledger nothing comes back, and the script falls back to a second ago.
+url: "{{grpcUrl}}"
+methodPath: ledger.v1.AccountService.QueryAccounts
+methodDescriptor: CqYICg9sZWRnZXJfdjEucHJvdG8SCWxlZGdlci52MSK5AQoMQWNjb3VudEZsYWdzEhIKBmxpbmtlZBgBIAEoCEICEAESKgoeZGViaXRzX211c3Rfbm90X2V4Y2VlZF9jcmVkaXRzGAIgASgIQgIQARIqCh5jcmVkaXRzX211c3Rfbm90X2V4Y2VlZF9kZWJpdHMYAyABKAhCAhABEhMKB2hpc3RvcnkYBCABKAhCAhABEhQKCGltcG9ydGVkGAUgASgIQgIQARISCgZjbG9zZWQYBiABKAhCAhABIswCCgdBY2NvdW50Eg4KAmlkGAEgASgJQgIQARIaCg5kZWJpdHNfcGVuZGluZxgCIAEoCUICEAESGQoNZGViaXRzX3Bvc3RlZBgDIAEoCUICEAESGwoPY3JlZGl0c19wZW5kaW5nGAQgASgJQgIQARIaCg5jcmVkaXRzX3Bvc3RlZBgFIAEoCUICEAESGQoNdXNlcl9kYXRhXzEyOBgGIAEoCUICEAESGAoMdXNlcl9kYXRhXzY0GAcgASgEQgIQARIYCgx1c2VyX2RhdGFfMzIYCCABKA1CAhABEhQKCHJlc2VydmVkGAkgASgNQgIQARISCgZsZWRnZXIYCiABKA1CAhABEhAKBGNvZGUYCyABKA1CAhABEh8KBWZsYWdzGAwgASgLMgxBY2NvdW50RmxhZ3NCAhABEhUKCXRpbWVzdGFtcBgNIAEoBEICEAEiQQoUUXVlcnlBY2NvdW50c1JlcXVlc3QSKQoGZmlsdGVyGAEgASgLMhVsZWRnZXIudjEuUXVlcnlGaWx0ZXJCAhABIkAKFVF1ZXJ5QWNjb3VudHNSZXNwb25zZRInCghhY2NvdW50cxgBIAMoCzIRbGVkZ2VyLnYxLkFjY291bnRCAhABIuEBCgtRdWVyeUZpbHRlchIZCg11c2VyX2RhdGFfMTI4GAEgASgJQgIQARIYCgx1c2VyX2RhdGFfNjQYAiABKARCAhABEhgKDHVzZXJfZGF0YV8zMhgDIAEoDUICEAESEgoGbGVkZ2VyGAQgASgNQgIQARIQCgRjb2RlGAUgASgNQgIQARIZCg10aW1lc3RhbXBfbWluGAYgASgEQgIQARIZCg10aW1lc3RhbXBfbWF4GAcgASgEQgIQARIRCgVsaW1pdBgIIAEoDUICEAESFAoIcmV2ZXJzZWQYCSABKAhCAhABMmQKDkFjY291bnRTZXJ2aWNlElIKDVF1ZXJ5QWNjb3VudHMSHy5sZWRnZXIudjEuUXVlcnlBY2NvdW50c1JlcXVlc3QaIC5sZWRnZXIudjEuUXVlcnlBY2NvdW50c1Jlc3BvbnNlQi5aLGxlZGdlci1iZWV0bGUvZ3JwY3Nydi9nZW4vbGVkZ2VyL3YxO2xlZGdlcnYx
+message:
+  content: |-
+    {
+      "filter": {
+        "limit": 1,
+        "reversed": true
+      }
+    }
+settings:
+  includeDefaultFields: true
+schema:
+  source: auto
+scripts:
+  - type: afterResponse
+    code: |
+      const accounts = pm.response.messages.idx(0).data.accounts;
+
+      pm.test("OK", () => pm.response.to.have.status(0));
+
+      // A second ago, in nanoseconds, if the ledger holds no accounts at all.
+      const fallback = (BigInt(Date.now()) - 1000n) * 1000000n;
+      const newest = accounts.length > 0 ? BigInt(accounts[0].timestamp) : fallback;
+
+      pm.collectionVariables.set("importNewestAccount", newest.toString());
+    language: text/javascript
+order: 1

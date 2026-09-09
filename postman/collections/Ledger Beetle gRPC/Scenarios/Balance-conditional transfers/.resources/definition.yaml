@@ -1,0 +1,16 @@
+$kind: collection
+description: |-
+  "Pay 300, but only if the account holds at least 500."
+
+  Looking the balance up first and then transferring is unsafe - the two requests  
+  are not atomic and the balance can move in between. Instead, three linked  
+  transfers ask the ledger the question: reserve the threshold against the control  
+  account, immediately void the reservation, then make the real payment. If the  
+  source could not cover the threshold, its balance limit fails the first  
+  transfer, and the linked chain takes the payment down with it.
+
+  The source account must carry a balance limit flag for this to mean anything -  
+  that flag is what does the checking.
+
+  [https://docs.tigerbeetle.com/coding/recipes/balance-conditional-transfers/](https://docs.tigerbeetle.com/coding/recipes/balance-conditional-transfers/)
+order: 2120

@@ -1,0 +1,44 @@
+$kind: grpc-request
+description: |-
+  `ListAccountTransfers` returns the transfers touching one account, either side
+  or both. It takes the same account filter as **Account > List historical
+  balances**, so `account_id` is required and every other field is left at the
+  value that disables it.
+
+  `debits` and `credits` are tri-state: naming neither asks for both sides, which
+  is not the same as naming both as false. They are absent here, which is what
+  asks for both - adding them at `false` would filter this request down to
+  nothing.
+url: "{{grpcUrl}}"
+methodPath: ledger.v1.TransferService.ListAccountTransfers
+methodDescriptor: CtUJCg9sZWRnZXJfdjEucHJvdG8SCWxlZGdlci52MSKrAgoNQWNjb3VudEZpbHRlchIWCgphY2NvdW50X2lkGAEgASgJQgIQARIZCg11c2VyX2RhdGFfMTI4GAIgASgJQgIQARIYCgx1c2VyX2RhdGFfNjQYAyABKARCAhABEhgKDHVzZXJfZGF0YV8zMhgEIAEoDUICEAESEAoEY29kZRgFIAEoDUICEAESGQoNdGltZXN0YW1wX21pbhgGIAEoBEICEAESGQoNdGltZXN0YW1wX21heBgHIAEoBEICEAESEQoFbGltaXQYCCABKA1CAhABEhQKBmRlYml0cxgJIAEoCEICEAFIABIVCgdjcmVkaXRzGAogASgIQgIQAUgBEhQKCHJldmVyc2VkGAsgASgIQgIQAUIJCgdfZGViaXRzQgoKCF9jcmVkaXRzIoYCCg1UcmFuc2ZlckZsYWdzEhIKBmxpbmtlZBgBIAEoCEICEAESEwoHcGVuZGluZxgCIAEoCEICEAESIQoVcG9zdF9wZW5kaW5nX3RyYW5zZmVyGAMgASgIQgIQARIhChV2b2lkX3BlbmRpbmdfdHJhbnNmZXIYBCABKAhCAhABEhsKD2JhbGFuY2luZ19kZWJpdBgFIAEoCEICEAESHAoQYmFsYW5jaW5nX2NyZWRpdBgGIAEoCEICEAESGQoNY2xvc2luZ19kZWJpdBgHIAEoCEICEAESGgoOY2xvc2luZ19jcmVkaXQYCCABKAhCAhABEhQKCGltcG9ydGVkGAkgASgIQgIQASLGAgoIVHJhbnNmZXISDgoCaWQYASABKAlCAhABEhwKEGRlYml0X2FjY291bnRfaWQYAiABKAlCAhABEh0KEWNyZWRpdF9hY2NvdW50X2lkGAMgASgJQgIQARISCgZhbW91bnQYBCABKAlCAhABEhYKCnBlbmRpbmdfaWQYBSABKAlCAhABEhkKDXVzZXJfZGF0YV8xMjgYBiABKAlCAhABEhgKDHVzZXJfZGF0YV82NBgHIAEoBEICEAESGAoMdXNlcl9kYXRhXzMyGAggASgNQgIQARITCgd0aW1lb3V0GAkgASgNQgIQARISCgZsZWRnZXIYCiABKA1CAhABEhAKBGNvZGUYCyABKA1CAhABEiAKBWZsYWdzGAwgASgLMg1UcmFuc2ZlckZsYWdzQgIQARIVCgl0aW1lc3RhbXAYDSABKARCAhABIkAKG0xpc3RBY2NvdW50VHJhbnNmZXJzUmVxdWVzdBIhCgZmaWx0ZXIYASABKAsyDUFjY291bnRGaWx0ZXJCAhABIkkKHExpc3RBY2NvdW50VHJhbnNmZXJzUmVzcG9uc2USKQoJdHJhbnNmZXJzGAEgAygLMhJsZWRnZXIudjEuVHJhbnNmZXJCAhABMnoKD1RyYW5zZmVyU2VydmljZRJnChRMaXN0QWNjb3VudFRyYW5zZmVycxImLmxlZGdlci52MS5MaXN0QWNjb3VudFRyYW5zZmVyc1JlcXVlc3QaJy5sZWRnZXIudjEuTGlzdEFjY291bnRUcmFuc2ZlcnNSZXNwb25zZUIuWixsZWRnZXItYmVldGxlL2dycGNzcnYvZ2VuL2xlZGdlci92MTtsZWRnZXJ2MQ==
+message:
+  content: |-
+    {
+      "filter": {
+        "account_id": "{{accountId1}}",
+        "user_data_128": "",
+        "user_data_64": "0",
+        "user_data_32": 0,
+        "code": 0,
+        "timestamp_min": "0",
+        "timestamp_max": "0",
+        "limit": 10,
+        "reversed": false
+      }
+    }
+settings:
+  includeDefaultFields: true
+schema:
+  source: auto
+scripts:
+  - type: afterResponse
+    code: |
+      const res = pm.response.messages.idx(0).data;
+
+      pm.test("OK", () => pm.response.to.have.status(0));
+      pm.test("answers with a list", () => {
+          pm.expect(res.transfers).to.be.an("array");
+      });
+    language: text/javascript
+order: 1340

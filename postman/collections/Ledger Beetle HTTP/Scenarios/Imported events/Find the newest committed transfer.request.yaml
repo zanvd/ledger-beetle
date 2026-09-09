@@ -1,0 +1,23 @@
+$kind: http-request
+name: Find the newest committed transfer
+description: 'The same question for transfers, since transfer timestamps are ordered against transfers rather than accounts.'
+url: '{{baseUrl}}/transfer/query?limit=1&reversed=true'
+method: GET
+queryParams:
+  - key: limit
+    value: '1'
+  - key: reversed
+    value: 'true'
+scripts:
+  - type: afterResponse
+    code: |
+      const transfers = pm.response.json().data;
+
+      pm.test("200 OK", () => pm.response.to.have.status(200));
+
+      const fallback = (BigInt(Date.now()) - 1000n) * 1000000n;
+      const newest = transfers.length > 0 ? BigInt(transfers[0].timestamp) : fallback;
+
+      pm.collectionVariables.set("importNewestTransfer", newest.toString());
+    language: text/javascript
+order: 2

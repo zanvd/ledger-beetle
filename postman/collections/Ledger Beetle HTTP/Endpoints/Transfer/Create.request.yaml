@@ -1,0 +1,46 @@
+$kind: http-request
+description: |-
+  Creates one or more transfers. The body is always an array, even for one  
+  transfer.
+
+  As with accounts, a 201 means the request reached the ledger: check `failed`.  
+  Amounts and the 128-bit fields are decimal strings, not JSON numbers - they run  
+  past the 2^53 a JSON number is safely representable in.
+
+  Needs **Account > Create** to have run, which is where `accountId1` and  
+  `accountId2` come from.
+url: "{{baseUrl}}/transfer"
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    [
+      {
+        "id": "{{id1}}",
+        "debit_account_id": "{{accountId1}}",
+        "credit_account_id": "{{accountId2}}",
+        "amount": "1000",
+        "user_data_128": "0",
+        "user_data_64": 0,
+        "user_data_32": 0,
+        "ledger": {{ledger}},
+        "code": 100
+      }
+    ]
+scripts:
+  - type: afterResponse
+    code: |
+      const res = pm.response.json();
+
+      pm.test("201 Created", () => pm.response.to.have.status(201));
+      pm.test("transfer created", () => {
+          pm.expect(res.data.failed).to.have.lengthOf(0);
+          pm.expect(res.data.created).to.have.lengthOf(1);
+          pm.expect(res.data.created[0].amount).to.eql("1000");
+      });
+
+      pm.collectionVariables.set("transferId1", res.data.created[0].id);
+    language: text/javascript
+order: 1310

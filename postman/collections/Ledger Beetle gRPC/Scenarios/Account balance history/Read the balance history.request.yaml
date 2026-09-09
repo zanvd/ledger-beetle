@@ -1,0 +1,36 @@
+$kind: grpc-request
+description: |-
+  One snapshot per transfer, oldest first, each holding the balance immediately  
+  after that transfer: 100, then 300, then 600.
+
+  Every snapshot carries the commit timestamp of the transfer that produced it, so  
+  `timestamp_min` and `timestamp_max` give you the balance as of a point in time -  
+  which is how you answer "what did this account hold last Tuesday" without  
+  replaying the whole history yourself.
+url: "{{grpcUrl}}"
+methodPath: ledger.v1.AccountService.ListAccountBalances
+methodDescriptor: CpIGCg9sZWRnZXJfdjEucHJvdG8SCWxlZGdlci52MSKXAQoOQWNjb3VudEJhbGFuY2USGgoOZGViaXRzX3BlbmRpbmcYASABKAlCAhABEhkKDWRlYml0c19wb3N0ZWQYAiABKAlCAhABEhsKD2NyZWRpdHNfcGVuZGluZxgDIAEoCUICEAESGgoOY3JlZGl0c19wb3N0ZWQYBCABKAlCAhABEhUKCXRpbWVzdGFtcBgFIAEoBEICEAEiPwoaTGlzdEFjY291bnRCYWxhbmNlc1JlcXVlc3QSIQoGZmlsdGVyGAEgASgLMg1BY2NvdW50RmlsdGVyQgIQASJDChtMaXN0QWNjb3VudEJhbGFuY2VzUmVzcG9uc2USJAoIYmFsYW5jZXMYASADKAsyDkFjY291bnRCYWxhbmNlQgIQASKrAgoNQWNjb3VudEZpbHRlchIWCgphY2NvdW50X2lkGAEgASgJQgIQARIZCg11c2VyX2RhdGFfMTI4GAIgASgJQgIQARIYCgx1c2VyX2RhdGFfNjQYAyABKARCAhABEhgKDHVzZXJfZGF0YV8zMhgEIAEoDUICEAESEAoEY29kZRgFIAEoDUICEAESGQoNdGltZXN0YW1wX21pbhgGIAEoBEICEAESGQoNdGltZXN0YW1wX21heBgHIAEoBEICEAESEQoFbGltaXQYCCABKA1CAhABEhQKBmRlYml0cxgJIAEoCEICEAFIABIVCgdjcmVkaXRzGAogASgIQgIQAUgBEhQKCHJldmVyc2VkGAsgASgIQgIQAUIJCgdfZGViaXRzQgoKCF9jcmVkaXRzMnYKDkFjY291bnRTZXJ2aWNlEmQKE0xpc3RBY2NvdW50QmFsYW5jZXMSJS5sZWRnZXIudjEuTGlzdEFjY291bnRCYWxhbmNlc1JlcXVlc3QaJi5sZWRnZXIudjEuTGlzdEFjY291bnRCYWxhbmNlc1Jlc3BvbnNlQi5aLGxlZGdlci1iZWV0bGUvZ3JwY3Nydi9nZW4vbGVkZ2VyL3YxO2xlZGdlcnYx
+message:
+  content: |-
+    {
+      "filter": {
+        "account_id": "{{historyAccount}}",
+        "limit": 10
+      }
+    }
+settings:
+  includeDefaultFields: true
+schema:
+  source: auto
+scripts:
+  - type: afterResponse
+    code: |
+      const balances = pm.response.messages.idx(0).data.balances;
+
+      pm.test("OK", () => pm.response.to.have.status(0));
+      pm.test("one snapshot per transfer, running up to 600", () => {
+          pm.expect(balances).to.have.lengthOf(3);
+          pm.expect(balances.map((b) => b.credits_posted)).to.eql(["100", "300", "600"]);
+      });
+    language: text/javascript
+order: 3

@@ -1,0 +1,93 @@
+$kind: grpc-request
+description: |-
+  The five-transfer chain. The third one names `AMOUNT_MAX`, and the ledger  
+  reduces it to the destination's whole balance after the payment (1000) which  
+  is what gets tested against the 5000 the control account was loaded with.
+
+  Raise the payment over 5000 (or lower the limit under it) and that probe  
+  credits the control account past its own debits, `exceeds_debits` fails it, and  
+  the payment never happens.
+
+  As everywhere a balancing transfer is involved, the response echoes the  
+  submitted `AMOUNT_MAX`; the amount the ledger settled on is one lookup away.
+url: "{{grpcUrl}}"
+methodPath: ledger.v1.TransferService.CreateTransfers
+methodDescriptor: CrcMCg9sZWRnZXJfdjEucHJvdG8SCWxlZGdlci52MSJICg1DcmVhdGVGYWlsdXJlEhEKBWluZGV4GAEgASgFQgIQARIPCgNrZXkYAiABKAlCAhABEhMKB21lc3NhZ2UYAyABKAlCAhABIj4KDkNyZWF0ZUV4aXN0aW5nEhEKBWluZGV4GAEgASgFQgIQARIZCg1jcmVhdGVkX2luZGV4GAIgASgFQgIQASKGAgoNVHJhbnNmZXJGbGFncxISCgZsaW5rZWQYASABKAhCAhABEhMKB3BlbmRpbmcYAiABKAhCAhABEiEKFXBvc3RfcGVuZGluZ190cmFuc2ZlchgDIAEoCEICEAESIQoVdm9pZF9wZW5kaW5nX3RyYW5zZmVyGAQgASgIQgIQARIbCg9iYWxhbmNpbmdfZGViaXQYBSABKAhCAhABEhwKEGJhbGFuY2luZ19jcmVkaXQYBiABKAhCAhABEhkKDWNsb3NpbmdfZGViaXQYByABKAhCAhABEhoKDmNsb3NpbmdfY3JlZGl0GAggASgIQgIQARIUCghpbXBvcnRlZBgJIAEoCEICEAEixgIKCFRyYW5zZmVyEg4KAmlkGAEgASgJQgIQARIcChBkZWJpdF9hY2NvdW50X2lkGAIgASgJQgIQARIdChFjcmVkaXRfYWNjb3VudF9pZBgDIAEoCUICEAESEgoGYW1vdW50GAQgASgJQgIQARIWCgpwZW5kaW5nX2lkGAUgASgJQgIQARIZCg11c2VyX2RhdGFfMTI4GAYgASgJQgIQARIYCgx1c2VyX2RhdGFfNjQYByABKARCAhABEhgKDHVzZXJfZGF0YV8zMhgIIAEoDUICEAESEwoHdGltZW91dBgJIAEoDUICEAESEgoGbGVkZ2VyGAogASgNQgIQARIQCgRjb2RlGAsgASgNQgIQARIgCgVmbGFncxgMIAEoCzINVHJhbnNmZXJGbGFnc0ICEAESFQoJdGltZXN0YW1wGA0gASgEQgIQASLGAwoOQ3JlYXRlVHJhbnNmZXISEAoCaWQYASABKAlCAhABSAASHgoQZGViaXRfYWNjb3VudF9pZBgCIAEoCUICEAFIARIfChFjcmVkaXRfYWNjb3VudF9pZBgDIAEoCUICEAFIAhIUCgZhbW91bnQYBCABKAlCAhABSAMSGAoKcGVuZGluZ19pZBgFIAEoCUICEAFIBBIbCg11c2VyX2RhdGFfMTI4GAYgASgJQgIQAUgFEhgKDHVzZXJfZGF0YV82NBgHIAEoBEICEAESGAoMdXNlcl9kYXRhXzMyGAggASgNQgIQARITCgd0aW1lb3V0GAkgASgNQgIQARISCgZsZWRnZXIYCiABKA1CAhABEhAKBGNvZGUYCyABKA1CAhABEiAKBWZsYWdzGAwgASgLMg1UcmFuc2ZlckZsYWdzQgIQARIXCgl0aW1lc3RhbXAYDSABKARCAhABSAZCBQoDX2lkQhMKEV9kZWJpdF9hY2NvdW50X2lkQhQKEl9jcmVkaXRfYWNjb3VudF9pZEIJCgdfYW1vdW50Qg0KC19wZW5kaW5nX2lkQhAKDl91c2VyX2RhdGFfMTI4QgwKCl90aW1lc3RhbXAiSQoWQ3JlYXRlVHJhbnNmZXJzUmVxdWVzdBIvCgl0cmFuc2ZlcnMYASADKAsyGGxlZGdlci52MS5DcmVhdGVUcmFuc2ZlckICEAEiiwEKF0NyZWF0ZVRyYW5zZmVyc1Jlc3BvbnNlEicKB2NyZWF0ZWQYASADKAsyEmxlZGdlci52MS5UcmFuc2ZlckICEAESJAoIZXhpc3RpbmcYAiADKAsyDkNyZWF0ZUV4aXN0aW5nQgIQARIhCgZmYWlsZWQYAyADKAsyDUNyZWF0ZUZhaWx1cmVCAhABMmsKD1RyYW5zZmVyU2VydmljZRJYCg9DcmVhdGVUcmFuc2ZlcnMSIS5sZWRnZXIudjEuQ3JlYXRlVHJhbnNmZXJzUmVxdWVzdBoiLmxlZGdlci52MS5DcmVhdGVUcmFuc2ZlcnNSZXNwb25zZUIuWixsZWRnZXItYmVldGxlL2dycGNzcnYvZ2VuL2xlZGdlci92MTtsZWRnZXJ2MQ==
+message:
+  content: |-
+    {
+      "transfers": [
+        {
+          "id": "{{id1}}",
+          "debit_account_id": "{{boundsSource}}",
+          "credit_account_id": "{{boundsDestination}}",
+          "amount": "1000",
+          "ledger": {{ledger}},
+          "code": 750,
+          "flags": {
+            "linked": true
+          }
+        },
+        {
+          "id": "{{id2}}",
+          "debit_account_id": "{{boundsControl}}",
+          "credit_account_id": "{{boundsOperator}}",
+          "amount": "5000",
+          "ledger": {{ledger}},
+          "code": 750,
+          "flags": {
+            "linked": true
+          }
+        },
+        {
+          "id": "{{id3}}",
+          "debit_account_id": "{{boundsDestination}}",
+          "credit_account_id": "{{boundsControl}}",
+          "amount": "{{amountMax}}",
+          "ledger": {{ledger}},
+          "code": 750,
+          "flags": {
+            "linked": true,
+            "pending": true,
+            "balancing_debit": true
+          }
+        },
+        {
+          "id": "{{id4}}",
+          "amount": "0",
+          "pending_id": "{{id3}}",
+          "ledger": {{ledger}},
+          "code": 750,
+          "flags": {
+            "linked": true,
+            "void_pending_transfer": true
+          }
+        },
+        {
+          "id": "{{id5}}",
+          "debit_account_id": "{{boundsOperator}}",
+          "credit_account_id": "{{boundsControl}}",
+          "amount": "5000",
+          "ledger": {{ledger}},
+          "code": 750
+        }
+      ]
+    }
+settings:
+  includeDefaultFields: true
+schema:
+  source: auto
+scripts:
+  - type: afterResponse
+    code: |
+      const res = pm.response.messages.idx(0).data;
+
+      pm.test("OK", () => pm.response.to.have.status(0));
+      pm.test("the whole chain committed", () => {
+          pm.expect(res.failed).to.have.lengthOf(0);
+          pm.expect(res.created).to.have.lengthOf(5);
+      });
+
+      pm.collectionVariables.set("boundsProbe", res.created[2].id);
+    language: text/javascript
+order: 2

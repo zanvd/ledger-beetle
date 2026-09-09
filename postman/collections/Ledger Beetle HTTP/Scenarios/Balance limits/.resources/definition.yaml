@@ -1,0 +1,13 @@
+$kind: collection
+description: |-
+  `flags.debits_must_not_exceed_credits` on an account is the ledger's own  
+  overdraft protection: any transfer that would push its debits past its credits  
+  is rejected, forever, by the database rather than by application code.
+
+  The mirror flag, `flags.credits_must_not_exceed_debits`, does the same for  
+  accounts that are meant to carry a debit balance. An account may set one or the  
+  other, never both.
+
+  The operator account here carries no flag, which is what lets it go negative to  
+  fund the user - a liability account in accounting terms.
+order: 2070

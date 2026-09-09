@@ -1,0 +1,41 @@
+$kind: http-request
+name: Create an operator and a limited user
+description: Only the user account is limited. The operator is the funding side and is allowed to run a debit balance.
+url: '{{baseUrl}}/account'
+method: POST
+headers:
+  - key: Content-Type
+    value: application/json
+body:
+  type: json
+  content: |-
+    [
+      {
+        "id": "{{id1}}",
+        "ledger": {{ledger}},
+        "code": 100
+      },
+      {
+        "id": "{{id2}}",
+        "ledger": {{ledger}},
+        "code": 100,
+        "flags": {
+          "debits_must_not_exceed_credits": true
+        }
+      }
+    ]
+scripts:
+  - type: afterResponse
+    code: |
+      const res = pm.response.json();
+
+      pm.test("201 Created", () => pm.response.to.have.status(201));
+      pm.test("the user is limited", () => {
+          pm.expect(res.data.failed).to.have.lengthOf(0);
+          pm.expect(res.data.created[1].flags.debits_must_not_exceed_credits).to.eql(true);
+      });
+
+      pm.collectionVariables.set("limitOperator", res.data.created[0].id);
+      pm.collectionVariables.set("limitUser", res.data.created[1].id);
+    language: text/javascript
+order: 1

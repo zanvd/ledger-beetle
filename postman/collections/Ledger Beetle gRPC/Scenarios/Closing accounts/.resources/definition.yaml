@@ -1,0 +1,18 @@
+$kind: collection
+description: |-
+  A closing entry: zero an account's balance into a control account, then forbid  
+  further transfers on it.
+
+  Two linked transfers per account do it. The first is a _balancing_ transfer with  
+  `AMOUNT_MAX` as the amount, so the ledger works out the balance and the caller  
+  never has to query it first - the stored transfer records what actually moved.  
+  The second carries `closing_debit` or `closing_credit`, and must also be  
+  `pending`: keeping it pending is what makes closing reversible, because voiding  
+  it reopens the account.
+
+  Which of the two closing flags you want depends on which way the account leans.  
+  Both are here: one account with a credit balance, zeroed by debiting it, and one  
+  with a debit balance, zeroed by crediting it.
+
+  [https://docs.tigerbeetle.com/coding/recipes/close-account/](https://docs.tigerbeetle.com/coding/recipes/close-account/)
+order: 2110

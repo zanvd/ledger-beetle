@@ -1,0 +1,68 @@
+$kind: http-request
+name: Import two accounts
+description: |-
+  Both accounts carry `flags.imported` and their own `timestamp`, one nanosecond
+  apart and both just past the newest account the ledger holds. The first is
+  linked to the second, so the pair is imported atomically.
+
+  A `timestamp` without `flags.imported` is rejected, and so is `flags.imported`
+  without one: the field belongs to the flag.
+url: '{{baseUrl}}/account'
+method: POST
+headers:
+  - key: Content-Type
+    value: application/json
+body:
+  type: json
+  content: |-
+    [
+      {
+        "id": "{{id1}}",
+        "timestamp": "{{importAccountTs1}}",
+        "ledger": {{ledger}},
+        "code": 400,
+        "flags": {
+          "linked": true,
+          "imported": true
+        }
+      },
+      {
+        "id": "{{id2}}",
+        "timestamp": "{{importAccountTs2}}",
+        "ledger": {{ledger}},
+        "code": 400,
+        "flags": {
+          "imported": true
+        }
+      }
+    ]
+scripts:
+  - type: beforeRequest
+    code: |
+      // One nanosecond past the newest account the ledger holds, which is in the
+      // past, so both timestamps satisfy the ledger's ordering rules. The fallback
+      // covers sending this request without the lookup ahead of it.
+      const stored = pm.collectionVariables.get("importNewestAccount");
+      const newest = stored ? BigInt(stored) : (BigInt(Date.now()) - 1000n) * 1000000n;
+
+      pm.collectionVariables.set("importAccountTs1", (newest + 1n).toString());
+      pm.collectionVariables.set("importAccountTs2", (newest + 2n).toString());
+    language: text/javascript
+  - type: afterResponse
+    code: |
+      const res = pm.response.json();
+
+      pm.test("201 Created", () => pm.response.to.have.status(201));
+      pm.test("both accounts imported", () => {
+          pm.expect(res.data.failed).to.have.lengthOf(0);
+          pm.expect(res.data.created).to.have.lengthOf(2);
+      });
+      pm.test("they kept the timestamps we sent", () => {
+          pm.expect(res.data.created[0].timestamp).to.eql(pm.collectionVariables.get("importAccountTs1"));
+          pm.expect(res.data.created[1].timestamp).to.eql(pm.collectionVariables.get("importAccountTs2"));
+      });
+
+      pm.collectionVariables.set("importAccountA", res.data.created[0].id);
+      pm.collectionVariables.set("importAccountB", res.data.created[1].id);
+    language: text/javascript
+order: 3

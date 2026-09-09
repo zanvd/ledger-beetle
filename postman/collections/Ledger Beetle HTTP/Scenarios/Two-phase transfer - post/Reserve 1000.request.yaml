@@ -1,0 +1,40 @@
+$kind: http-request
+name: Reserve 1000
+description: |-
+  `flags.pending` reserves the amount rather than moving it. No `timeout` is set,
+  so the reservation stands until it is posted or voided.
+url: '{{baseUrl}}/transfer'
+method: POST
+headers:
+  - key: Content-Type
+    value: application/json
+body:
+  type: json
+  content: |-
+    [
+      {
+        "id": "{{id1}}",
+        "debit_account_id": "{{postPayer}}",
+        "credit_account_id": "{{postPayee}}",
+        "amount": "1000",
+        "ledger": {{ledger}},
+        "code": 100,
+        "flags": {
+          "pending": true
+        }
+      }
+    ]
+scripts:
+  - type: afterResponse
+    code: |
+      const res = pm.response.json();
+
+      pm.test("201 Created", () => pm.response.to.have.status(201));
+      pm.test("the reservation was created", () => {
+          pm.expect(res.data.failed).to.have.lengthOf(0);
+          pm.expect(res.data.created[0].flags.pending).to.eql(true);
+      });
+
+      pm.collectionVariables.set("postPending", res.data.created[0].id);
+    language: text/javascript
+order: 2

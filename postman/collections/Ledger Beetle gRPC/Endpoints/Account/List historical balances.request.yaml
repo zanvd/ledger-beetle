@@ -1,0 +1,66 @@
+$kind: grpc-request
+description: |-
+  `ListAccountBalances` returns the account's balance after each transfer that  
+  touched it, newest-last.
+
+  Only accounts created with `flags.history` retain these. An account created  
+  without it has none, and the list comes back empty rather than as an error - so  
+  an empty result here means either no transfers yet or no history flag.
+
+  Run **Transfer > Create** first to see a snapshot appear.
+
+  The filter is TigerBeetle's account filter, which the ledger spells the same way  
+  for an account's balances and for its transfers. `account_id` is required;  
+  everything else is optional and left at the value that disables it:
+
+  - `user_data_128` - match this caller-defined 128-bit value, as a decimal  
+      string. An empty string disables the filter, since 0 is itself a value the  
+      ledger can hold.
+  - `user_data_64` - match this caller-defined 64-bit value, as a string. Omit or  
+      0 to disable.
+  - `user_data_32` - match this caller-defined 32-bit value. Omit or 0 to disable.
+  - `code` - match this caller-defined type code. Omit or 0 to disable.
+  - `timestamp_min` - inclusive lower bound on the commit timestamp, in  
+      nanoseconds since the Unix epoch, as a string. Omit or 0 to disable.
+  - `timestamp_max` - inclusive upper bound on the commit timestamp, same  
+      encoding as `timestamp_min`.
+  - `limit` - maximum number of results. Bounded by the ledger's own cap.
+  - `reversed` - return results newest-first instead of the chronological default.
+
+  `debits` and `credits` are the exception and are absent rather than present-and-  
+  zero. They are tri-state: naming neither asks for both sides, which is not the  
+  same as naming both as false. Leaving them out is what asks for both, so adding  
+  them at `false` would filter this request down to nothing.
+url: "{{grpcUrl}}"
+methodPath: ledger.v1.AccountService.ListAccountBalances
+methodDescriptor: CpIGCg9sZWRnZXJfdjEucHJvdG8SCWxlZGdlci52MSKXAQoOQWNjb3VudEJhbGFuY2USGgoOZGViaXRzX3BlbmRpbmcYASABKAlCAhABEhkKDWRlYml0c19wb3N0ZWQYAiABKAlCAhABEhsKD2NyZWRpdHNfcGVuZGluZxgDIAEoCUICEAESGgoOY3JlZGl0c19wb3N0ZWQYBCABKAlCAhABEhUKCXRpbWVzdGFtcBgFIAEoBEICEAEiPwoaTGlzdEFjY291bnRCYWxhbmNlc1JlcXVlc3QSIQoGZmlsdGVyGAEgASgLMg1BY2NvdW50RmlsdGVyQgIQASJDChtMaXN0QWNjb3VudEJhbGFuY2VzUmVzcG9uc2USJAoIYmFsYW5jZXMYASADKAsyDkFjY291bnRCYWxhbmNlQgIQASKrAgoNQWNjb3VudEZpbHRlchIWCgphY2NvdW50X2lkGAEgASgJQgIQARIZCg11c2VyX2RhdGFfMTI4GAIgASgJQgIQARIYCgx1c2VyX2RhdGFfNjQYAyABKARCAhABEhgKDHVzZXJfZGF0YV8zMhgEIAEoDUICEAESEAoEY29kZRgFIAEoDUICEAESGQoNdGltZXN0YW1wX21pbhgGIAEoBEICEAESGQoNdGltZXN0YW1wX21heBgHIAEoBEICEAESEQoFbGltaXQYCCABKA1CAhABEhQKBmRlYml0cxgJIAEoCEICEAFIABIVCgdjcmVkaXRzGAogASgIQgIQAUgBEhQKCHJldmVyc2VkGAsgASgIQgIQAUIJCgdfZGViaXRzQgoKCF9jcmVkaXRzMnYKDkFjY291bnRTZXJ2aWNlEmQKE0xpc3RBY2NvdW50QmFsYW5jZXMSJS5sZWRnZXIudjEuTGlzdEFjY291bnRCYWxhbmNlc1JlcXVlc3QaJi5sZWRnZXIudjEuTGlzdEFjY291bnRCYWxhbmNlc1Jlc3BvbnNlQi5aLGxlZGdlci1iZWV0bGUvZ3JwY3Nydi9nZW4vbGVkZ2VyL3YxO2xlZGdlcnYx
+message:
+  content: |-
+    {
+      "filter": {
+        "account_id": "{{accountId1}}",
+        "user_data_128": "",
+        "user_data_64": "0",
+        "user_data_32": 0,
+        "code": 0,
+        "timestamp_min": "0",
+        "timestamp_max": "0",
+        "limit": 10,
+        "reversed": false
+      }
+    }
+settings:
+  includeDefaultFields: true
+schema:
+  source: auto
+scripts:
+  - type: afterResponse
+    code: |
+      const res = pm.response.messages.idx(0).data;
+
+      pm.test("OK", () => pm.response.to.have.status(0));
+      pm.test("answers with a list", () => {
+          pm.expect(res.balances).to.be.an("array");
+      });
+    language: text/javascript
+order: 1240

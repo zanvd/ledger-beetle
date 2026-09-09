@@ -1,0 +1,48 @@
+$kind: http-request
+description: |-
+  The destination carries no flags at all - the invariant is enforced per transfer,  
+  not on the account. The control account is the one holding  
+  `credits_must_not_exceed_debits`.
+url: "{{baseUrl}}/account"
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    [
+      {
+        "id": "{{id1}}",
+        "ledger": {{ledger}},
+        "code": 100
+      },
+      {
+        "id": "{{id2}}",
+        "ledger": {{ledger}},
+        "code": 100
+      },
+      {
+        "id": "{{id3}}",
+        "ledger": {{ledger}},
+        "code": 300,
+        "flags": {
+          "credits_must_not_exceed_debits": true
+        }
+      }
+    ]
+scripts:
+  - type: afterResponse
+    code: |
+      const res = pm.response.json();
+
+      pm.test("201 Created", () => pm.response.to.have.status(201));
+      pm.test("all three accounts created", () => {
+          pm.expect(res.data.failed).to.have.lengthOf(0);
+          pm.expect(res.data.created).to.have.lengthOf(3);
+      });
+
+      pm.collectionVariables.set("invSource", res.data.created[0].id);
+      pm.collectionVariables.set("invDestination", res.data.created[1].id);
+      pm.collectionVariables.set("invControl", res.data.created[2].id);
+    language: text/javascript
+order: 1

@@ -1,0 +1,21 @@
+$kind: http-request
+name: Read the imported history back
+description: 'Nothing distinguishes imported objects afterwards: they are ordinary accounts and transfers that happen to carry the timestamps they were given.'
+url: '{{baseUrl}}/account?id={{importAccountA}},{{importAccountB}}'
+method: GET
+queryParams:
+  - key: id
+    value: '{{importAccountA}},{{importAccountB}}'
+scripts:
+  - type: afterResponse
+    code: |
+      const byId = (accounts) => Object.fromEntries(accounts.map((a) => [a.id, a]));
+      const accounts = byId(pm.response.json().data);
+
+      pm.test("200 OK", () => pm.response.to.have.status(200));
+      pm.test("the imported transfer moved 2500", () => {
+          pm.expect(accounts[pm.collectionVariables.get("importAccountA")].debits_posted).to.eql("2500");
+          pm.expect(accounts[pm.collectionVariables.get("importAccountB")].credits_posted).to.eql("2500");
+      });
+    language: text/javascript
+order: 5

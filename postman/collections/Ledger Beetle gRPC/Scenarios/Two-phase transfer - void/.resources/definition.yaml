@@ -1,0 +1,9 @@
+$kind: collection
+description: |-
+  The other way a reservation ends: `flags.void_pending_transfer` releases it and  
+  moves nothing.
+
+  A void leaves both a pending and a voiding transfer in the ledger, so the  
+  attempt and its cancellation are both on the record - the ledger is append-only,  
+  and nothing is ever deleted.
+order: 2060

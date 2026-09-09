@@ -1,0 +1,4 @@
+$kind: collection
+name: Account
+description: 'Creating, looking up and querying accounts, and reading their balance history.'
+order: 1200

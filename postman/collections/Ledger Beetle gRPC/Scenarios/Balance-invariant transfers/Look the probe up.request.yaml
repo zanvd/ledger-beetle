@@ -1,0 +1,31 @@
+$kind: grpc-request
+description: |-
+  The probe was submitted as 1 and the ledger stored it as 0: the destination's  
+  credits (123) are still under its debits (1000), so the balancing transfer had  
+  nothing left to move. That zero is the invariant holding - a non-zero amount  
+  here is exactly what would have broken the control account and failed the chain.
+url: "{{grpcUrl}}"
+methodPath: ledger.v1.TransferService.ListTransfers
+methodDescriptor: CvIGCg9sZWRnZXJfdjEucHJvdG8SCWxlZGdlci52MSKGAgoNVHJhbnNmZXJGbGFncxISCgZsaW5rZWQYASABKAhCAhABEhMKB3BlbmRpbmcYAiABKAhCAhABEiEKFXBvc3RfcGVuZGluZ190cmFuc2ZlchgDIAEoCEICEAESIQoVdm9pZF9wZW5kaW5nX3RyYW5zZmVyGAQgASgIQgIQARIbCg9iYWxhbmNpbmdfZGViaXQYBSABKAhCAhABEhwKEGJhbGFuY2luZ19jcmVkaXQYBiABKAhCAhABEhkKDWNsb3NpbmdfZGViaXQYByABKAhCAhABEhoKDmNsb3NpbmdfY3JlZGl0GAggASgIQgIQARIUCghpbXBvcnRlZBgJIAEoCEICEAEixgIKCFRyYW5zZmVyEg4KAmlkGAEgASgJQgIQARIcChBkZWJpdF9hY2NvdW50X2lkGAIgASgJQgIQARIdChFjcmVkaXRfYWNjb3VudF9pZBgDIAEoCUICEAESEgoGYW1vdW50GAQgASgJQgIQARIWCgpwZW5kaW5nX2lkGAUgASgJQgIQARIZCg11c2VyX2RhdGFfMTI4GAYgASgJQgIQARIYCgx1c2VyX2RhdGFfNjQYByABKARCAhABEhgKDHVzZXJfZGF0YV8zMhgIIAEoDUICEAESEwoHdGltZW91dBgJIAEoDUICEAESEgoGbGVkZ2VyGAogASgNQgIQARIQCgRjb2RlGAsgASgNQgIQARIgCgVmbGFncxgMIAEoCzINVHJhbnNmZXJGbGFnc0ICEAESFQoJdGltZXN0YW1wGA0gASgEQgIQASInChRMaXN0VHJhbnNmZXJzUmVxdWVzdBIPCgNpZHMYASADKAlCAhABIkIKFUxpc3RUcmFuc2ZlcnNSZXNwb25zZRIpCgl0cmFuc2ZlcnMYASADKAsyEmxlZGdlci52MS5UcmFuc2ZlckICEAEyZQoPVHJhbnNmZXJTZXJ2aWNlElIKDUxpc3RUcmFuc2ZlcnMSHy5sZWRnZXIudjEuTGlzdFRyYW5zZmVyc1JlcXVlc3QaIC5sZWRnZXIudjEuTGlzdFRyYW5zZmVyc1Jlc3BvbnNlQi5aLGxlZGdlci1iZWV0bGUvZ3JwY3Nydi9nZW4vbGVkZ2VyL3YxO2xlZGdlcnYx
+message:
+  content: |-
+    {
+      "ids": [
+        "{{invProbe}}"
+      ]
+    }
+settings:
+  includeDefaultFields: true
+schema:
+  source: auto
+scripts:
+  - type: afterResponse
+    code: |
+      const probe = pm.response.messages.idx(0).data.transfers[0];
+
+      pm.test("OK", () => pm.response.to.have.status(0));
+      pm.test("the probe was balanced down to nothing", () => {
+          pm.expect(probe.amount).to.eql("0");
+      });
+    language: text/javascript
+order: 4

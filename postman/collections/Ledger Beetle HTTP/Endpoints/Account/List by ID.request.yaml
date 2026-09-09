@@ -1,0 +1,26 @@
+$kind: http-request
+name: List by ID
+description: |-
+  Looks accounts up by ID. The IDs arrive as one comma-separated `id` parameter;
+  whitespace around entries is ignored and empty entries are skipped, so
+  `1, 2,3` is three IDs and an empty parameter is none.
+
+  IDs that match nothing are omitted rather than reported, so a shorter list than
+  was asked for is not an error.
+url: '{{baseUrl}}/account?id={{accountId1}},{{accountId2}}'
+method: GET
+queryParams:
+  - key: id
+    value: '{{accountId1}},{{accountId2}}'
+    description: 'Comma-separated list of IDs, each a 128-bit unsigned integer as a decimal string.'
+scripts:
+  - type: afterResponse
+    code: |
+      const res = pm.response.json();
+
+      pm.test("200 OK", () => pm.response.to.have.status(200));
+      pm.test("both accounts found", () => {
+          pm.expect(res.data).to.have.lengthOf(2);
+      });
+    language: text/javascript
+order: 1220

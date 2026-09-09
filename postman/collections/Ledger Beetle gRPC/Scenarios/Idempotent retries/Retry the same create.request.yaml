@@ -1,0 +1,47 @@
+$kind: grpc-request
+description: |-
+  Byte for byte the same accounts. They still come back under `created` (a caller  
+  that only cares that the accounts exist can ignore the difference) and  
+  `existing` names them, so a caller that has to tell a fresh create from a  
+  recognised retry still can.
+
+  Change any field but the ID and the ledger rejects the item instead, with  
+  `exists_with_different_flags` or a sibling of it.
+url: "{{grpcUrl}}"
+methodPath: ledger.v1.AccountService.CreateAccounts
+methodDescriptor: CpoKCg9sZWRnZXJfdjEucHJvdG8SCWxlZGdlci52MSK5AQoMQWNjb3VudEZsYWdzEhIKBmxpbmtlZBgBIAEoCEICEAESKgoeZGViaXRzX211c3Rfbm90X2V4Y2VlZF9jcmVkaXRzGAIgASgIQgIQARIqCh5jcmVkaXRzX211c3Rfbm90X2V4Y2VlZF9kZWJpdHMYAyABKAhCAhABEhMKB2hpc3RvcnkYBCABKAhCAhABEhQKCGltcG9ydGVkGAUgASgIQgIQARISCgZjbG9zZWQYBiABKAhCAhABIswCCgdBY2NvdW50Eg4KAmlkGAEgASgJQgIQARIaCg5kZWJpdHNfcGVuZGluZxgCIAEoCUICEAESGQoNZGViaXRzX3Bvc3RlZBgDIAEoCUICEAESGwoPY3JlZGl0c19wZW5kaW5nGAQgASgJQgIQARIaCg5jcmVkaXRzX3Bvc3RlZBgFIAEoCUICEAESGQoNdXNlcl9kYXRhXzEyOBgGIAEoCUICEAESGAoMdXNlcl9kYXRhXzY0GAcgASgEQgIQARIYCgx1c2VyX2RhdGFfMzIYCCABKA1CAhABEhQKCHJlc2VydmVkGAkgASgNQgIQARISCgZsZWRnZXIYCiABKA1CAhABEhAKBGNvZGUYCyABKA1CAhABEh8KBWZsYWdzGAwgASgLMgxBY2NvdW50RmxhZ3NCAhABEhUKCXRpbWVzdGFtcBgNIAEoBEICEAEi+QEKDUNyZWF0ZUFjY291bnQSEAoCaWQYASABKAlCAhABSAASGwoNdXNlcl9kYXRhXzEyOBgCIAEoCUICEAFIARIYCgx1c2VyX2RhdGFfNjQYAyABKARCAhABEhgKDHVzZXJfZGF0YV8zMhgEIAEoDUICEAESEgoGbGVkZ2VyGAUgASgNQgIQARIQCgRjb2RlGAYgASgNQgIQARIfCgVmbGFncxgHIAEoCzIMQWNjb3VudEZsYWdzQgIQARIXCgl0aW1lc3RhbXAYCCABKARCAhABSAJCBQoDX2lkQhAKDl91c2VyX2RhdGFfMTI4QgwKCl90aW1lc3RhbXAiRgoVQ3JlYXRlQWNjb3VudHNSZXF1ZXN0Ei0KCGFjY291bnRzGAEgAygLMhdsZWRnZXIudjEuQ3JlYXRlQWNjb3VudEICEAEiiQEKFkNyZWF0ZUFjY291bnRzUmVzcG9uc2USJgoHY3JlYXRlZBgBIAMoCzIRbGVkZ2VyLnYxLkFjY291bnRCAhABEiQKCGV4aXN0aW5nGAIgAygLMg5DcmVhdGVFeGlzdGluZ0ICEAESIQoGZmFpbGVkGAMgAygLMg1DcmVhdGVGYWlsdXJlQgIQASJICg1DcmVhdGVGYWlsdXJlEhEKBWluZGV4GAEgASgFQgIQARIPCgNrZXkYAiABKAlCAhABEhMKB21lc3NhZ2UYAyABKAlCAhABIj4KDkNyZWF0ZUV4aXN0aW5nEhEKBWluZGV4GAEgASgFQgIQARIZCg1jcmVhdGVkX2luZGV4GAIgASgFQgIQATJnCg5BY2NvdW50U2VydmljZRJVCg5DcmVhdGVBY2NvdW50cxIgLmxlZGdlci52MS5DcmVhdGVBY2NvdW50c1JlcXVlc3QaIS5sZWRnZXIudjEuQ3JlYXRlQWNjb3VudHNSZXNwb25zZUIuWixsZWRnZXItYmVldGxlL2dycGNzcnYvZ2VuL2xlZGdlci92MTtsZWRnZXJ2MQ==
+message:
+  content: |-
+    {
+      "accounts": [
+        {
+          "id": "{{retryAccountA}}",
+          "ledger": {{ledger}},
+          "code": 100
+        },
+        {
+          "id": "{{retryAccountB}}",
+          "ledger": {{ledger}},
+          "code": 100
+        }
+      ]
+    }
+settings:
+  includeDefaultFields: true
+schema:
+  source: auto
+scripts:
+  - type: afterResponse
+    code: |
+      const res = pm.response.messages.idx(0).data;
+
+      pm.test("OK", () => pm.response.to.have.status(0));
+      pm.test("both accounts already existed", () => {
+          pm.expect(res.failed).to.have.lengthOf(0);
+          pm.expect(res.created).to.have.lengthOf(2);
+          pm.expect(res.existing).to.have.lengthOf(2);
+          pm.expect(res.existing[0].index).to.eql(0);
+          pm.expect(res.existing[1].index).to.eql(1);
+      });
+    language: text/javascript
+order: 2

@@ -1,0 +1,22 @@
+$kind: http-request
+name: Read the balances back
+description: 'One payer down 1000, split 700/300 across the two payees.'
+url: '{{baseUrl}}/account?id={{chainPayer}},{{chainPayeeA}},{{chainPayeeB}}'
+method: GET
+queryParams:
+  - key: id
+    value: '{{chainPayer}},{{chainPayeeA}},{{chainPayeeB}}'
+scripts:
+  - type: afterResponse
+    code: |
+      const byId = (accounts) => Object.fromEntries(accounts.map((a) => [a.id, a]));
+      const accounts = byId(pm.response.json().data);
+
+      pm.test("200 OK", () => pm.response.to.have.status(200));
+      pm.test("both legs committed", () => {
+          pm.expect(accounts[pm.collectionVariables.get("chainPayer")].debits_posted).to.eql("1000");
+          pm.expect(accounts[pm.collectionVariables.get("chainPayeeA")].credits_posted).to.eql("700");
+          pm.expect(accounts[pm.collectionVariables.get("chainPayeeB")].credits_posted).to.eql("300");
+      });
+    language: text/javascript
+order: 3
